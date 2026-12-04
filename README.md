@@ -8,6 +8,7 @@
 NEEDS_CONFIRMATION` 四态结论和最少端子移动方案。
 
 当前仓库可复现首轮确定性基线。
+客户端版本、证据核对与案例结果见[首轮验证记录](docs/2026-12-04-首轮验证.md)。
 
 ## 首版范围
 
@@ -22,10 +23,10 @@ NEEDS_CONFIRMATION` 四态结论和最少端子移动方案。
 | --- | --- | --- | --- | --- |
 | 1 | 公开仓库 + 连续开发记录 | 赛期内新建公开仓库，提交按里程碑累积 | 进行中（第一版提交） | `git log --oneline` |
 | 2 | 真实工程导出 | 客户端 `4.1.126` 打开 `.eprj3` 并导出引脚/网表/焊盘 | 通过 | `exports/*/export.json`、`*.net`、`SHA256SUMS` |
-| 3 | 引脚 ↔ 焊盘 ↔ 网络一致 | `check_evidence` 的 E2/E3 三块板全 PASS | 通过 | `out/reports/evidence.json` |
+| 3 | 引脚 ↔ 焊盘 ↔ 网络一致 | `check_evidence` 的 E2/E3 三块板全 PASS | 通过 | 首轮验证记录 §3.4 |
 | 4 | 独立针表复核 | 针表网名/器件引脚与工程导出逐项一致（E4/E5） | 通过 | `pintable/board_endpoints.csv` |
 | 5 | 物理针号核对 | cavity↔pad 映射有厂商资料依据 + 观察方向声明 | **文档级通过；实物未实测** | `docs/connector-jst-xh4.md` |
-| 6 | 案例 1 旧线束沿用 | 直连可用，移动 0 个端子 | 通过 | `out/reports/cases.json` |
+| 6 | 案例 1 旧线束沿用 | 直连可用，移动 0 个端子 | 通过 | 首轮验证记录 §3.5 |
 | 7 | 案例 2 新版受限改针 | 只动子板端、锁 1/4 脚，最少移动 2 个端子 | 通过 | 同上 |
 | 8 | 案例 3 两版共用冲突 | 无公共解，报告冲突针位 2、3 | 通过 | 同上 |
 | 9 | 项目演示视频 | 展示真实输入与可核验结果 | 未开始 | — |
@@ -42,13 +43,12 @@ NEEDS_CONFIRMATION` 四态结论和最少端子移动方案。
 ## 仓库结构
 
 ```
-docs/            连接器针号依据（含 JST 数据手册图）
+docs/            首轮验证记录、连接器针号依据（含 JST 数据手册图）
 fixtures/        三份 design.json 与三份真实 .eprj3 工程（主板 A / 子板 B0 / 子板 B1）
 exports/         客户端导出的证据：export.json、Protel2 网表原文、SHA256SUMS
 pintable/        独立针表：板端 cavity→net→器件引脚、线束端 cavity→导线、观察方向
 cases/           三个工单案例的约束与预期
 tools/           CLI 封装、导出脚本、证据核对、确定性求解器
-out/reports/     留档报告（证据核对、案例结果、首轮验证记录）
 ```
 
 ## 环境要求
@@ -99,6 +99,8 @@ python tools\solve.py
 
 退出码：全部成功为 `0`；`check_evidence.py` 任一项不通过返回 `1`；
 `solve.py` 任一案例与预期不符返回 `1`。
+
+第 4、5 步分别生成 `out/reports/evidence.json` 和 `out/reports/cases.json`。重建工程时生成 `fixtures/boards/*/build.json`。
 
 ## 证据链怎么读
 

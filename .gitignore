@@ -7,3 +7,8 @@ __pycache__/
 runs/
 node_modules/
 /*.docx
+
+# 本机探测脚本与可重新生成的报告
+/tools/diag/
+/fixtures/boards/*/build.json
+/out/
