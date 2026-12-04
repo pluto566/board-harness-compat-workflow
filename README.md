@@ -72,16 +72,20 @@ $env:LCEDA_PRO = "E:\lceda-pro\lceda-pro.exe"
 
 ## 运行命令
 
+先说明：仓库里**已经包含**三份 `.eprj3` 工程和导出结果，克隆下来直接跑第 4、5 步即可验证结论。
+第 1–3 步是从电路定义重建工程与重新导出，会覆盖 `fixtures/`、`exports/`，重建需加 `--force`。
+
 ```powershell
 # 1) 生成三块板的电路定义（引脚坐标来自官方构建器的 --geometry）
 python tools\make_designs.py
 
-# 2) 生成三份 .eprj3 工程
-node runs\vendor\easyeda-eprj3-skill\scripts\build.js --design fixtures\designs\mainA.json --dir fixtures\boards\mainA --report fixtures\boards\mainA\build.json
-node runs\vendor\easyeda-eprj3-skill\scripts\build.js --design fixtures\designs\subB0.json --dir fixtures\boards\subB0 --report fixtures\boards\subB0\build.json
-node runs\vendor\easyeda-eprj3-skill\scripts\build.js --design fixtures\designs\subB1.json --dir fixtures\boards\subB1 --report fixtures\boards\subB1\build.json
+# 2) 重建三份 .eprj3 工程（已存在时必须 --force）
+$B = "runs\vendor\easyeda-eprj3-skill\scripts\build.js"
+node $B --design fixtures\designs\mainA.json --dir fixtures\boards\mainA --report fixtures\boards\mainA\build.json --force
+node $B --design fixtures\designs\subB0.json --dir fixtures\boards\subB0 --report fixtures\boards\subB0\build.json --force
+node $B --design fixtures\designs\subB1.json --dir fixtures\boards\subB1 --report fixtures\boards\subB1\build.json --force
 
-# 3) 客户端无头导出（open --headless → invoke → session close）
+# 3) 客户端无头导出（open --headless → invoke → session close），会重写 exports/
 python tools\export_boards.py
 
 # 4) 证据链核对：期望 EVIDENCE PASS
