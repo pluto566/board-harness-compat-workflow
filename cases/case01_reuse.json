@@ -1,0 +1,14 @@
+{
+  "id": "case01_reuse",
+  "title": "旧线束沿用",
+  "work_order": "库存线束 H01 现状为 A1→B1、A2→B2、A3→B3、A4→B4。本次只需连接子板 B0，现场不接受任何退针重插。",
+  "harness": {
+    "name": "H01",
+    "a_board": "mainA",
+    "initial_mapping": { "1": 1, "2": 2, "3": 3, "4": 4 }
+  },
+  "required_boards": ["subB0"],
+  "movable_ends": [],
+  "locked_cavities": [],
+  "expected": { "verdict": "PASS", "moved_terminals": 0 }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "case02_repin",
+  "title": "新版受限改针",
+  "work_order": "子板改为 B1。H01 只能现场退子板端（B 端）的针，1、4 号端子锁定不得移动，主板端不动。要求适配 B1 并让改动的端子数最少。",
+  "harness": {
+    "name": "H01",
+    "a_board": "mainA",
+    "initial_mapping": { "1": 1, "2": 2, "3": 3, "4": 4 }
+  },
+  "required_boards": ["subB1"],
+  "movable_ends": ["B"],
+  "locked_cavities": [1, 4],
+  "expected": { "verdict": "REPIN", "moved_terminals": 2 }
+}

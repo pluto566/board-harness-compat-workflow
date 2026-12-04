@@ -1,0 +1,14 @@
+{
+  "id": "case03_unsat",
+  "title": "两版共用冲突",
+  "work_order": "同一根 H01 必须同时兼容子板 B0 和子板 B1，且现场不允许改线（端子全部锁定，主板端与子板端都不得退针）。",
+  "harness": {
+    "name": "H01",
+    "a_board": "mainA",
+    "initial_mapping": { "1": 1, "2": 2, "3": 3, "4": 4 }
+  },
+  "required_boards": ["subB0", "subB1"],
+  "movable_ends": [],
+  "locked_cavities": [1, 2, 3, 4],
+  "expected": { "verdict": "UNSAT" }
+}
