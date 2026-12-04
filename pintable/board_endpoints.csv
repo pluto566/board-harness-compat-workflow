@@ -1,0 +1,13 @@
+board,connector,cavity,net,signal,direction,expected_device_pin,source
+mainA,J1,1,3V3,PWR,pwr,U1.1,设计意图 fixtures/designs/mainA.json（供电端）
+mainA,J1,2,MAIN_TX,TX,out,U1.3,设计意图 fixtures/designs/mainA.json（主板 MCU TX 输出）
+mainA,J1,3,MAIN_RX,RX,in,U1.4,设计意图 fixtures/designs/mainA.json（主板 MCU RX 输入）
+mainA,J1,4,GND,GND,gnd,U1.2,设计意图 fixtures/designs/mainA.json（地）
+subB0,J1,1,3V3,PWR,pwr,U1.1,设计意图 fixtures/designs/subB0.json（受电端）
+subB0,J1,2,SUB_RX,RX,in,U1.4,设计意图 fixtures/designs/subB0.json（B0：2 脚为子板 RX 输入）
+subB0,J1,3,SUB_TX,TX,out,U1.3,设计意图 fixtures/designs/subB0.json（B0：3 脚为子板 TX 输出）
+subB0,J1,4,GND,GND,gnd,U1.2,设计意图 fixtures/designs/subB0.json（地）
+subB1,J1,1,3V3,PWR,pwr,U1.1,设计意图 fixtures/designs/subB1.json（受电端）
+subB1,J1,2,SUB_TX,TX,out,U1.3,设计意图 fixtures/designs/subB1.json（B1 改版：2 脚改成 TX 输出）
+subB1,J1,3,SUB_RX,RX,in,U1.4,设计意图 fixtures/designs/subB1.json（B1 改版：3 脚改成 RX 输入）
+subB1,J1,4,GND,GND,gnd,U1.2,设计意图 fixtures/designs/subB1.json（地）

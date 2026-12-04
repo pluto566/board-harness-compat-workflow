@@ -1,0 +1,6 @@
+part_number,series,circuits,role,view,cavity,pcb_pad,source,source_page,note
+B4B-XH-A,XH,4,board_header,安装面（元件面 / top view）,1,1,JST XH CONNECTOR 数据手册,https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5,图纸在 p.2 注明 viewed from the connector mounting surface；p.2 PCB layout 与 p.5 header 图均把 No.1 circuit 标在排针右端；本项目封装把焊盘 1 放在右端
+B4B-XH-A,XH,4,board_header,安装面（元件面 / top view）,2,2,JST XH CONNECTOR 数据手册,https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5,节距 2.50 mm；焊盘号随 cavity 号一一对应
+B4B-XH-A,XH,4,board_header,安装面（元件面 / top view）,3,3,JST XH CONNECTOR 数据手册,https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5,同上
+B4B-XH-A,XH,4,board_header,安装面（元件面 / top view）,4,4,JST XH CONNECTOR 数据手册,https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5,同上
+B4B-XH-A,XH,4,board_header,焊接面（solder side / bottom view）,1,1,JST XH CONNECTOR 数据手册,https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.5,同一零件从焊接面看左右镜像：焊盘 1 出现在排针左端；不许用这个观察方向读针号

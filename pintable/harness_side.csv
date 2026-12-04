@@ -1,0 +1,7 @@
+part_number,role,view,cavity,wire_id,source,note
+XHP-4,XH 胶壳（线束插头）,插合面（mating face）,1,W1,JST XH CONNECTOR 数据手册 p.4,No.1 circuit 标注在壳体一端；插合面是唯一合法的读针方向
+XHP-4,XH 胶壳（线束插头）,插合面（mating face）,2,W2,JST XH CONNECTOR 数据手册 p.4,与排针 circuit 2 对应
+XHP-4,XH 胶壳（线束插头）,插合面（mating face）,3,W3,JST XH CONNECTOR 数据手册 p.4,与排针 circuit 3 对应
+XHP-4,XH 胶壳（线束插头）,插合面（mating face）,4,W4,JST XH CONNECTOR 数据手册 p.4,与排针 circuit 4 对应
+XHP-4,XH 胶壳（线束插头）,线侧（导线进入面 / wire side）,1,W4,JST XH CONNECTOR 数据手册 p.4 + 镜像关系,面对导线进入面看时左右镜像：cavity 1 落在相反一端；报工单若按线侧读针号必须换算，否则第 1/4 脚会读反
+XHP-4,XH 胶壳（线束插头）,线侧（导线进入面 / wire side）,4,W1,JST XH CONNECTOR 数据手册 p.4 + 镜像关系,同上（cavity 4 与 cavity 1 在两端互换）
