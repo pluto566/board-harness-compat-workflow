@@ -1,0 +1,365 @@
+{
+  "schema": "board-export/1",
+  "errors": [],
+  "project": null,
+  "schematicPages": [
+    {
+      "uuid": "cd36260fcf697559",
+      "name": "P1",
+      "parentSchematicUuid": "2edf523219271603"
+    }
+  ],
+  "schComponents": [
+    {
+      "primitiveId": "54dd3664b7131502",
+      "designator": "J1",
+      "name": "JST_XH_B4B-XH-A",
+      "footprint": {
+        "uuid": "f027c1a48170b9ff",
+        "libraryUuid": "7ed50c131c0d2eb553dfe1d7868e0e56",
+        "name": "JST_XH_B4B-XH-A"
+      },
+      "x": 140,
+      "y": 120,
+      "rotation": 0,
+      "pins": [
+        {
+          "pinNumber": "1",
+          "pinName": "3V3",
+          "x": 120,
+          "y": 105,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "2",
+          "pinName": "SUB_TX",
+          "x": 160,
+          "y": 105,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "3",
+          "pinName": "SUB_RX",
+          "x": 120,
+          "y": 135,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "4",
+          "pinName": "GND",
+          "x": 160,
+          "y": 135,
+          "noConnected": false,
+          "pinType": "Undefined"
+        }
+      ]
+    },
+    {
+      "primitiveId": "10f252794b5bc3d4",
+      "designator": "U1",
+      "name": "UART_MCU",
+      "footprint": {
+        "uuid": "fac7d83571880019",
+        "libraryUuid": "7ed50c131c0d2eb553dfe1d7868e0e56",
+        "name": "SOP_4P"
+      },
+      "x": 460,
+      "y": 150,
+      "rotation": 0,
+      "pins": [
+        {
+          "pinNumber": "1",
+          "pinName": "VDD",
+          "x": 440,
+          "y": 135,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "2",
+          "pinName": "GND",
+          "x": 480,
+          "y": 135,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "3",
+          "pinName": "TX",
+          "x": 440,
+          "y": 165,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "4",
+          "pinName": "RX",
+          "x": 480,
+          "y": 165,
+          "noConnected": false,
+          "pinType": "Undefined"
+        }
+      ]
+    },
+    {
+      "primitiveId": "b80cc9a9788a4330",
+      "designator": "C1",
+      "name": "DECOUPLING",
+      "footprint": {
+        "uuid": "860707bc585ff242",
+        "libraryUuid": "1a4010d03b7b8fde443bd3b657826e99",
+        "name": "C0402"
+      },
+      "x": 460,
+      "y": 70,
+      "rotation": 0,
+      "pins": [
+        {
+          "pinNumber": "1",
+          "pinName": "1",
+          "x": 440,
+          "y": 70,
+          "noConnected": false,
+          "pinType": "IN"
+        },
+        {
+          "pinNumber": "2",
+          "pinName": "2",
+          "x": 480,
+          "y": 70,
+          "noConnected": false,
+          "pinType": "IN"
+        }
+      ]
+    }
+  ],
+  "schNetlistJson": "{\n    \"version\": \"2.0.0\",\n    \"projectId\": \"386f2e65869060d5d7b5ae2c50ac2baac72d8e38062e6290bf325488070586ce\",\n    \"components\": {\n        \"gge1\": {\n            \"props\": {\n                \"Add into BOM\": \"yes\",\n                \"Convert to PCB\": \"yes\",\n                \"Device\": \"b9dafb187faf80a7\",\n                \"Footprint\": \"f027c1a48170b9ff\",\n                \"PCB Layer\": \"Default\",\n                \"Name\": \"JST_XH_B4B-XH-A\",\n                \"Designator\": \"J1\",\n                \"Symbol\": \"73c93c0ef33dceba\",\n                \"Unique ID\": \"gge1\",\n                \"Relevance\": \"[]\",\n                \"Reuse Block\": \"\",\n                \"Group ID\": \"\",\n                \"Channel ID\": \"$1I2\",\n                \"Description\": \"\",\n                \"DeviceName\": \"JST_XH_B4B-XH-A\",\n                \"FootprintName\": \"JST_XH_B4B-XH-A\"\n            },\n            \"altLibs\": {\n                \"devices\": [],\n                \"footprints\": []\n            },\n            \"pinInfoMap\": {\n                \"1\": {\n                    \"name\": \"3V3\",\n                    \"number\": \"1\",\n                    \"net\": \"3V3\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"1\"\n                    }\n                },\n                \"2\": {\n                    \"name\": \"SUB_TX\",\n                    \"number\": \"2\",\n                    \"net\": \"SUB_TX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"2\"\n                    }\n                },\n                \"3\": {\n                    \"name\": \"SUB_RX\",\n                    \"number\": \"3\",\n                    \"net\": \"SUB_RX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"3\"\n                    }\n                },\n                \"4\": {\n                    \"name\": \"GND\",\n                    \"number\": \"4\",\n                    \"net\": \"GND\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"4\"\n                    }\n                }\n            }\n        },\n        \"gge2\": {\n            \"props\": {\n                \"Add into BOM\": \"yes\",\n                \"Convert to PCB\": \"yes\",\n                \"Device\": \"ac8e660c5364d7c1\",\n                \"Footprint\": \"fac7d83571880019\",\n                \"PCB Layer\": \"Default\",\n                \"Name\": \"UART_MCU\",\n                \"Designator\": \"U1\",\n                \"Symbol\": \"cd994a046499c9c5\",\n                \"Unique ID\": \"gge2\",\n                \"Relevance\": \"[]\",\n                \"Reuse Block\": \"\",\n                \"Group ID\": \"\",\n                \"Channel ID\": \"$1I3\",\n                \"Description\": \"\",\n                \"DeviceName\": \"UART_MCU\",\n                \"FootprintName\": \"SOP_4P\"\n            },\n            \"altLibs\": {\n                \"devices\": [],\n                \"footprints\": []\n            },\n            \"pinInfoMap\": {\n                \"1\": {\n                    \"name\": \"VDD\",\n                    \"number\": \"1\",\n                    \"net\": \"3V3\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"1\"\n                    }\n                },\n                \"2\": {\n                    \"name\": \"GND\",\n                    \"number\": \"2\",\n                    \"net\": \"GND\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"2\"\n                    }\n                },\n                \"3\": {\n                    \"name\": \"TX\",\n                    \"number\": \"3\",\n                    \"net\": \"SUB_TX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"3\"\n                    }\n                },\n                \"4\": {\n                    \"name\": \"RX\",\n                    \"number\": \"4\",\n                    \"net\": \"SUB_RX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"4\"\n                    }\n                }\n            }\n        },\n        \"gge3\": {\n            \"props\": {\n                \"Add into BOM\": \"yes\",\n                \"Convert to PCB\": \"yes\",\n                \"Designator\": \"C1\",\n                \"Device\": \"7b26a08506e028c5\",\n                \"Footprint\": \"860707bc585ff242\",\n                \"PCB Layer\": \"Default\",\n                \"Symbol\": \"84d5bcea93c1d8f2\",\n                \"Unique ID\": \"gge3\",\n                \"Relevance\": \"[]\",\n                \"Name\": \"DECOUPLING\",\n                \"Reuse Block\": \"\",\n                \"Group ID\": \"\",\n                \"Channel ID\": \"$1I4\",\n                \"Description\": \"\",\n                \"DeviceName\": \"DECOUPLING\",\n                \"FootprintName\": \"C0402\"\n            },\n            \"altLibs\": {\n                \"devices\": [],\n                \"footprints\": []\n            },\n            \"pinInfoMap\": {\n                \"1\": {\n                    \"name\": \"1\",\n                    \"number\": \"1\",\n                    \"net\": \"3V3\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"1\"\n                    }\n                },\n                \"2\": {\n                    \"name\": \"2\",\n                    \"number\": \"2\",\n                    \"net\": \"GND\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"2\"\n                    }\n                }\n            }\n        }\n    },\n    \"designRule\": {\n        \"trackPhysics\": {\n            \"copperThickness1oz\": {\n                \"name\": \"copperThickness1oz\",\n                \"isDefault\": true,\n                \"unit\": \"mm\",\n                \"strokeValue\": {\n                    \"common\": {\n                        \"min\": 0.127,\n                        \"max\": 2.54,\n                        \"default\": 0.254\n                    }\n                }\n            },\n            \"copperThickness2oz\": {\n                \"name\": \"copperThickness2oz\",\n                \"isDefault\": false,\n                \"unit\": \"mm\",\n                \"strokeValue\": {\n                    \"common\": {\n                        \"min\": 0.203,\n                        \"max\": 2.54,\n                        \"default\": 0.254\n                    }\n                }\n            }\n        },\n        \"netRule\": {\n            \"3V3\": {\n                \"net\": \"3V3\",\n                \"ruleMap\": {\n                    \"TrackPhysics\": \"\"\n                }\n            },\n            \"SUB_TX\": {\n                \"net\": \"SUB_TX\",\n                \"ruleMap\": {\n                    \"TrackPhysics\": \"\"\n                }\n            },\n            \"SUB_RX\": {\n                \"net\": \"SUB_RX\",\n                \"ruleMap\": {\n                    \"TrackPhysics\": \"\"\n                }\n            },\n            \"GND\": {\n                \"net\": \"GND\",\n                \"ruleMap\": {\n                    \"TrackPhysics\": \"\"\n                }\n            }\n        }\n    },\n    \"differentialPair\": {},\n    \"netClass\": {},\n    \"equalLengthNetGroup\": {},\n    \"differentialPairGroups\": {}\n}",
+  "protel2": {
+    "name": "subB1_netlist.net",
+    "size": 1390,
+    "saved": true
+  },
+  "pcbs": [
+    {
+      "uuid": "199e424acb9f1a3a",
+      "name": "PCB1"
+    }
+  ],
+  "pcbComponents": [
+    {
+      "primitiveId": "0aad97bab704af3a",
+      "designator": "J1",
+      "name": "JST_XH_B4B-XH-A",
+      "footprint": {
+        "libraryUuid": "386f2e65869060d5d7b5ae2c50ac2baac72d8e38062e6290bf325488070586ce",
+        "uuid": "f027c1a48170b9ff",
+        "name": "JST_XH_B4B-XH-A"
+      },
+      "layer": 1,
+      "x": 260,
+      "y": 380,
+      "rotation": 0,
+      "pads": [
+        {
+          "padNumber": "1",
+          "net": "3V3",
+          "x": 407.6,
+          "y": 380,
+          "layer": 12,
+          "pad": [
+            "ELLIPSE",
+            70,
+            70
+          ],
+          "hole": [
+            "ROUND",
+            40
+          ],
+          "metallization": true
+        },
+        {
+          "padNumber": "2",
+          "net": "SUB_TX",
+          "x": 309.2,
+          "y": 380,
+          "layer": 12,
+          "pad": [
+            "ELLIPSE",
+            70,
+            70
+          ],
+          "hole": [
+            "ROUND",
+            40
+          ],
+          "metallization": true
+        },
+        {
+          "padNumber": "3",
+          "net": "SUB_RX",
+          "x": 210.8,
+          "y": 380,
+          "layer": 12,
+          "pad": [
+            "ELLIPSE",
+            70,
+            70
+          ],
+          "hole": [
+            "ROUND",
+            40
+          ],
+          "metallization": true
+        },
+        {
+          "padNumber": "4",
+          "net": "GND",
+          "x": 112.4,
+          "y": 380,
+          "layer": 12,
+          "pad": [
+            "ELLIPSE",
+            70,
+            70
+          ],
+          "hole": [
+            "ROUND",
+            40
+          ],
+          "metallization": true
+        }
+      ]
+    },
+    {
+      "primitiveId": "7bbce11d4962bf67",
+      "designator": "U1",
+      "name": "UART_MCU",
+      "footprint": {
+        "libraryUuid": "386f2e65869060d5d7b5ae2c50ac2baac72d8e38062e6290bf325488070586ce",
+        "uuid": "fac7d83571880019",
+        "name": "SOP_4P"
+      },
+      "layer": 1,
+      "x": 700,
+      "y": 380,
+      "rotation": 0,
+      "pads": [
+        {
+          "padNumber": "1",
+          "net": "3V3",
+          "x": 570,
+          "y": 340,
+          "layer": 1,
+          "pad": [
+            "RECT",
+            30,
+            20,
+            0
+          ],
+          "hole": null,
+          "metallization": true
+        },
+        {
+          "padNumber": "2",
+          "net": "GND",
+          "x": 570,
+          "y": 420,
+          "layer": 1,
+          "pad": [
+            "RECT",
+            30,
+            20,
+            0
+          ],
+          "hole": null,
+          "metallization": true
+        },
+        {
+          "padNumber": "3",
+          "net": "SUB_TX",
+          "x": 830,
+          "y": 420,
+          "layer": 1,
+          "pad": [
+            "RECT",
+            30,
+            20,
+            0
+          ],
+          "hole": null,
+          "metallization": true
+        },
+        {
+          "padNumber": "4",
+          "net": "SUB_RX",
+          "x": 830,
+          "y": 340,
+          "layer": 1,
+          "pad": [
+            "RECT",
+            30,
+            20,
+            0
+          ],
+          "hole": null,
+          "metallization": true
+        }
+      ]
+    },
+    {
+      "primitiveId": "151882a355e90172",
+      "designator": "C1",
+      "name": "DECOUPLING",
+      "footprint": {
+        "libraryUuid": "386f2e65869060d5d7b5ae2c50ac2baac72d8e38062e6290bf325488070586ce",
+        "uuid": "860707bc585ff242",
+        "name": "C0402"
+      },
+      "layer": 1,
+      "x": 700,
+      "y": 250,
+      "rotation": 0,
+      "pads": [
+        {
+          "padNumber": "1",
+          "net": "3V3",
+          "x": 681,
+          "y": 250,
+          "layer": 1,
+          "pad": [
+            "RECT",
+            23,
+            25,
+            0
+          ],
+          "hole": null,
+          "metallization": true
+        },
+        {
+          "padNumber": "2",
+          "net": "GND",
+          "x": 719,
+          "y": 250,
+          "layer": 1,
+          "pad": [
+            "RECT",
+            23,
+            25,
+            0
+          ],
+          "hole": null,
+          "metallization": true
+        }
+      ]
+    }
+  ],
+  "finishedAt": "2026-12-04T14:03:38.270Z",
+  "_source": {
+    "project": "fixtures/boards/subB1/subB1.eprj3",
+    "exporter": "tools/export_board.js",
+    "cli": "lceda-pro open --headless / invoke / session close"
+  }
+}

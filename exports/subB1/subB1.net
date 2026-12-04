@@ -1,0 +1,143 @@
+PROTEL NETLIST 2.0
+[
+DESIGNATOR
+J1
+FOOTPRINT
+JST_XH_B4B-XH-A
+PARTTYPE
+JST_XH_B4B-XH-A
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+JST_XH_B4B-XH-A
+PCB Layer
+Default
+Name
+JST_XH_B4B-XH-A
+Designator
+J1
+Symbol
+CONN_4P_XH
+Unique ID
+gge1
+Relevance
+[]
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+U1
+FOOTPRINT
+SOP_4P
+PARTTYPE
+UART_MCU
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+UART_MCU
+PCB Layer
+Default
+Name
+UART_MCU
+Designator
+U1
+Symbol
+MCU_UART_4P
+Unique ID
+gge2
+Relevance
+[]
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+C1
+FOOTPRINT
+C0402
+PARTTYPE
+DECOUPLING
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Designator
+C1
+Device
+DECOUPLING
+PCB Layer
+Default
+Symbol
+CAP
+Unique ID
+gge3
+Relevance
+[]
+Name
+DECOUPLING
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+(
+3V3 
+J1-1 JST_XH_B4B-XH-A-3V3 Passive 
+U1-1 UART_MCU-VDD Passive 
+C1-1 DECOUPLING-1 Input   
+)
+(
+SUB_TX 
+J1-2 JST_XH_B4B-XH-A-SUB_TX Passive 
+U1-3 UART_MCU-TX Passive 
+)
+(
+SUB_RX 
+J1-3 JST_XH_B4B-XH-A-SUB_RX Passive 
+U1-4 UART_MCU-RX Passive 
+)
+(
+GND 
+J1-4 JST_XH_B4B-XH-A-GND Passive 
+U1-2 UART_MCU-GND Passive 
+C1-2 DECOUPLING-2 Input   
+)
