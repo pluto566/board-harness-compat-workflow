@@ -1,18 +1,126 @@
 # 多版本板卡线束兼容审查工作流
 
-子板改版后，依据真实嘉立创 EDA 工程、已核对的线序表和改版工单，判断旧线束能适配哪些板卡版本，并给出满足现场限制的最少端子移动方案。
+`#嘉立创EDA AI生态热身赛`
+
+子板改版后，手里那根做好的线束还能给哪个版本用？只准在子板端退针时，最少要动哪几个端子？
+本项目把这个问题拆成一条可回查的证据链：**嘉立创 EDA 工程 → 原理图引脚 → PCB 焊盘 → 网络 →
+连接器厂商资料的物理 cavity → 线束两端**，再由确定性程序给出 `PASS / REPIN / UNSAT /
+NEEDS_CONFIRMATION` 四态结论和最少端子移动方案。
 
 ## 首版范围
 
-- 一块主板、两版子板和一根四芯 3.3 V UART 直连线束。
-- 从 `.eprj3` 工程提取网表和连接器引脚信息，结合线序表核验端到端连接。
-- 模型提取必须兼容的版本、可改动端和锁定针位。程序依据已确认的约束校验连接、求解并复核改针方案。
-- 输出逐针证据、版本兼容结论和可审查的改针清单。证据不足时列出待确认项。
+- 一块主板 A、两版子板 B0/B1、一根四芯 3.3 V UART 直连线束 H01。
+- 只做**低压、逐导体直连、端点功能可离散验证**的线束，不覆盖协议层/电气层结论。
+- 模型只负责理解工单、定位待核对信息；连通判定、版本兼容、端子移动计数全部由程序算，
+  并用独立针表复核（模型不参与电气真值判定）。
 
-## 项目进度
+## 目标验收表
 
-立项方案已提交。当前处于工作区初始化阶段，首轮任务是建立参赛仓库，并用真实工程验证针号与线序的对应关系。验收案例、预期值和留证要求见[首轮验证与交接](docs/首轮验证与交接.md)。
+| # | 目标 | 验收标准 | 当前状态 | 证据 |
+| --- | --- | --- | --- | --- |
+| 1 | 公开仓库 + 连续开发记录 | 赛期内新建公开仓库，提交按里程碑累积 | 进行中（第一版提交） | `git log --oneline` |
+| 2 | 真实工程导出 | 客户端 `4.1.126` 打开 `.eprj3` 并导出引脚/网表/焊盘 | 通过 | `exports/*/export.json`、`*.net`、`SHA256SUMS` |
+| 3 | 引脚 ↔ 焊盘 ↔ 网络一致 | `check_evidence` 的 E2/E3 三块板全 PASS | 通过 | `out/reports/evidence.json` |
+| 4 | 独立针表复核 | 针表网名/器件引脚与工程导出逐项一致（E4/E5） | 通过 | `pintable/board_endpoints.csv` |
+| 5 | 物理针号核对 | cavity↔pad 映射有厂商资料依据 + 观察方向声明 | **文档级通过；实物未实测** | `docs/connector-jst-xh4.md` |
+| 6 | 案例 1 旧线束沿用 | 直连可用，移动 0 个端子 | 通过 | `out/reports/cases.json` |
+| 7 | 案例 2 新版受限改针 | 只动子板端、锁 1/4 脚，最少移动 2 个端子 | 通过 | 同上 |
+| 8 | 案例 3 两版共用冲突 | 无公共解，报告冲突针位 2、3 | 通过 | 同上 |
+| 9 | 项目演示视频 | 展示真实输入与可核验结果 | 未开始 | — |
+| 10 | 模型厂商实测 | 至少一家厂商的约束抽取实测记录 | 未开始（首轮范围外） | — |
 
-参赛赛道为 AI Agent，作品形态为工作流。报名与作品提交截止于 2027 年 2 月 12 日，按北京时间安排。[官方赛页](https://oshwhub.com/activities/ai-hardware-tool-ecosystem)
+## 三个案例（预期结果）
 
-`#嘉立创EDA AI生态热身赛`
+| 案例 | 工单条件 | 预期 | 实际 |
+| --- | --- | --- | --- |
+| `case01_reuse` | 只需连接 B0，不接受退针 | `PASS`，移动 0 个端子 | 一致 |
+| `case02_repin` | 只需连接 B1，只准动子板端，锁定电源/地 | `REPIN`，对调子板端 2、3 号端子，共移动 **2** 个端子 | 一致 |
+| `case03_unsat` | 同一固定线序同时兼容 B0 与 B1 | `UNSAT`，冲突针位 **2、3** | 一致 |
+
+## 仓库结构
+
+```
+docs/            首轮交接、连接器针号依据（含 JST 数据手册图）
+fixtures/        三份 design.json 与三份真实 .eprj3 工程（主板 A / 子板 B0 / 子板 B1）
+exports/         客户端导出的证据：export.json、Protel2 网表原文、SHA256SUMS
+pintable/        独立针表：板端 cavity→net→器件引脚、线束端 cavity→导线、观察方向
+cases/           三个工单案例的约束与预期
+tools/           CLI 封装、导出脚本、证据核对、确定性求解器
+out/reports/     留档报告（证据核对、案例结果、首轮验证记录）
+```
+
+## 环境要求
+
+| 项 | 版本（实测） |
+| --- | --- |
+| 嘉立创 EDA 专业版 | `JLCEDA Pro 4.1.126.e878aa07`（CLI 内置，`E:\lceda-pro\lceda-pro.exe`） |
+| Python | 3.12（仅标准库，无需 pip 安装） |
+| Node.js | ≥ 18（实测 v24.15.0），用于生成 `.eprj3` 工程 |
+
+## 安装与准备
+
+```powershell
+git clone <本仓库> board-harness-compat
+cd board-harness-compat
+
+# 官方 eprj3 格式工具（MIT），只用于生成工程；不入库
+git clone --depth 1 --branch v2.2.11 https://github.com/easyeda/easyeda-eprj3-skill.git runs\vendor\easyeda-eprj3-skill
+
+# 客户端位置若不同，用环境变量覆盖
+$env:LCEDA_PRO = "E:\lceda-pro\lceda-pro.exe"
+```
+
+## 运行命令
+
+```powershell
+# 1) 生成三块板的电路定义（引脚坐标来自官方构建器的 --geometry）
+python tools\make_designs.py
+
+# 2) 生成三份 .eprj3 工程
+node runs\vendor\easyeda-eprj3-skill\scripts\build.js --design fixtures\designs\mainA.json --dir fixtures\boards\mainA --report fixtures\boards\mainA\build.json
+node runs\vendor\easyeda-eprj3-skill\scripts\build.js --design fixtures\designs\subB0.json --dir fixtures\boards\subB0 --report fixtures\boards\subB0\build.json
+node runs\vendor\easyeda-eprj3-skill\scripts\build.js --design fixtures\designs\subB1.json --dir fixtures\boards\subB1 --report fixtures\boards\subB1\build.json
+
+# 3) 客户端无头导出（open --headless → invoke → session close）
+python tools\export_boards.py
+
+# 4) 证据链核对：期望 EVIDENCE PASS
+python tools\check_evidence.py
+
+# 5) 三个案例：期望 CASES PASS (3/3)
+python tools\solve.py
+```
+
+退出码：全部成功为 `0`；`check_evidence.py` 任一项不通过返回 `1`；
+`solve.py` 任一案例与预期不符返回 `1`。
+
+## 证据链怎么读
+
+以主板 A 的 2 脚为例（全部可在导出文件里回查）：
+
+```
+exports/mainA/mainA.net         网络 MAIN_TX 下挂 J1-2 与 U1-3
+exports/mainA/export.json       J1 焊盘 2 的 net = MAIN_TX，x = 309.2 mil
+pintable/board_endpoints.csv    mainA J1 cavity 2 → MAIN_TX → TX/out → U1.3
+docs/connector-jst-xh4.md       cavity 2 ↔ 焊盘 2 ↔ 线束 W2（安装面/插合面视图，JST p.2/p.5）
+```
+
+实物那一层（焊盘 ↔ cavity 通断）目前只有厂商资料支撑，**没有实测**；见下方"已知限制"。
+
+## 已知限制与待确认
+
+1. **实物未实测**：没有真实连接器与线束，未做万用表/夹具的 A1→B1…A4→B4 连续性检查。
+   针号依据停在 JST 数据手册（文档支持），不写成"已实测"。
+2. **工程来源**：本机无用户自有 `.eprj3`，三份工程由官方工具生成；"工程 → 客户端导出"
+   这一段是真实客户端实测，但不代表某个真实产品板卡。
+3. **封装简化**：`JST_XH_B4B-XH-A` 是 4 焊盘通孔简化封装，未建模防呆凸台孔，不可直接投产。
+4. **PCB 未布线**（`placed-only`）：只承载针号与网表证据，不是可制造板卡。
+5. **观察方向**：从导线进入面看，XHP-4 的 cavity 顺序与插合面镜像；针表统一按插合面记录，
+   工单若用线侧描述必须换算。
+6. **模型实测未做**：首轮只交付证据链与最小案例，不声明任何模型准确率。
+
+## 第三方与许可
+
+- `easyeda/easyeda-eprj3-skill`（MIT）：仅作为生成 `.eprj3` 的工具，运行时克隆到 `runs/vendor/`，不随仓库分发。
+- JST XH 数据手册图（p.2/p.4/p.5）© JST，仅作针号核对的引用证据，来源见 `docs/connector-jst-xh4.md`。
+- 本仓库代码与文档：比赛期间原创，第三方内容已注明来源。
