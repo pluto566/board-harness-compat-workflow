@@ -7,6 +7,8 @@
 连接器厂商资料的物理 cavity → 线束两端**，再由确定性程序给出 `PASS / REPIN / UNSAT /
 NEEDS_CONFIRMATION` 四态结论和最少端子移动方案。
 
+当前仓库可复现首轮确定性基线。
+
 ## 首版范围
 
 - 一块主板 A、两版子板 B0/B1、一根四芯 3.3 V UART 直连线束 H01。
@@ -40,7 +42,7 @@ NEEDS_CONFIRMATION` 四态结论和最少端子移动方案。
 ## 仓库结构
 
 ```
-docs/            首轮交接、连接器针号依据（含 JST 数据手册图）
+docs/            连接器针号依据（含 JST 数据手册图）
 fixtures/        三份 design.json 与三份真实 .eprj3 工程（主板 A / 子板 B0 / 子板 B1）
 exports/         客户端导出的证据：export.json、Protel2 网表原文、SHA256SUMS
 pintable/        独立针表：板端 cavity→net→器件引脚、线束端 cavity→导线、观察方向
