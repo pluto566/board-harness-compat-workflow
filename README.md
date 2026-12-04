@@ -62,8 +62,8 @@ out/reports/     留档报告（证据核对、案例结果、首轮验证记录
 ## 安装与准备
 
 ```powershell
-git clone <本仓库> board-harness-compat
-cd board-harness-compat
+git clone https://github.com/pluto566/board-harness-compat-workflow.git
+cd board-harness-compat-workflow
 
 # 官方 eprj3 格式工具（MIT），只用于生成工程；不入库
 git clone --depth 1 --branch v2.2.11 https://github.com/easyeda/easyeda-eprj3-skill.git runs\vendor\easyeda-eprj3-skill
