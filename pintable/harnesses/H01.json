@@ -1,0 +1,13 @@
+{
+  "schema": "harness-inventory/1",
+  "harness_id": "H01",
+  "a_board": "mainA",
+  "housing": "XHP-4",
+  "source": "cases/case01_reuse.json 声明的样例库存线序",
+  "wires": [
+    {"wire_id":"H01-W1","a_cavity":1,"b_cavity":1},
+    {"wire_id":"H01-W2","a_cavity":2,"b_cavity":2},
+    {"wire_id":"H01-W3","a_cavity":3,"b_cavity":3},
+    {"wire_id":"H01-W4","a_cavity":4,"b_cavity":4}
+  ]
+}

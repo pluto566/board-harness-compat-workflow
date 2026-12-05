@@ -1,0 +1,16 @@
+{
+  "schema": "sample-roles/1",
+  "source": "docs/2026-12-04-首轮验证.md §2、§3.4；fixtures/designs/{mainA,subB0,subB1}.json 的 UART_MCU 与 3V3 约定",
+  "device": "UART_MCU",
+  "u1_pins": {
+    "1": {"name": "VDD", "signal": "PWR", "direction": "pwr"},
+    "2": {"name": "GND", "signal": "GND", "direction": "gnd"},
+    "3": {"name": "TX", "signal": "TX", "direction": "out"},
+    "4": {"name": "RX", "signal": "RX", "direction": "in"}
+  },
+  "power": {
+    "mainA": {"role": "source", "voltage_mv": 3300},
+    "subB0": {"role": "sink", "voltage_mv": 3300},
+    "subB1": {"role": "sink", "voltage_mv": 3300}
+  }
+}

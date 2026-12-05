@@ -1,0 +1,13 @@
+{
+  "schema": "harness-inventory/1",
+  "harness_id": "H02",
+  "a_board": "mainA",
+  "housing": "XHP-4",
+  "source": "M1 的 1324 交叉线库存样例，物理孔号来自显式线序声明",
+  "wires": [
+    {"wire_id":"H02-W1","a_cavity":1,"b_cavity":1},
+    {"wire_id":"H02-W2","a_cavity":2,"b_cavity":3},
+    {"wire_id":"H02-W3","a_cavity":3,"b_cavity":2},
+    {"wire_id":"H02-W4","a_cavity":4,"b_cavity":4}
+  ]
+}

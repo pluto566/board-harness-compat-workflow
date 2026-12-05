@@ -1,0 +1,5 @@
+{
+  "schema": "solver-policy/1",
+  "protected_signals": ["PWR", "GND"],
+  "scope": "design_connectivity"
+}

@@ -1,0 +1,5 @@
+part_number,face,key_orientation,position_from_left,cavity,source
+B4B-XH-A,mounting_surface,boss_right,1,4,docs/img/jst-xh-p2-pcb-layout.png (JST XH p.2)
+B4B-XH-A,mounting_surface,boss_right,2,3,docs/img/jst-xh-p2-pcb-layout.png (JST XH p.2)
+B4B-XH-A,mounting_surface,boss_right,3,2,docs/img/jst-xh-p2-pcb-layout.png (JST XH p.2)
+B4B-XH-A,mounting_surface,boss_right,4,1,docs/img/jst-xh-p2-pcb-layout.png (JST XH p.2)

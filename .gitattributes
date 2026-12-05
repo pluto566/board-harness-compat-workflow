@@ -1,2 +1,11 @@
 # 客户端导出及其摘要按原始字节保存。
 /exports/** -text
+/fixtures/boards/** -text
+/docs/img/jst-xh-*.png -text
+
+# 开发快照引用的自编数据在不同检出设置下使用 LF。
+/fixtures/designs/** text eol=lf
+/fixtures/m1_snapshot.json text eol=lf
+/pintable/** text eol=lf
+/docs/2026-12-04-首轮验证.md text eol=lf
+/docs/connector-jst-xh4.md text eol=lf

@@ -1,0 +1,223 @@
+{
+  "schema": "development-snapshot/1",
+  "baseline": "d2793ce",
+  "provenance": "首轮样例工程及现有客户端 4.1.126.e878aa07 导出，project=null。工程与导出为事后绑定，无导出前后摘要实测。见 docs/2026-12-04-首轮验证.md。",
+  "boards": {
+    "mainA": {
+      "board_uuid": "4fa399365fa2272e",
+      "schematic_uuid": "d0ac99b5e15b3ff9",
+      "sheet_uuid": "7c0a90e5dbd770da",
+      "pcb_uuid": "d4e7a8b577411767"
+    },
+    "subB0": {
+      "board_uuid": "9fd77c9586654bbb",
+      "schematic_uuid": "4e0db77c4450bd6a",
+      "sheet_uuid": "e90ce1ced5343386",
+      "pcb_uuid": "e36bc7551eb81f40"
+    },
+    "subB1": {
+      "board_uuid": "9f3e7e02842b04a9",
+      "schematic_uuid": "2edf523219271603",
+      "sheet_uuid": "cd36260fcf697559",
+      "pcb_uuid": "199e424acb9f1a3a"
+    }
+  },
+  "files": [
+    {
+      "path": "docs/2026-12-04-首轮验证.md",
+      "size": 8439,
+      "sha256": "4b4236a626b01a8d0e0303aa0886e8df66b29a76359e91187550c46e08544816"
+    },
+    {
+      "path": "docs/connector-jst-xh4.md",
+      "size": 3602,
+      "sha256": "4a5d2da789c9da1c540beb8c662b284af63eec3121fe6e23e2c180e07cf503e1"
+    },
+    {
+      "path": "docs/img/jst-xh-p2-pcb-layout.png",
+      "size": 46783,
+      "sha256": "9144d679ed4fc501466c03f4c8012e83a6d0ed08d86bb9cfc0b5fd1a4b0493a8"
+    },
+    {
+      "path": "docs/img/jst-xh-p4-housing.png",
+      "size": 83727,
+      "sha256": "e33954d8159d6f2bef1e45b5e564685eaeaa9a3c1cd189a730eed84e2a93914f"
+    },
+    {
+      "path": "docs/img/jst-xh-p5-header.png",
+      "size": 41790,
+      "sha256": "fd2ad7b096d06aeb4fc1d78a81527912098da7003e2b95e19ccdf6ecc7fbd881"
+    },
+    {
+      "path": "exports/mainA/SHA256SUMS",
+      "size": 156,
+      "sha256": "3c9c48f99885bfc491ea7522a7ceec89dbf23a5e35708c703df90617266875be"
+    },
+    {
+      "path": "exports/mainA/export.json",
+      "size": 16527,
+      "sha256": "4b08bfd4cf5c471eed32b66d1b16ff67649fbb89d96fad0a8a777d6c9aa46bc8"
+    },
+    {
+      "path": "exports/mainA/mainA.net",
+      "size": 1394,
+      "sha256": "0c71d68782d4b6d1be9998fa8df64d09232c1296d15de55f424769cc70b568d0"
+    },
+    {
+      "path": "exports/subB0/SHA256SUMS",
+      "size": 156,
+      "sha256": "15fd82072955080de32f01d35c5409192b77fd3781fd3f6735290fc041d66158"
+    },
+    {
+      "path": "exports/subB0/export.json",
+      "size": 16511,
+      "sha256": "e0ebb2b80169823874c9269a3115c88c53dcb9c412b31207d9f5e60497279bb0"
+    },
+    {
+      "path": "exports/subB0/subB0.net",
+      "size": 1390,
+      "sha256": "1bfe0e9ecdb3e4625a33f0b030607f92393457da1bf76bb4ffc316468d8e018b"
+    },
+    {
+      "path": "exports/subB1/SHA256SUMS",
+      "size": 156,
+      "sha256": "c40a8530eb93e77bde6589e76548ba3643b5b158a9eba18f4122b891d3905345"
+    },
+    {
+      "path": "exports/subB1/export.json",
+      "size": 16511,
+      "sha256": "69e61449c32d2e808601415d27e86d5db887cbbbc2acd80d25c1f16f2f684d4e"
+    },
+    {
+      "path": "exports/subB1/subB1.net",
+      "size": 1390,
+      "sha256": "c5852aaeba41ced4cf785c7f9f87fdb205973da9157e217ce7d39457d260642f"
+    },
+    {
+      "path": "fixtures/boards/mainA/mainA.eprj3",
+      "size": 1698,
+      "sha256": "d8f0e66cf87b55fd0e054b32cf309441b8b2fcedc24af9d2a9dd46f0fc826f30"
+    },
+    {
+      "path": "fixtures/boards/mainA/pcb/PCB1.epcb2",
+      "size": 86656,
+      "sha256": "4edc75c2be073dc819258f72e11190617261d86b62a2420f00a649370156dbd0"
+    },
+    {
+      "path": "fixtures/boards/mainA/sch/Schematic1/P1.esch2",
+      "size": 97710,
+      "sha256": "e1ec9ea80582ca01461dacc2d8e4b2f1f99686b99c197cc1ebdd7097c669a707"
+    },
+    {
+      "path": "fixtures/boards/mainA/sch/Schematic1/Schematic1.ecfg",
+      "size": 304,
+      "sha256": "41ac77a25e24939cde8ad370e880867a2524ff4f1a644505210d1dae2c7d4672"
+    },
+    {
+      "path": "fixtures/boards/mainA/sch/Schematic1/Schematic1.evar",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fixtures/boards/subB0/pcb/PCB1.epcb2",
+      "size": 86648,
+      "sha256": "0bcaf5fd0ce420e7191bfbb7f857ba0393767a7a9dacd1771604dc9aeb233106"
+    },
+    {
+      "path": "fixtures/boards/subB0/sch/Schematic1/P1.esch2",
+      "size": 97704,
+      "sha256": "f97614902c79454fd504d79e5f9a13380a7695af373852c2684055e9a6a3d172"
+    },
+    {
+      "path": "fixtures/boards/subB0/sch/Schematic1/Schematic1.ecfg",
+      "size": 304,
+      "sha256": "49249ba0166f1ab39bded559acc5ffbca7fcd08727485d6d88c75c3494548a0b"
+    },
+    {
+      "path": "fixtures/boards/subB0/sch/Schematic1/Schematic1.evar",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fixtures/boards/subB0/subB0.eprj3",
+      "size": 1698,
+      "sha256": "de28c2f76dfd4b25efa07b3fea8ee5c02e7e2ae70555874b337dab40bf368708"
+    },
+    {
+      "path": "fixtures/boards/subB1/pcb/PCB1.epcb2",
+      "size": 86648,
+      "sha256": "0b797dc16e5a1f8cc7bbaa74aa4b1546a45f82c0ac22f80254a2cd11024dbae8"
+    },
+    {
+      "path": "fixtures/boards/subB1/sch/Schematic1/P1.esch2",
+      "size": 97704,
+      "sha256": "20eab70496b0ba5b7e37babb3cf77adfe30baa90f5eccbbc6a19de06caae85e9"
+    },
+    {
+      "path": "fixtures/boards/subB1/sch/Schematic1/Schematic1.ecfg",
+      "size": 304,
+      "sha256": "f291c8e78e01afc7f4a470f6d739b5e11eeffc05c020b5d92ae8020e1b5477c9"
+    },
+    {
+      "path": "fixtures/boards/subB1/sch/Schematic1/Schematic1.evar",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "fixtures/boards/subB1/subB1.eprj3",
+      "size": 1698,
+      "sha256": "8b2d228326e0dfedf8957d1635057a32aabded9e3b2c924a6214eb2b2a4f7519"
+    },
+    {
+      "path": "fixtures/designs/mainA.json",
+      "size": 4862,
+      "sha256": "0bbfa40eb36122db7ebbcba5cabc74291150dd466b618a27474b1ef3ecf55ef4"
+    },
+    {
+      "path": "fixtures/designs/subB0.json",
+      "size": 4852,
+      "sha256": "b96c7b3f06aac3322a8517d5a0f3ce04d80df8c35973a873f7c522dd354988c9"
+    },
+    {
+      "path": "fixtures/designs/subB1.json",
+      "size": 4852,
+      "sha256": "957c927716b1cf3fa5fa86535d82f94182aa61bb4ff67a188da061daca6e6c9b"
+    },
+    {
+      "path": "pintable/board_endpoints.csv",
+      "size": 1182,
+      "sha256": "7dc8bb391edff3d6ec5c258839eaf75c896c276979b9042524402391bf63d5db"
+    },
+    {
+      "path": "pintable/connector_board_side.csv",
+      "size": 1210,
+      "sha256": "903cdff05b4fb8b29b4efd751cdee96d5f12771c7ec968c7cde8d67ed40aee21"
+    },
+    {
+      "path": "pintable/harnesses/H01.json",
+      "size": 397,
+      "sha256": "b71daa0995d5d6197f98e44e2a177f2146781306e7303c566c02625ea8c4d1f6"
+    },
+    {
+      "path": "pintable/harnesses/H02.json",
+      "size": 418,
+      "sha256": "8d9caf0b281ac56cbcf81092e945844861db99a2f9ebddebf147582cd3bb5843"
+    },
+    {
+      "path": "pintable/roles.json",
+      "size": 626,
+      "sha256": "0731039a729672b6de3758f4a0d5583694579647ecc4a20704c5b9e9db52b2d0"
+    },
+    {
+      "path": "pintable/solver_policy.json",
+      "size": 107,
+      "sha256": "3a734a78a0944d300f94a278d80ba8df15679f5508899d31ae99647cbe88a065"
+    },
+    {
+      "path": "pintable/views.csv",
+      "size": 418,
+      "sha256": "8e61c335cd7c8b9616c60a4a5d368d2d8f083ef99b45a4041e002314ab17bea6"
+    }
+  ],
+  "snapshot_id": "33ae0025eebf19aa9d28f5ba29377215409f2b29e692ab085542e78626f2baa2"
+}
