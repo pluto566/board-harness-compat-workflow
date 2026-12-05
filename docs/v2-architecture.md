@@ -16,8 +16,8 @@
 | --- | --- | --- |
 | 板卡与接口规模 | 硬编码 3 板（`mainA/subB0/subB1`）、单连接器 `J1`、4 芯 `1..4` | 任意多板/多连接器、高密 8/16/40/64/256 针、字母数字孔号（`A1..B20`/`SHIELD`）与合法空脚 `NC` |
 | 电气与拓扑模型 | 仅 3.3V UART 满配点对点双射 | 多电压域（`mV`）、载流下界（`mA`）、隔离域、差分对/双绞线、多 GND/多电源并联、Y 型 1 对多分支与悬空备用线 |
-| 求解算法与复杂度 | 暴力全排列 $O(N!)$，$N>8$ 组合爆炸 | 四层精确求解 L1/L2/L3/L4（稀疏二分匹配/Murty Top-K/带下界 MCMF/B&B/Bitmask Set Cover），64 针 $<25\text{ ms}$ |
-| 安全红线与复核 | 唯一解等值比对，无电路合并仿真 | 零共享逻辑独立复核器：Union-Find 物理电路仿真 + S0–S3 红线审计 + $O(|E|)$ 对偶/Hall 数学证书校验（支持多最优解） |
+| 求解算法与复杂度 | 暴力全排列 `O(N!)`，`N > 8` 组合爆炸 | 四层精确求解 L1/L2/L3/L4（稀疏二分匹配/Murty Top-K/带下界 MCMF/B&B/Bitmask Set Cover），64 针 `< 25 ms` |
+| 安全红线与复核 | 唯一解等值比对，无电路合并仿真 | 零共享逻辑独立复核器：Union-Find 物理电路仿真 + S0–S3 红线审计 + `O(\|E\|)` 对偶/Hall 数学证书校验（支持多最优解） |
 | EDA 与连接器证据 | 单页单 PCB JLCEDA `board-export/1`、仅 `B4B-XH-A` 顶层 0° | `ConnectorCatalog` + 2D 刚体四视角几何 + 多页多 PCB JLCEDA V2 / KiCad / Protel2+BOM / Table-Only + 板内串联件穿透 + 增量 CAS + 台架通断回执 |
 | 工单理解与 Provider | 正则背书致 `Model ⊆ Rule`、单点报错、仅 DeepSeek 1M 峰值预留 | 四层防幻觉（Tagged Union 锁 + Safety Lexical Guard）+ 单轮全量澄清 + 增量 Patch/What-if + DeepSeek / OpenAI 兼容 / Local LLM + `request_bound` 降 150× 预留 |
 | 工程交付物 | 终端文本与深层 JSON | 8 件原子审阅包：离线交互 HTML/SVG 接线对比图、可打印改针 SOP（含置换环步序）、S0 误插危害矩阵、库存优选与 Set Cover、通断回执模板 |
@@ -55,7 +55,7 @@ cases/v2/scenarios.py   # 5 套显式标注 evidence_tier="synthetic_benchmark" 
 - **L2（双端 `A+B` 不等权改针 / 并联供电载流下界 / 补线或停靠）**：`flow.min_cost_max_flow`（需求平衡循环流归约 + SSP），按分层整数代价向量 `(action_tier, total_weighted_cost, moved_terminals, cycle_complexity, tie_key)` 全局择优。
 - **L3（强耦合约束与复杂拓扑）**：覆盖 Y 型 1 对多分支线束（`len(terminals) >= 3`）、差分对双绞线归属、`max_moved` + 非等权双预算，采用约束传播 + Branch-and-Bound（以 L1/L2 下界剪枝）。
 - **L4（多版本矩阵与最小 SKU 线束族覆盖）**：`matrix.compute_compat_matrix` 评估全量 `Host × Target × Harness` 兼容与跨版本误插风险；`matrix.solve_fleet_cover` 调用 `flow.exact_set_cover`（固定点支配归约 + Bitmask B&B），支持 `--avoid-s0-mismating` 自动剔除会引发跨板烧板的线束。
-- **精确 UNSAT 诊断（`diagnostics.py`）**：阶段 1 输出紧致 `HallWitness`（$|N(S)| < |S|$）+ QuickXplain 最小冲突板卡子集 + 无源转接板跳线表建议；阶段 2 通过弹性惩罚边输出按工程代价排序的 MCS 松弛建议（换库存 / 提高动针上限 / 开放端别 / 最小解锁孔位）与原子级 MUS。
+- **精确 UNSAT 诊断（`diagnostics.py`）**：阶段 1 输出紧致 `HallWitness`（`|N(S)| < |S|`）+ QuickXplain 最小冲突板卡子集 + 无源转接板跳线表建议；阶段 2 通过弹性惩罚边输出按工程代价排序的 MCS 松弛建议（换库存 / 提高动针上限 / 开放端别 / 最小解锁孔位）与原子级 MUS。
 
 ### 3.2 分层电气安全红线（`electrical.py`）
 - **S0 毁伤红线（硬阻断 + 跨版本误插高危告警）**：`PWR↔GND` / `PWR↔SHIELD` / `PWR↔信号` 短路、跨 `isolation_domain` 短接、多 `source` 对抗、电源反极性、超耐压注入（`max(source_max_mv) > min(max_tolerant_mv)`）、电压域错配。
@@ -66,9 +66,9 @@ cases/v2/scenarios.py   # 5 套显式标注 evidence_tier="synthetic_benchmark" 
 ### 3.3 零共享逻辑独立认证复核器（`recheck.py`）
 `harness_v2/solver/recheck.py` **严禁导入** `engine.py / diagnostics.py / electrical.py / flow.py`，完全独立执行：
 1. 重读落盘 `candidate-wiring/2` JSON 并核验 SHA-256 与机械守恒；
-2. 内置独立 `_UnionFind` 构建物理合并电路图 $G = G_{\text{host}} \cup G_{\text{harness}} \cup G_{\text{targets}}$，独立审计全部 S0–S3 红线并计算 `before_hazards` / `after_hazards`；
+2. 内置独立 `_UnionFind` 构建物理合并电路图 `G = G_host ∪ G_harness ∪ G_targets`，独立审计全部 S0–S3 红线并计算 `before_hazards` / `after_hazards`；
 3. 独立重算 `moved_terminals`、锁孔（含空孔锁）、端别权限、保护策略与 `total_cost`；
-4. **数学证书核验**：对 `PASS/REPIN` 以 $O(|E|)$ 验证 `DualCertificate` 互补松弛条件（兼容多等价最优解）；对 `UNSAT` 独立验证 `HallWitness` 与不可行性，拦截任何篡改、假通过或虚假无解。
+4. **数学证书核验**：对 `PASS/REPIN` 以 `O(|E|)` 验证 `DualCertificate` 互补松弛条件（兼容多等价最优解）；对 `UNSAT` 独立验证 `HallWitness` 与不可行性，拦截任何篡改、假通过或虚假无解。
 
 ### 3.4 实测性能与回归数据（Python 3.13.15 纯标准库实测）
 - **Golden Parity 回归**：M1 全部 3 个案例及 `2,304` 组全量穷举组合（`4! × 16 × 2 × 3`）与 V1 独立 oracle **2,304 / 2,304 零差异**且全过 `recheck_v2`。
