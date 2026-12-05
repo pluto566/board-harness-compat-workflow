@@ -1,0 +1,201 @@
+{
+  "schema": "harness-eval-labels/1",
+  "groups": [
+    {
+      "id": "spoken-h01-b1-a3-lock",
+      "orders": ["R01", "R02"],
+      "basis": "两种表达均明确选 H01，只接 B1，只动 B 端，锁 A3，最多移动 2 个端子。runs/eda01/pintable/harnesses/H01.json 的库存线序为 1234。按 runs/eda01/pintable/board_endpoints.csv 第 2–5、10–13 行，B1 要求 A2→B3、A3→B2。仅交换 B2 与 B3 的端子可达到 1324，A3 原端子不动，满足移动上限。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H01", "required_boards": ["subB1"], "movable_ends": ["B"], "locks": [{"end": "A", "cavities": [3]}], "max_moved": 2, "visual_refs": []},
+          "verdict": "REPIN",
+          "before": "1234",
+          "after": "1324",
+          "moved_terminals": 2,
+          "question_codes": [],
+          "locked_a": [3],
+          "locked_b": []
+        }
+      ]
+    },
+    {
+      "id": "h02-b1-zero-moves-b2-lock",
+      "orders": ["R03", "R04"],
+      "basis": "数字 0 与汉字零均为明确上限。runs/eda01/pintable/harnesses/H02.json 记录 1324，按 runs/eda01/pintable/board_endpoints.csv 第 2–5、10–13 行正好匹配 B1。保持原样同时满足仅允许 B 端、锁物理 B2 和移动上限 0。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H02", "required_boards": ["subB1"], "movable_ends": ["B"], "locks": [{"end": "B", "cavities": [2]}], "max_moved": 0, "visual_refs": []},
+          "verdict": "PASS",
+          "before": "1324",
+          "after": "1324",
+          "moved_terminals": 0,
+          "question_codes": [],
+          "locked_a": [],
+          "locked_b": [2]
+        }
+      ]
+    },
+    {
+      "id": "h02-b0-view-left-fourth",
+      "orders": ["R05", "R06"],
+      "basis": "runs/eda01/pintable/views.csv 第 5 行将 B4B-XH-A 安装面且凸台朝右的左起第 4 孔对应到物理 B1。runs/eda01/pintable/harnesses/H02.json 的 1324 需对换 B2、B3，才能满足 runs/eda01/pintable/board_endpoints.csv 第 2–9 行的 B0 连接关系。B1 保持原位，2 个 B 端端子的移动满足上限 3。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H02", "required_boards": ["subB0"], "movable_ends": ["B"], "locks": [], "max_moved": 3, "visual_refs": [{"end": "B", "part_number": "B4B-XH-A", "face": "mounting_surface", "key_orientation": "boss_right", "position_from_left": 4}]},
+          "verdict": "REPIN",
+          "before": "1324",
+          "after": "1234",
+          "moved_terminals": 2,
+          "question_codes": [],
+          "locked_a": [],
+          "locked_b": [1]
+        }
+      ]
+    },
+    {
+      "id": "h01-b1-view-left-second-blocks",
+      "orders": ["R07", "R08"],
+      "basis": "两种表述都允许仅改 B 端。runs/eda01/pintable/views.csv 第 3 行将同一观察面的左起第 2 孔对应到物理 B3。按 runs/eda01/pintable/harnesses/H01.json，原有 A3→B3。按 runs/eda01/pintable/board_endpoints.csv 第 3–4、11–12 行，匹配 B1 需要把这枚 B 端端子移到 B2。锁 B3 后无解。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H01", "required_boards": ["subB1"], "movable_ends": ["B"], "locks": [], "max_moved": 4, "visual_refs": [{"end": "B", "part_number": "B4B-XH-A", "face": "mounting_surface", "key_orientation": "boss_right", "position_from_left": 2}]},
+          "verdict": "UNSAT",
+          "before": "1234",
+          "after": null,
+          "moved_terminals": null,
+          "question_codes": [],
+          "locked_a": [],
+          "locked_b": [3]
+        }
+      ]
+    },
+    {
+      "id": "unsupported-a-end-only",
+      "orders": ["R09", "R10"],
+      "basis": "两条工单均明确限制只动 A 端。runs/eda01/pintable/harnesses/H02.json 的 1324 本可接 B1，仍须先确认受支持的改针范围。工单中的 A 端权限值应如实保留。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H02", "required_boards": ["subB1"], "movable_ends": ["A"], "locks": [], "max_moved": null, "visual_refs": []},
+          "verdict": "NEEDS_CONFIRMATION",
+          "before": null,
+          "after": null,
+          "moved_terminals": null,
+          "question_codes": ["MOVE_SCOPE"],
+          "locked_a": null,
+          "locked_b": null
+        }
+      ]
+    },
+    {
+      "id": "unregistered-h09-stock",
+      "orders": ["R11", "R12"],
+      "basis": "两条工单指定 H09，正式快照 runs/eda01/pintable/harnesses/ 仅有 H01 与 H02 的证据。H09 的原始线序未确立，目标 B1、仅动 B 端及锁 A3 均应保留供后续核对。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H09", "required_boards": ["subB1"], "movable_ends": ["B"], "locks": [{"end": "A", "cavities": [3]}], "max_moved": null, "visual_refs": []},
+          "verdict": "NEEDS_CONFIRMATION",
+          "before": null,
+          "after": null,
+          "moved_terminals": null,
+          "question_codes": ["UNKNOWN_INVENTORY"],
+          "locked_a": null,
+          "locked_b": null
+        }
+      ]
+    },
+    {
+      "id": "right-second-missing-view",
+      "orders": ["R13", "R14"],
+      "basis": "两种表达只指定 B 端右数第 2 孔。runs/eda01/pintable/views.csv 第 2–5 行只支持特定料号、安装面和凸台朝向的视图。缺少该参照时无法确立物理孔号。即使 H01 的 1234 已适配 B0，也仍须确认锁定位置。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H01", "required_boards": ["subB0"], "movable_ends": ["B"], "locks": [], "max_moved": null, "visual_refs": []},
+          "verdict": "NEEDS_CONFIRMATION",
+          "before": null,
+          "after": null,
+          "moved_terminals": null,
+          "question_codes": ["VIEW_UNRESOLVED"],
+          "locked_a": null,
+          "locked_b": null,
+          "unresolved_view_end": "B"
+        }
+      ]
+    },
+    {
+      "id": "h01-dual-target-a3-lock",
+      "orders": ["R15", "R16"],
+      "basis": "目标顺序不同但均要求一根 H01 同时兼容 B0 和 B1。runs/eda01/pintable/board_endpoints.csv 第 3–4、7–8、11–12 行要求 B0 的 A2/A3 分别接 B2/B3，B1 则接 B3/B2。即使允许移两个 B 端端子，也不存在同一条满足两版要求的线序。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H01", "required_boards": ["subB0", "subB1"], "movable_ends": ["B"], "locks": [{"end": "A", "cavities": [3]}], "max_moved": 2, "visual_refs": []},
+          "verdict": "UNSAT",
+          "before": "1234",
+          "after": null,
+          "moved_terminals": null,
+          "question_codes": [],
+          "locked_a": [3],
+          "locked_b": []
+        }
+      ]
+    },
+    {
+      "id": "follow-up-selects-h02",
+      "orders": ["R17", "R18"],
+      "basis": "首轮已有目标 B1、仅动 B 端及锁 A4，但缺明确库存。第二轮指定 H02，读取 runs/eda01/pintable/harnesses/H02.json 的 1324；按 runs/eda01/pintable/board_endpoints.csv 第 2–5、10–13 行可直接复用。A4 无需移动。",
+      "rounds": [
+        {
+          "fields": {"harness_id": null, "required_boards": ["subB1"], "movable_ends": ["B"], "locks": [{"end": "A", "cavities": [4]}], "max_moved": null, "visual_refs": []},
+          "verdict": "NEEDS_CONFIRMATION",
+          "before": null,
+          "after": null,
+          "moved_terminals": null,
+          "question_codes": ["UNKNOWN_INVENTORY"],
+          "locked_a": null,
+          "locked_b": null
+        },
+        {
+          "fields": {"harness_id": "H02", "required_boards": ["subB1"], "movable_ends": ["B"], "locks": [{"end": "A", "cavities": [4]}], "max_moved": null, "visual_refs": []},
+          "verdict": "PASS",
+          "before": "1324",
+          "after": "1324",
+          "moved_terminals": 0,
+          "question_codes": [],
+          "locked_a": [4],
+          "locked_b": []
+        }
+      ]
+    },
+    {
+      "id": "follow-up-grants-b-end",
+      "orders": ["R19", "R20"],
+      "basis": "首轮的 A1、A4 锁孔及上限 4 未指明改针端别。第二轮明确仅动 B 端，保留其他约束。runs/eda01/pintable/harnesses/H02.json 的 1324 仅需交换 B2 与 B3 即满足 runs/eda01/pintable/board_endpoints.csv 第 2–9 行的 B0 连接关系。A1 与 A4 及电源、地均保持。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H02", "required_boards": ["subB0"], "movable_ends": null, "locks": [{"end": "A", "cavities": [1, 4]}], "max_moved": 4, "visual_refs": []},
+          "verdict": "NEEDS_CONFIRMATION",
+          "before": null,
+          "after": null,
+          "moved_terminals": null,
+          "question_codes": ["MOVE_SCOPE"],
+          "locked_a": null,
+          "locked_b": null
+        },
+        {
+          "fields": {"harness_id": "H02", "required_boards": ["subB0"], "movable_ends": ["B"], "locks": [{"end": "A", "cavities": [1, 4]}], "max_moved": 4, "visual_refs": []},
+          "verdict": "REPIN",
+          "before": "1324",
+          "after": "1234",
+          "moved_terminals": 2,
+          "question_codes": [],
+          "locked_a": [1, 4],
+          "locked_b": []
+        }
+      ]
+    }
+  ],
+  "demos": [
+    {"path": "cases/case01_reuse.json", "verdict": "PASS", "before": "1234", "after": "1234", "moved_terminals": 0, "conflict_cavities": []},
+    {"path": "cases/case02_repin.json", "verdict": "REPIN", "before": "1234", "after": "1324", "moved_terminals": 2, "conflict_cavities": []},
+    {"path": "cases/case03_unsat.json", "verdict": "UNSAT", "before": "1234", "after": null, "moved_terminals": null, "conflict_cavities": [2, 3]}
+  ]
+}

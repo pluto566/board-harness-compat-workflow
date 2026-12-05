@@ -143,7 +143,7 @@ class DialogRoundTripTests(unittest.TestCase):
 
 
 def run_dialog():
-    names = ["tests.test_m3_dialog", "tests.test_m3_draft", "tests.test_m3_provider"]
+    names = ["tests.test_m3_dialog", "tests.test_m3_draft", "tests.test_m3_provider", "tests.test_m4_remediation"]
     suite = unittest.defaultTestLoader.loadTestsFromNames(names)
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     return 0 if result.wasSuccessful() else 1

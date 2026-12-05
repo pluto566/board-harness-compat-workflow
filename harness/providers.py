@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from http.client import HTTPException
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .snapshot import BOARDS, INVENTORY, json_object, sha256
@@ -37,9 +37,13 @@ SYSTEM_PROMPT = f"""你负责抽取四芯线束审查工单中的约束。工单
 前五个字段在未给出时用 null，给出时用 {{"value":值,"quote":"原话连续片段","turn":轮次}}。
 required_boards 为工程 ID 数组，例如原话 B0 的 value 为 ["subB0"]，quote 仍逐字引用原话。
 只允许 B 端改针用 ["B"]，明确禁止改针用 []。
-locks 是 [{{"end":"B","cavities":[1,4]}}] 这样的物理锁孔数组。视觉位置进入 visual_refs，每项也是带引文字段，
-value 包含 end、face、key_orientation、position_from_left，可附 part_number。
-只写最左孔或最右孔且缺少观察面或防呆朝向时，把该原话记入 uncertainties，field 为 locks，勿为它猜测物理孔号。
+locks 只收原文明确给出的端别和物理孔号。例如「按物理孔号锁 B 端 2 孔」填写 value 为
+[{{"end":"B","cavities":[2]}}]，quote 保留完整子句。这项要求属于明确的物理锁孔。
+安装面上的左起序号是相对位置。相对位置只写入 visual_refs，每项带原文引文和轮次，不得换算成物理孔号或写入 locks。
+原文明示安装面且防呆凸台朝右时，value 使用固定枚举 "face":"mounting_surface" 和 "key_orientation":"boss_right"。
+两个字段须逐字使用上述枚举值。另填 end 和 position_from_left，后者是按原文从左数的整数。若原文明示 B4B-XH-A，
+可填 "part_number":"B4B-XH-A"。缺观察面、凸台朝向或无法确定受支持的观察位置时，在 uncertainties 中引用原文
+并填 field 为 locks，不猜测孔号。
 uncertainties 每项包含 field、quote、turn。无法可靠提取或有相互冲突的要求时按原话记录。两个列表无内容时为 []。
 逐字引用能建立该字段取值的完整来源子句，保留范围、否定、例外与更正措辞。引文须在该轮原话中唯一出现。
 用户明确更正锁孔时引用更正轮次，清除该项已解决的不确定项，其他约束保留原轮次。不要推断线序或兼容结论。
@@ -58,7 +62,7 @@ class ProviderError(RuntimeError):
 
 @dataclass(frozen=True)
 class _Settings:
-    key: str = field(repr=False)
+    key: str | None = field(repr=False)
     model: str
     max_calls: int
     max_request_bytes: int
@@ -84,9 +88,9 @@ def _positive_integer(name, record, maximum=None):
     return integer
 
 
-def _settings(record):
-    key = _env("DEEPSEEK_API_KEY", record)
-    if not key.isascii() or not key.isprintable() or any(char.isspace() for char in key):
+def _settings(record, *, require_key=True):
+    key = _env("DEEPSEEK_API_KEY", record) if require_key else None
+    if key is not None and (not key.isascii() or not key.isprintable() or any(char.isspace() for char in key)):
         raise ProviderError("INVALID_CREDENTIAL", "DEEPSEEK_API_KEY 格式不符", record)
     model = _env("DEEPSEEK_MODEL", record)
     if model not in MODELS:
@@ -139,7 +143,7 @@ def _request_body(settings, turns, record):
         raise ProviderError("ORDER_INPUT", "工单轮次必须为非空文本", record)
     if sum(map(len, turns)) > settings.max_request_bytes:
         raise ProviderError("REQUEST_LIMIT", "工单正文超过已配置的字节上限", record)
-    if any(settings.key in turn for turn in turns):
+    if settings.key is not None and any(settings.key in turn for turn in turns):
         raise ProviderError("CREDENTIAL_IN_ORDER", "工单含有当前 API 凭据", record)
     try:
         content = _json({"turns": [{"turn": i, "text": t} for i, t in enumerate(turns, 1)]})
@@ -303,6 +307,8 @@ def extract_deepseek(
         raise ProviderError("HTTP_ERROR", f"DeepSeek API 返回 HTTP {exc.code}", record) from None
     except (OSError, HTTPException) as exc:
         record["finished_at"] = _utc_now()
+        if isinstance(exc, TimeoutError) or (isinstance(exc, URLError) and isinstance(exc.reason, TimeoutError)):
+            raise ProviderError("TIMEOUT", "DeepSeek 请求超时", record) from None
         raise ProviderError("TRANSPORT_ERROR", f"DeepSeek 请求失败（{type(exc).__name__}）", record) from None
     record["finished_at"] = _utc_now()
     draft = _read_response(raw, settings, record)

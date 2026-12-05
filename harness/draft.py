@@ -22,6 +22,8 @@ _ONLY = r"(?:只准|只允许|仅允许|仅可|只可|只能|仅|只)"
 _RULES = tuple((kind, re.compile(pattern, re.IGNORECASE)) for kind, pattern in (
     ("correction", r"(?:请)?将上一条锁孔按物理孔号更正为\s*([AB])\s*端\s*" + _HOLES),
     ("physical", r"(?:请)?按物理孔号\s*" + _LOCK + _HOLES),
+    ("harness_id", r"(?:库存线束\s*)?(H[0-9]+)\s*这(?:根|条)(?:线束|线)?\s*(?:先\s*)?"
+     r"(?:拿[来去]|用来)\s*试装(?=\s*(?:[。.!！；;，,\r\n]|$))"),
     ("harness_id", r"(?:请)?(?:使用|采用|选择|用|库存线束|线束[：:]?)\s*(?:库存线束\s*|线束\s*)?(H[0-9]+)(?![A-Za-z0-9_-])"),
     ("required_boards", r"(?:同一根线束\s*)?(?:要求|必须|须)?\s*同时\s*(?:连接|接|兼容|适配|支持|用于)\s*" + _BOARD
      + r"\s*(?:以及|和|与|及|[/、，,])\s*" + _BOARD),

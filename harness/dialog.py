@@ -277,7 +277,10 @@ class Dialog:
         record = _load_revision(path)
         history = _history(path.parent)
         if record["engine_id"] != _engine_id():
-            raise DialogError("回放需要原运行的程序版本")
+            from .evaluation.legacy import compatible_m3_replay
+
+            if not compatible_m3_replay(record["engine_id"]):
+                raise DialogError("回放需要原运行的程序版本")
         if record["extraction_error"]:
             raise DialogError(f"原修订抽取失败，{record['extraction_error']}")
         if record["confirmed_digest"] is not None:

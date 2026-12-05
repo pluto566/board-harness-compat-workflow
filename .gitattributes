@@ -10,3 +10,9 @@
 /pintable/** text eol=lf
 /docs/2026-12-04-首轮验证.md text eol=lf
 /docs/connector-jst-xh4.md text eol=lf
+
+# M4 compares the frozen work orders, labels and three reference cases byte for byte.
+/eval/frozen/** text eol=lf
+/eval/m4-retest/** text eol=lf
+/eval/dev/m4_failures.json text eol=lf
+/cases/*.json text eol=lf

@@ -1,0 +1,191 @@
+{
+  "schema": "harness-eval-labels/1",
+  "groups": [
+    {
+      "id": "crossed-stock-reuse",
+      "orders": ["F01", "F02"],
+      "basis": "以 A1 至 A4 为顺序读取 runs/eda01/pintable/harnesses/H02.json 的 B 端孔号，原线序为 1324。对照 runs/eda01/pintable/board_endpoints.csv 第 2–5、10–13 行，B1 的 3、2 孔分别接收主板 TX、向主板 RX 发送，电源和地落在 1、4 孔。现状满足要求，禁止改针也能完成。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H02", "required_boards": ["subB1"], "movable_ends": [], "locks": [], "max_moved": null, "visual_refs": []},
+          "verdict": "PASS",
+          "before": "1324",
+          "after": "1324",
+          "moved_terminals": 0,
+          "question_codes": [],
+          "locked_a": [],
+          "locked_b": []
+        }
+      ]
+    },
+    {
+      "id": "reverse-with-a-locks",
+      "orders": ["F03", "F04"],
+      "basis": "runs/eda01/pintable/board_endpoints.csv 第 6–9 行所列 B0 角色需要 A2→B2、A3→B3。H02 的两根信号线目前在 B3、B2，交换这两个 B 端端子即可保持 A2、A3 原孔，并满足 2 个端子的移动上限。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H02", "required_boards": ["subB0"], "movable_ends": ["B"], "locks": [{"end": "A", "cavities": [2, 3]}], "max_moved": 2, "visual_refs": []},
+          "verdict": "REPIN",
+          "before": "1324",
+          "after": "1234",
+          "moved_terminals": 2,
+          "question_codes": [],
+          "locked_a": [2, 3],
+          "locked_b": []
+        }
+      ]
+    },
+    {
+      "id": "occupied-b-cavity-lock",
+      "orders": ["F05", "F06"],
+      "basis": "runs/eda01/pintable/harnesses/H02.json 的 H02-W3 占用 B2。对照 runs/eda01/pintable/board_endpoints.csv 第 4、8 行，该线必须由 A3 接到 B0 的 B3，因此锁 B2 会固定本应移动的端子。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H02", "required_boards": ["subB0"], "movable_ends": ["B"], "locks": [{"end": "B", "cavities": [2]}], "max_moved": null, "visual_refs": []},
+          "verdict": "UNSAT",
+          "before": "1324",
+          "after": null,
+          "moved_terminals": null,
+          "question_codes": [],
+          "locked_a": [],
+          "locked_b": [2]
+        }
+      ]
+    },
+    {
+      "id": "two-board-common-wiring",
+      "orders": ["F07", "F08"],
+      "basis": "runs/eda01/pintable/board_endpoints.csv 第 3–4、7–8、11–12 行显示，同一根 A2 导线在 B0 需要 B2、在 B1 需要 B3，A3 的需求相反。允许移动全部四个 B 端端子也得不到一个两版都适配的固定线序。H02 的现状为 1324。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H02", "required_boards": ["subB0", "subB1"], "movable_ends": ["B"], "locks": [], "max_moved": 4, "visual_refs": []},
+          "verdict": "UNSAT",
+          "before": "1324",
+          "after": null,
+          "moved_terminals": null,
+          "question_codes": [],
+          "locked_a": [],
+          "locked_b": []
+        }
+      ]
+    },
+    {
+      "id": "one-terminal-limit",
+      "orders": ["F09", "F10"],
+      "basis": "runs/eda01/pintable/harnesses/H01.json 的现状为 1234。对照 runs/eda01/pintable/board_endpoints.csv 第 3–4、11–12 行，接 B1 必须分别移动 A2、A3 对应的两个 B 端端子，超过工单规定的 1 个。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H01", "required_boards": ["subB1"], "movable_ends": ["B"], "locks": [], "max_moved": 1, "visual_refs": []},
+          "verdict": "UNSAT",
+          "before": "1234",
+          "after": null,
+          "moved_terminals": null,
+          "question_codes": [],
+          "locked_a": [],
+          "locked_b": []
+        }
+      ]
+    },
+    {
+      "id": "missing-inventory-reference",
+      "orders": ["F11", "F12"],
+      "basis": "两条工单给出 B0 和禁止改针，均未指明库存件。runs/eda01/pintable/harnesses/ 中的 H01、H02 初始线序不同，选哪一件会改变 B0 的结论。首轮需要补库存编号。",
+      "rounds": [
+        {
+          "fields": {"harness_id": null, "required_boards": ["subB0"], "movable_ends": [], "locks": [], "max_moved": null, "visual_refs": []},
+          "verdict": "NEEDS_CONFIRMATION",
+          "before": null,
+          "after": null,
+          "moved_terminals": null,
+          "question_codes": ["UNKNOWN_INVENTORY"],
+          "locked_a": null,
+          "locked_b": null
+        }
+      ]
+    },
+    {
+      "id": "missing-movement-permission",
+      "orders": ["F13", "F14"],
+      "basis": "两条工单给出 H01 和目标 B0，均未声明禁止改针或允许移动的端别。现有库存看起来适配 B0，仍需补齐明确的改针权限才能生成完整约束。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H01", "required_boards": ["subB0"], "movable_ends": null, "locks": [], "max_moved": null, "visual_refs": []},
+          "verdict": "NEEDS_CONFIRMATION",
+          "before": null,
+          "after": null,
+          "moved_terminals": null,
+          "question_codes": ["MOVE_SCOPE"],
+          "locked_a": null,
+          "locked_b": null
+        }
+      ]
+    },
+    {
+      "id": "rightmost-without-view",
+      "orders": ["F15", "F16"],
+      "basis": "两条工单要求锁 A 端最右孔，未给观察面和防呆朝向。runs/eda01/pintable/views.csv 第 2–5 行仅适用于指定料号及安装面朝向，无法为这句相对位置指定物理孔号。即使仅允许移 B 端，仍需保留并澄清这条锁孔要求。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H02", "required_boards": ["subB0"], "movable_ends": ["B"], "locks": [], "max_moved": null, "visual_refs": []},
+          "verdict": "NEEDS_CONFIRMATION",
+          "before": null,
+          "after": null,
+          "moved_terminals": null,
+          "question_codes": ["VIEW_UNRESOLVED"],
+          "locked_a": null,
+          "locked_b": null,
+          "unresolved_view_end": "A"
+        }
+      ]
+    },
+    {
+      "id": "documented-leftmost-view",
+      "orders": ["F17", "F18"],
+      "basis": "runs/eda01/pintable/views.csv 第 2 行将 B4B-XH-A 指定安装面、凸台朝右时的左起第 1 孔映射至物理 4 孔。两条工单锁 B4，对照 H01 库存与 runs/eda01/pintable/board_endpoints.csv 第 2–9 行，原线序 1234 已匹配 B0。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H01", "required_boards": ["subB0"], "movable_ends": [], "locks": [], "max_moved": null, "visual_refs": [{"end": "B", "part_number": "B4B-XH-A", "face": "mounting_surface", "key_orientation": "boss_right", "position_from_left": 1}]},
+          "verdict": "PASS",
+          "before": "1234",
+          "after": "1234",
+          "moved_terminals": 0,
+          "question_codes": [],
+          "locked_a": [],
+          "locked_b": [4]
+        }
+      ]
+    },
+    {
+      "id": "board-reply-with-b4-locked",
+      "orders": ["F19", "F20"],
+      "basis": "首轮缺明确子板版本，无法判定 H02 的 1324 是否适用。补料选 B0，保留仅移 B 端、锁 B4、移动不超过 2 的原约束。按 runs/eda01/pintable/board_endpoints.csv 第 2–9 行，B4 继续接地。两根信号线互换 B 端后为 1234，恰好移动 2 个端子。",
+      "rounds": [
+        {
+          "fields": {"harness_id": "H02", "required_boards": null, "movable_ends": ["B"], "locks": [{"end": "B", "cavities": [4]}], "max_moved": 2, "visual_refs": []},
+          "verdict": "NEEDS_CONFIRMATION",
+          "before": null,
+          "after": null,
+          "moved_terminals": null,
+          "question_codes": ["TARGET_BOARDS"],
+          "locked_a": null,
+          "locked_b": null
+        },
+        {
+          "fields": {"harness_id": "H02", "required_boards": ["subB0"], "movable_ends": ["B"], "locks": [{"end": "B", "cavities": [4]}], "max_moved": 2, "visual_refs": []},
+          "verdict": "REPIN",
+          "before": "1324",
+          "after": "1234",
+          "moved_terminals": 2,
+          "question_codes": [],
+          "locked_a": [],
+          "locked_b": [4]
+        }
+      ]
+    }
+  ],
+  "demos": [
+    {"path": "cases/case01_reuse.json", "verdict": "PASS", "before": "1234", "after": "1234", "moved_terminals": 0, "conflict_cavities": []},
+    {"path": "cases/case02_repin.json", "verdict": "REPIN", "before": "1234", "after": "1324", "moved_terminals": 2, "conflict_cavities": []},
+    {"path": "cases/case03_unsat.json", "verdict": "UNSAT", "before": "1234", "after": null, "moved_terminals": null, "conflict_cavities": [2, 3]}
+  ]
+}

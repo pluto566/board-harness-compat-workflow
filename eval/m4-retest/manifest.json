@@ -1,0 +1,38 @@
+{
+  "schema": "harness-eval-freeze/1",
+  "frozen_at": "2026-12-05T09:13:33+00:00",
+  "split": "public-synthetic-retest",
+  "snapshot_path": "runs/eda01",
+  "snapshot_id": "aefc248f27f7e57eec0d3c76f904558ca12460cf17a02e0b5a490c6eff9ef8b4",
+  "order_count": 20,
+  "group_count": 10,
+  "round_count": 24,
+  "files": [
+    {
+      "path": "cases/case01_reuse.json",
+      "size": 469,
+      "sha256": "93db1776fba269065e956445e9c6026db86571aa286cfbf029d171f5983ae702"
+    },
+    {
+      "path": "cases/case02_repin.json",
+      "size": 516,
+      "sha256": "57900029e704471f66649114108768aa44373c7ad228b9465347b94bc8523db9"
+    },
+    {
+      "path": "cases/case03_unsat.json",
+      "size": 484,
+      "sha256": "50276e8e2145b74e649feafed7c1d6f16108f58a90ecac433062893d7a50b20f"
+    },
+    {
+      "path": "eval/m4-retest/annotations.json",
+      "size": 9635,
+      "sha256": "3bcb250c518d942ba42ad43e5e4a8d853ba970ec1b2812fad18c392155361779"
+    },
+    {
+      "path": "eval/m4-retest/orders.json",
+      "size": 2655,
+      "sha256": "ad871cebd11141ce5a46c6177494838e8d2c3840b33e3aee4664f3c10a7c7cac"
+    }
+  ],
+  "suite_id": "6ed6123d78b4730eada69d1d0449c733cf4a51093d75e105fa8b1ddcc1e5fb3b"
+}
