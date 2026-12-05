@@ -42,17 +42,18 @@ M1 使用首轮导出固定开发快照。客户端版本、取证过程与样�
 ## 仓库结构
 
 ```
-docs/            首轮验证记录、连接器针号依据（含 JST 数据手册图）
+docs/            首轮验证记录、连接器针号依据与 V2 架构手册
 fixtures/        三份 design.json 与三份真实 .eprj3 工程（主板 A / 子板 B0 / 子板 B1）
 exports/         客户端导出的证据：export.json、Protel2 网表原文、SHA256SUMS
 pintable/        独立针表：板端 cavity→net→器件引脚、线束端 cavity→导线、观察方向
-cases/           三个工单案例的约束与预期
-tools/           客户端导出脚本及原核验、求解命令入口
+cases/           三个 M1 工单案例及 cases/v2/ 合成基准
+tools/           客户端导出脚本（含 V2 导出脚本）及原核验、求解入口
 harness/         快照核验、工单处理、确定性求解及候选复核
+harness_v2/      V2 扩展包：通用多针位求解、独立电路复核、多源 EDA 与离线审阅包
 eval/dev/        工单与补料演示、M4 首批失败回归样例
 eval/frozen/     M4 首批工单、独立约束标注与冻结清单
 eval/m4-retest/  与开发案例按场景隔离的新留出集
-tests/           工单回归、故障注入及独立组合预期
+tests/           M1–M4 及 V2 回归测试
 ```
 
 ## 环境要求
@@ -141,6 +142,18 @@ python -B -m harness replay --run runs/eval02
 整改后，DeepSeek 在已签核的新留出集正确完成 8/10 份可解工单，双轮 4/4、主演示 3/3，危险放行和错误方案均为 0。规则路正确完成 10/10 份可解工单。复测记录保存在本地 `runs/eval02/`。
 
 回放历史记录时，从 `runs/m4/remediation/history/` 下对应的 `m3`、`eval01` 或 `eval02` 目录运行 `python -B -m harness replay --run <原记录的绝对路径>`。归档目录携带原源码、快照文件和独立登记的副本。
+
+### V2 扩展（harness_v2）
+
+在不修改 `harness/` 基线、保持纯 Python 标准库零依赖的前提下，`harness_v2/` 将工作流扩展到高密多针位/双端/Y 分支精确求解、零共享电路红线复核、连接器知识库与多源 EDA 适配、四层防幻觉工单流及离线 HTML/SVG 审阅包；设计与实测细节见[V2 架构与使用手册](docs/v2-architecture.md)。
+
+```powershell
+python -B -m unittest discover -s tests
+python -B -m harness_v2 benchmark
+python -B -m harness_v2 report --case cases/case02_repin.json --report-dir out/review/m1-case02
+```
+
+真实 M1 案例标注 `eda_verified`（通断仍为 `unmeasured`），`cases/v2/` 的 5 套复杂场景标注 `synthetic_benchmark`，不代表真实产品板卡。
 
 ### 首轮历史命令
 

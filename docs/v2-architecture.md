@@ -1,0 +1,172 @@
+# 多版本板卡线束兼容审查工作流 V2 — 工程架构与使用手册
+
+- 更新日期：2026-12-06（Asia/Shanghai）
+- 适用范围：`harness_v2/` 独立 V2 平台（纯 Python 3.12+ 标准库，零第三方 pip 依赖）
+- 硬约束声明：
+  1. **零模型越权**：大模型仅参与受控工单抽取与基于确定性证明的解释，所有连通判定、电气红线、视角换算、最优改针与独立复核均由纯整数确定性程序完成；
+  2. **零破坏兼容**：既有 M1–M4 冻结基线（`harness/`、`tools/export_board.js`、`fixtures/`、`exports/`、`pintable/`、`eval/`、`runs/`）保持原样零修改；
+  3. **认知诚实**：所有结果严格区分 `eda_verified`（真实嘉立创/EDA 工程导出）、`synthetic_benchmark`（内置复杂合成基准）与 `table_only`（无 EDA 工程的纯针表），并如实标明 `continuity: unmeasured | partial | measured | failed`。
+
+---
+
+## 1. V1 基线与 V2 工程级能力对比
+
+| 维度 | V1 基线（`harness/`，M1–M4 冻结） | V2 工程级平台（`harness_v2/`） |
+| --- | --- | --- |
+| 板卡与接口规模 | 硬编码 3 板（`mainA/subB0/subB1`）、单连接器 `J1`、4 芯 `1..4` | 任意多板/多连接器、高密 8/16/40/64/256 针、字母数字孔号（`A1..B20`/`SHIELD`）与合法空脚 `NC` |
+| 电气与拓扑模型 | 仅 3.3V UART 满配点对点双射 | 多电压域（`mV`）、载流下界（`mA`）、隔离域、差分对/双绞线、多 GND/多电源并联、Y 型 1 对多分支与悬空备用线 |
+| 求解算法与复杂度 | 暴力全排列 $O(N!)$，$N>8$ 组合爆炸 | 四层精确求解 L1/L2/L3/L4（稀疏二分匹配/Murty Top-K/带下界 MCMF/B&B/Bitmask Set Cover），64 针 $<25\text{ ms}$ |
+| 安全红线与复核 | 唯一解等值比对，无电路合并仿真 | 零共享逻辑独立复核器：Union-Find 物理电路仿真 + S0–S3 红线审计 + $O(|E|)$ 对偶/Hall 数学证书校验（支持多最优解） |
+| EDA 与连接器证据 | 单页单 PCB JLCEDA `board-export/1`、仅 `B4B-XH-A` 顶层 0° | `ConnectorCatalog` + 2D 刚体四视角几何 + 多页多 PCB JLCEDA V2 / KiCad / Protel2+BOM / Table-Only + 板内串联件穿透 + 增量 CAS + 台架通断回执 |
+| 工单理解与 Provider | 正则背书致 `Model ⊆ Rule`、单点报错、仅 DeepSeek 1M 峰值预留 | 四层防幻觉（Tagged Union 锁 + Safety Lexical Guard）+ 单轮全量澄清 + 增量 Patch/What-if + DeepSeek / OpenAI 兼容 / Local LLM + `request_bound` 降 150× 预留 |
+| 工程交付物 | 终端文本与深层 JSON | 8 件原子审阅包：离线交互 HTML/SVG 接线对比图、可打印改针 SOP（含置换环步序）、S0 误插危害矩阵、库存优选与 Set Cover、通断回执模板 |
+
+---
+
+## 2. 分层架构与独立建包边界
+
+### 2.1 为何独立建包在 `harness_v2/`
+既有 M3/M4 审计链通过 `harness/dialog.py:_engine_id()`（哈希顶层 `harness/*.py`）与 `harness/evaluation/run.py:_engine()`（递归哈希 `harness/**/*.py`）强绑定源码指纹。将 V2 独立建包于 `harness_v2/`，可从物理路径上 100% 保护既有 M1–M4 75 项回归测试与历史归档（`runs/orders/T08-m3-accept`、`runs/eval01`、`runs/eval02`）离线回放零变化；同时通过 `harness_v2/v1_bridge.py` 在内存中无损桥接 V1 的 M1/M2 `VerifiedEvidence`、`Order` 与 `cases/case01~03.json`（零额外磁盘读取，延续 V1 防 TOCTOU 保证）。
+
+### 2.2 模块分层总览
+```text
+harness_v2/
+├── io_utils.py         # 严格 JSON(禁重复键/NaN/孤立代理项)、原子写+fsync、ReadOnceStore、PID/超时目录锁
+├── contracts.py        # 31 个不可变 @dataclass(frozen=True)，全整数 mV/mA/um/代价 + 确定性 to_dict()
+├── v1_bridge.py        # V1 M1/M2 快照、Order 与 case01~03 无损投影至 WorkspaceEvidenceV2 / WorkOrderV2
+├── catalog/            # ConnectorCatalog(connector-catalog/1) + 2D 刚体旋转/镜像与四视角几何引擎
+├── adapters/           # SourceAdapter: jlceda-v2 (+ tools/export_board_v2.js)、kicad、protel-bom、table-only
+├── evidence/           # harness-workspace/2 增量 CAS 缓存、本地信任锚点、串联件穿透追踪、通断回执导入
+├── solver/             # flow(精确图原语) / electrical(S0-S3) / engine(L1-L3) / diagnostics(MUS+MCS) / recheck(零共享认证) / matrix(L4+SetCover)
+├── providers/          # DeepSeek / OpenAI 兼容(json_schema→tool→json_object 协商) / Local(环回白名单) + request_bound + Cassette
+├── order_flow/         # 动态词表 Schema、四层防幻觉审计、单轮全量澄清、增量 Patch/What-if 对话、受控解释器、V2 评测器
+├── reporting/          # 8 件确定性审阅包：compat_matrix、rework_sop、单文件离线 wiring_viewer.html、stock_report、audit_summary
+└── cli.py / __main__.py # 统一命令行入口 `python -B -m harness_v2 <subcommand>`
+cases/v2/scenarios.py   # 5 套显式标注 evidence_tier="synthetic_benchmark" 的复杂工程压力基准
+```
+
+---
+
+## 3. 四层精确求解器、安全红线与零共享认证复核
+
+### 3.1 分层精确求解架构（`harness_v2/solver/`）
+- **L1（单端改针 / 多 GND / 空孔 / 锁空孔 / 非等权 / Top-K）**：`flow.min_cost_bipartite_matching`（最短增广路 + Dijkstra + Johnson 精确整数对偶势能）与 `flow.murty_top_k_matching`（Murty 分区 Top-K）；支持 `allow_fix_miswired_protected` 区分“保护正常电源/地线”与“允许拔除错插在电源孔的故障线”。
+- **L2（双端 `A+B` 不等权改针 / 并联供电载流下界 / 补线或停靠）**：`flow.min_cost_max_flow`（需求平衡循环流归约 + SSP），按分层整数代价向量 `(action_tier, total_weighted_cost, moved_terminals, cycle_complexity, tie_key)` 全局择优。
+- **L3（强耦合约束与复杂拓扑）**：覆盖 Y 型 1 对多分支线束（`len(terminals) >= 3`）、差分对双绞线归属、`max_moved` + 非等权双预算，采用约束传播 + Branch-and-Bound（以 L1/L2 下界剪枝）。
+- **L4（多版本矩阵与最小 SKU 线束族覆盖）**：`matrix.compute_compat_matrix` 评估全量 `Host × Target × Harness` 兼容与跨版本误插风险；`matrix.solve_fleet_cover` 调用 `flow.exact_set_cover`（固定点支配归约 + Bitmask B&B），支持 `--avoid-s0-mismating` 自动剔除会引发跨板烧板的线束。
+- **精确 UNSAT 诊断（`diagnostics.py`）**：阶段 1 输出紧致 `HallWitness`（$|N(S)| < |S|$）+ QuickXplain 最小冲突板卡子集 + 无源转接板跳线表建议；阶段 2 通过弹性惩罚边输出按工程代价排序的 MCS 松弛建议（换库存 / 提高动针上限 / 开放端别 / 最小解锁孔位）与原子级 MUS。
+
+### 3.2 分层电气安全红线（`electrical.py`）
+- **S0 毁伤红线（硬阻断 + 跨版本误插高危告警）**：`PWR↔GND` / `PWR↔SHIELD` / `PWR↔信号` 短路、跨 `isolation_domain` 短接、多 `source` 对抗、电源反极性、超耐压注入（`max(source_max_mv) > min(max_tolerant_mv)`）、电压域错配。
+- **S1 电气冲突**：多推挽输出互顶、推挽接地、逻辑欠压、并联载流不足（对比源能力/导线/端子额定电流之和与负载需求）、非隔离信号缺共地回路。
+- **S2 协议冲突**：`bus_group`（含可选 `pinmux_group`）错位、`UART/SPI/I2C/CAN/RS485/USB/LVDS/GPIO/PWM/ADC` 方向错配、差分极性反接或未走同双绞线、有源脚误接 `NC`。
+- **S3 机械与策略冲突**：胶壳系列/键位/孔数不配对、单孔超 `max_crimps`、线规超出端子 AWG 范围、违反锁孔/禁动端/预算。
+
+### 3.3 零共享逻辑独立认证复核器（`recheck.py`）
+`harness_v2/solver/recheck.py` **严禁导入** `engine.py / diagnostics.py / electrical.py / flow.py`，完全独立执行：
+1. 重读落盘 `candidate-wiring/2` JSON 并核验 SHA-256 与机械守恒；
+2. 内置独立 `_UnionFind` 构建物理合并电路图 $G = G_{\text{host}} \cup G_{\text{harness}} \cup G_{\text{targets}}$，独立审计全部 S0–S3 红线并计算 `before_hazards` / `after_hazards`；
+3. 独立重算 `moved_terminals`、锁孔（含空孔锁）、端别权限、保护策略与 `total_cost`；
+4. **数学证书核验**：对 `PASS/REPIN` 以 $O(|E|)$ 验证 `DualCertificate` 互补松弛条件（兼容多等价最优解）；对 `UNSAT` 独立验证 `HallWitness` 与不可行性，拦截任何篡改、假通过或虚假无解。
+
+### 3.4 实测性能与回归数据（Python 3.13.15 纯标准库实测）
+- **Golden Parity 回归**：M1 全部 3 个案例及 `2,304` 组全量穷举组合（`4! × 16 × 2 × 3`）与 V1 独立 oracle **2,304 / 2,304 零差异**且全过 `recheck_v2`。
+- **图原语极限基准**（`tests/test_v2_flow.py`）：64-pin 稀疏匹配 **0.52 ms**、256-pin 稀疏匹配 **1.13 ms**、64-target Set Cover **1.65 ms**；64-pin 端到端 `solve_v2 + recheck_v2` 合计 **44.81 ms**（`dual_verified=True`）。
+- **统一基准套件实测**（`python -B -m harness_v2 benchmark`，8/8 认证通过）：
+
+| 场景 | 证据等级 | 判定 | 层级 | 选用线束 | 动针 | 求解 (ms) | 复核 (ms) | 证书 | S0/S1 风险数 |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | --- | ---: |
+| `case01_reuse` | `eda_verified` | `PASS` | L1 | `H01` | 0 | 0.98 | 7.20 | `dual=OK` | 0 |
+| `case02_repin` | `eda_verified` | `REPIN` | L1 | `H01` | 2 | 1.37 | 49.83 | `dual=OK` | 1 |
+| `case03_unsat` | `eda_verified` | `UNSAT` | L1 | `-` | - | 2.77 | 1.29 | `hall=OK` | 1 |
+| `industrial_16pin_mixed` | `synthetic_benchmark` | `REPIN` | L1 | `H16_STD` | 6 | 6.33 | 23.73 | `dual=OK` | 4 |
+| `y_branch_dual_daughter` | `synthetic_benchmark` | `REPIN` | L3 | `H_Y_DUAL_01` | 2 | 2.87 | 7.47 | `UF=OK` | 1 |
+| `both_end_weighted_repin` | `synthetic_benchmark` | `REPIN` | L2 | `H8_STOCK_B` | 2 | 6.63 | 17.86 | `UF=OK` | 1 |
+| `high_density_40pin_benchmark` | `synthetic_benchmark` | `REPIN` | L1 | `H40_PARTIAL_37W` | 5 | 14.51 | 25.35 | `dual=OK` | 2 |
+| `fleet_set_cover_matrix` | `synthetic_benchmark` | `PASS` | L1 | `HF_01` | 0 | 4.92 | 8.63 | `dual=OK` | 8 |
+
+---
+
+## 4. 连接器知识库、EDA 适配器与证据引擎
+
+### 4.1 Connector Catalog 与 2D 刚体几何（`harness_v2/catalog/`）
+- **内置规格**：JST XH 2–10 针（含 `B4B-XH-A` / `XHP-4`）、JST PH 2–10 针、Molex Micro-Fit 3.0 2×2…2×8、IDC 牛角座 2×5/2×10/2×20、通用无防呆 1×N / 2×N 排针。支持 `connector-catalog/1` 自定义 JSON 合并（含 `A1..B20`、`SHIELD` 等字母数字孔号）；MPN / LCSC 编号 / 封装别名均可检索；`check_mating` 校验公母、孔数、节距与键位配对。
+- **几何换算**：`verify_pcb_pad_geometry` 以整数 µm 校验顶/底层贴装镜像与 0/90/180/270° 旋转（已用 M1 `exports/mainA/export.json` 真实焊盘坐标核对通过）；`resolve_visual_position` 支持 4 个观察面（`mounting_surface / solder_side / mating_face / wire_side`）× 4 个参考边（`left / right / top / bottom`）。
+- **防呆保护**：无防呆对称封装（如通用排针）一律返回 `ambiguous_orientation=True` 并拒绝仅凭视角解析，强制要求丝印 1 脚或物理孔号。
+
+### 4.2 多源 EDA 适配器（`harness_v2/adapters/`）
+| 适配器 | 输入 | 证据等级 | 要点 |
+| --- | --- | --- | --- |
+| `jlceda-v2` | `tools/export_board_v2.js` 的 `board-export/2`，兼容读取 `board-export/1` | `eda_verified` | 多页原理图合并、多 PCB 须显式指定（否则 `AMBIGUOUS_PCB`）、BOM/MPN/LCSC/DNP、网表 SHA-256、原理图 JSON / Protel2 / PCB 三路网络交叉核验 |
+| `kicad` | `.kicad_net`（纯 Python S-expression）+ CSV/JSON 角色表 | `eda_verified` | `unconnected-(…)` 识别为 NC，支持 DNP |
+| `protel-bom` | 通用 Protel2 `.net`（Altium / JLCEDA / OrCAD）+ CSV BOM | `eda_verified` | 字母数字位号与引脚（如 `J101-A1`、`U_MCU1-PB12`） |
+| `table-only` | CSV / JSON 针表 | **`table_only`** | 恒标 `geometry_verified=False`，不冒充 EDA 证据 |
+
+### 4.3 增量 CAS 证据引擎（`harness_v2/evidence/`）
+- `harness-workspace/2` 清单按板卡独立生成 `BoardArtifactV2`，缓存键包含源文件摘要、适配器版本与 Catalog 摘要；单板变更仅重验该板，其余命中缓存。缓存文件须有本地信任锚点（`UNAPPROVED_ARTIFACT` 防篡改）。
+- **板内链路穿透追踪**：从连接器焊盘穿透串联电阻 / 0 Ω / 磁珠 / 保险丝至终端 IC 引脚；旁路去耦电容、TVS/ESD、测试点；不穿越 DNP 器件，也不会把上拉/下拉电阻误穿入电源/地轨。与针表不一致即 `TOPOLOGY_CONFLICT` / `ENDPOINT_NET`，要求人工确认。
+- **台架通断回执**：`continuity-receipt/1` 导入后，通断等级按 `unmeasured → partial → measured` 诚实升级；出现断路、超阻或未声明短路则为 `failed`。审阅包附带可直接回导入的 `continuity_receipt_template.json`。
+
+---
+
+## 5. 工单流与 Provider
+
+### 5.1 四层防幻觉工单流（`harness_v2/order_flow/`）
+1. **受控抽取**：规则快车道 + 结构化 Patch + 模型抽取（Schema 与词表由 `WorkspaceEvidenceV2` 动态生成，无 4 芯 / `H01` / `H02` 硬编码）。
+2. **确定性审计**：Span/Quote 唯一定位、残余文本高危词法哨兵（拦截遗漏的否定 / 条件 / 疑问 / 孤立实体与 Prompt Injection），允许口语泛化而不要求被正则全量背书，从而消除 `Model ⊆ Rule` 的天花板。
+3. **Tagged Union 锁**：`physical | empty | visual | signal` 互斥，结构上杜绝同一句同时写入相对位置与物理孔号；视角换算只由 Catalog 完成。
+4. **人工确认门 + 确定性求解 + 受控解释**：单轮一次聚合全部缺料问题并附候选答案；`dialog` 支持增量 `PatchOp`、分支修订、`whatif` 对比（调用真实 `solve_v2` + `recheck_v2`）与离线回放；`explain_with_llm` 仅作 Explain-Only，逐项回检 verdict / 孔号 / 线号 / 动针数，漂移则回退确定性模板。
+
+### 5.2 插件化 Provider（`harness_v2/providers/`）
+`deepseek`、`openai-compat`（`json_schema → tool_calling → json_object` 协商降级）、`local`（Ollama / vLLM / llama.cpp，强制环回地址白名单）。`budget_mode="request_bound"` 以请求体字节数作为 token 上界，相对 1M 上下文峰值预留降低 150 倍以上且仍不超支（保留 `ceiling` 兼容模式）。统一凭据脱敏、`open("xb")+fsync` 预占账本与内容寻址回放缓存。**模型输出从不进入电气判定。**
+
+---
+
+## 6. 工程交付物与 CLI 快速上手
+
+### 6.1 审阅包内容（`export_review_bundle`，原子写出）
+`audit_summary.json`（含各文件 SHA-256）、`compat_matrix.md/.csv`（Before→After 矩阵 + 跨版本误插 S0/S1/S2 分级）、`rework_sop.md/.html`（料号、插合面 vs 线侧双视角、锁孔与电源/地禁动红框、置换环退插步序、改前高危警示、通断点检表）、`wiring_viewer.html`（单文件离线交互：Before/After/Diff、四视角切换、板版本切换、点击针脚弹出证据链抽屉）、`stock_recommendation.md`、`continuity_receipt_template.json`。
+
+### 6.2 命令（均以 `python -B -m harness_v2` 为前缀）
+退出码：`0` PASS/REPIN、`1` 基准认证失败、`2` 参数/IO/复核失败、`3` UNSAT、`4` NEEDS_CONFIRMATION。
+
+```powershell
+# 全链路基准：3 个 eda_verified 真实 M1 案例 + 5 套 synthetic_benchmark（期望 8/8 认证通过）
+python -B -m harness_v2 benchmark
+
+# 真实 M1 工程证据：求解 + 独立复核 + 工程摘要
+python -B -m harness_v2 review --case cases/case02_repin.json
+
+# 一键审阅包（report 支持 --out-dir 与 --report-dir 别名；review 与 dialog confirm 使用 --report-dir）
+python -B -m harness_v2 report --case cases/case02_repin.json --out-dir <输出目录>
+python -B -m harness_v2 report --scenario industrial_16pin_mixed --report-dir <输出目录>
+
+# 多版本矩阵与最小线束族
+python -B -m harness_v2 matrix --scenario fleet_set_cover_matrix
+python -B -m harness_v2 fleet  --scenario fleet_set_cover_matrix --avoid-s0-mismating
+
+# 连接器知识库与视角换算
+python -B -m harness_v2 catalog check-mating B4B-XH-A XHP-4
+python -B -m harness_v2 catalog view B4B-XH-A --face mounting_surface --key boss_right --pos 1
+
+# 增量工单对话与通断回执导入
+python -B -m harness_v2 dialog start --order-id T01 --text "<工单文本>"
+python -B -m harness_v2 workspace import-continuity <receipt.json>
+```
+
+### 6.3 独立验收记录（2026-12-06，Python 3.13.15 纯标准库）
+| 验证项 | 命令 | 退出码 | 结果 |
+| --- | --- | ---: | --- |
+| 零破坏核查 | `git diff --name-only` | 0 | 空（`harness/`、`tools/export_board.js`、`fixtures/`、`exports/`、`pintable/`、`eval/`、`runs/` 零改动） |
+| 全量单元测试 | `python -B -m unittest discover -s tests` | 0 | **158/158 PASS**（既有 M1–M4 75 项 + 新增 V2 83 项，耗时 27.841s） |
+| M1/M2 核心回归 | `python -B -m harness regress --suite core` | 0 | `CORE PASS (28/28)`，2,304 组合复核零差异 |
+| M3 对话回归 | `python -B -m harness regress --suite dialog` | 0 | `38/38 PASS` |
+| V2 全链路基准 | `python -B -m harness_v2 benchmark` | 0 | **8/8 认证通过**（3 项 `eda_verified` + 5 项 `synthetic_benchmark`） |
+| 边界与离线安全 | AST 与产物核查 | 0 | `recheck.py` 零导入求解器内部模块；`harness_v2/` 0 第三方依赖、0 硬编码凭据；生成 HTML 0 外链 |
+| 前端离线 HTML/SVG 视觉与交互复验 | 浏览器实景复验 | 0 | **4/4 页通过**（`m1-case02`、`industrial-16pin`、`hd-40pin` 的 `wiring_viewer.html` 与 `rework_sop.html`，0 console 报错、0 外链、标签零碰撞、S0 高亮与镜像读针方向核验通过） |
+
+### 6.4 认知诚实与已知限制
+- `eda_verified` 仅指 EDA 导出层面的连通证据；现有 M1/M2 样例工程为官方工具生成的简化封装，**实物通断仍为 `unmeasured`**，须通过台架回执升级。
+- `synthetic_benchmark` 为工程压力基准，不对应任何真实产品，不得作为真实板卡结论引用。
+- `fleet --scenario fleet_set_cover_matrix --avoid-s0-mismating` 返回退出码 `3`（INFEASIBLE）属预期：共享胶壳在 5V/12V 反接板间使全部库存线束触发 S0 过滤；不带该开关则 4 个 SKU 覆盖 6 组板卡并标注 S0 误插风险。
+- `python -B -m harness replay --run runs/orders/T08-m3-accept/r003` 在 M4 基线 HEAD 上返回 `1`，根因是 M4 变更了 `harness/*.py` 致 `_engine_id()` 与 M3 录制时不同（需按 README 使用 `runs/m4/remediation/history/m3` 归档源码回放），与 V2 无关。
