@@ -20,7 +20,7 @@ M1 使用首轮导出固定开发快照。客户端版本、取证过程与样�
 
 | # | 目标 | 验收标准 | 当前状态 | 证据 |
 | --- | --- | --- | --- | --- |
-| 1 | 公开仓库 + 连续开发记录 | 赛期内新建公开仓库，提交按里程碑累积 | 进行中（第一版提交） | `git log --oneline` |
+| 1 | 公开仓库 + 连续开发记录 | 赛期内新建公开仓库，提交按里程碑累积 | 持续维护（M1–M3） | `git log --oneline` |
 | 2 | 真实工程导出 | 客户端 `4.1.126` 打开 `.eprj3` 并导出引脚/网表/焊盘 | 通过 | `exports/*/export.json`、`*.net`、`SHA256SUMS` |
 | 3 | 引脚 ↔ 焊盘 ↔ 网络一致 | `check_evidence` 的 E2/E3 三块板全 PASS | 通过 | 首轮验证记录 §3.4 |
 | 4 | 独立针表复核 | 针表网名/器件引脚与工程导出逐项一致（E4/E5） | 通过 | `pintable/board_endpoints.csv` |
@@ -29,7 +29,7 @@ M1 使用首轮导出固定开发快照。客户端版本、取证过程与样�
 | 7 | 案例 2 新版受限改针 | 只动子板端、锁 1/4 脚，最少移动 2 个端子 | 通过 | 同上 |
 | 8 | 案例 3 两版共用冲突 | 无公共解，报告冲突针位 2、3 | 通过 | 同上 |
 | 9 | 项目演示视频 | 展示真实输入与可核验结果 | 未开始 | — |
-| 10 | 模型厂商实测 | 至少一家厂商的约束抽取实测记录 | 未开始（首轮范围外） | — |
+| 10 | 模型厂商实测 | 至少一家厂商的约束抽取实测记录 | DeepSeek 完成 T08 两轮；留出集待测 | [M3 工单与补料](#m3-工单与补料) |
 
 ## 三个案例（预期结果）
 
@@ -48,7 +48,8 @@ exports/         客户端导出的证据：export.json、Protel2 网表原文�
 pintable/        独立针表：板端 cavity→net→器件引脚、线束端 cavity→导线、观察方向
 cases/           三个工单案例的约束与预期
 tools/           客户端导出脚本及原核验、求解命令入口
-harness/         快照核验、确定性求解及候选复核
+harness/         快照核验、工单处理、确定性求解及候选复核
+eval/dev/        工单与补料演示样例
 tests/           工单回归、故障注入及独立组合预期
 ```
 
@@ -94,6 +95,24 @@ python -B -m harness regress --suite core --snapshot runs/eda01
 `export` 使用嘉立创客户端依次打开、导出并关闭三份完整工程副本，成功后写入 `snapshot.json`。若目录已存在，程序会输出新目录，例如 `runs/eda01-02`，回放时使用实际目录。`commands/` 保存每块板的 CLI 返回和导出前后工程摘要，`exports/` 保存原始网表、JSON 和摘要。
 
 正式回放使用导出成功时在 `runs/.eda-trust/` 独立登记的清单摘要。迁移到新检出时，从原工作区分别拷贝运行目录和对应的 `runs/.eda-trust/<run_id>.sha256`。回放仅需 Python 标准库。`reports/core-*` 保存逐项结果、候选线序文件和独立复核证据。两条命令均以退出码 `0` 为通过。
+
+### M3 工单与补料
+
+用新的工单编号运行，确认步骤会显示规范化约束，并等待你输入「确认」。
+
+```powershell
+python -B -m harness regress --suite dialog
+python -B -m harness review --id T08 --extractor rule --order eval/dev/T08.txt
+python -B -m harness resume --id T08 --from 1 --reply eval/dev/T08-reply.txt
+python -B -m harness confirm --id T08 --from 2
+python -B -m harness replay --run runs/orders/T08/r003
+```
+
+首轮缺少观察方向，补料后仍需核对工单摘要。这两步均返回 `NEEDS_CONFIRMATION`，退出码为 `4`。确认后应输出 `REPIN`，移动 2 个端子，旧修订留存于 `runs/orders/T08/`。使用 `--snapshot runs/eda01` 可选用已核验的 M2 快照。模型草稿可用 `--extractor model --draft <本地 JSON>` 离线输入。
+
+真实 DeepSeek 抽取使用 `--extractor model --provider deepseek --live`。凭据和模型由本机环境变量 `DEEPSEEK_API_KEY`、`DEEPSEEK_MODEL` 提供，另需设置 `HARNESS_DEEPSEEK_MAX_CALLS`、`HARNESS_DEEPSEEK_MAX_REQUEST_BYTES`、`HARNESS_DEEPSEEK_MAX_OUTPUT_TOKENS`、`HARNESS_DEEPSEEK_MAX_USD`。同一工单的首次调用会固定这些上限，后续补料沿用同一配置。
+
+已用 `deepseek-flash` 和 M2 客户端快照实测 T08。首轮定位「B 端最左孔」，补料后显示规范化约束供确认。确认后得到 `REPIN`，线序 `1324`，移动 2 个端子。改后兼容 B1，原先兼容的 B0 需使用另一根线束或恢复原线序。三份修订逐一回放一致，前两份修订保持原样。
 
 ### 首轮历史命令
 
@@ -147,7 +166,7 @@ docs/connector-jst-xh4.md       cavity 2 ↔ 焊盘 2 ↔ 线束 W2（安装面/
 4. **PCB 未布线**（`placed-only`）：只承载针号与网表证据，不是可制造板卡。
 5. **观察方向**：从导线进入面看，XHP-4 的 cavity 顺序与插合面镜像；针表统一按插合面记录，
    工单若用线侧描述必须换算。
-6. **模型实测未做**：首轮只交付证据链与最小案例，不声明任何模型准确率。
+6. **模型验证范围**：当前结果覆盖 DeepSeek 的 T08 样例，留出工单的对照实测待完成。
 
 ## 第三方与许可
 
