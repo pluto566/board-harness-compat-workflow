@@ -1,6 +1,7 @@
 # 多版本板卡线束兼容审查工作流 V2 — 工程架构与使用手册
 
 - 更新日期：2026-12-06（Asia/Shanghai）
+- 异机复验：2026-12-06 在交接后的新机器复跑（Python 3.12.9 / EDA Pro 4.1.126 / Node 24.15.0），记录见 §7
 - 适用范围：`harness_v2/` 独立 V2 平台（纯 Python 3.12+ 标准库，零第三方 pip 依赖）
 - 硬约束声明：
   1. **零模型越权**：大模型仅参与受控工单抽取与基于确定性证明的解释，所有连通判定、电气红线、视角换算、最优改针与独立复核均由纯整数确定性程序完成；
@@ -170,3 +171,42 @@ python -B -m harness_v2 workspace import-continuity <receipt.json>
 - `synthetic_benchmark` 为工程压力基准，不对应任何真实产品，不得作为真实板卡结论引用。
 - `fleet --scenario fleet_set_cover_matrix --avoid-s0-mismating` 返回退出码 `3`（INFEASIBLE）属预期：共享胶壳在 5V/12V 反接板间使全部库存线束触发 S0 过滤；不带该开关则 4 个 SKU 覆盖 6 组板卡并标注 S0 误插风险。
 - `python -B -m harness replay --run runs/orders/T08-m3-accept/r003` 在 M4 基线 HEAD 上返回 `1`，根因是 M4 变更了 `harness/*.py` 致 `_engine_id()` 与 M3 录制时不同（需按 README 使用 `runs/m4/remediation/history/m3` 归档源码回放），与 V2 无关。
+
+## 7. 异机交接复验（2026-12-06，新机器）
+
+目的：确认工作区整体迁移到新机器后，M1–M4 冻结基线与 V2 扩展行为不变，并补做两项真实环境实测。
+环境：Python **3.12.9**、Node.js **v24.15.0**、嘉立创 EDA Pro **4.1.126.e878aa07**（V2 仍为零第三方依赖）。
+
+### 7.1 冻结基线与 V2 回归（新机实测）
+
+| 验证项 | 命令 | 退出码 | 结果 |
+| --- | --- | ---: | --- |
+| 全量单元测试 | `python -B -m unittest discover -s tests` | 0 | **158/158 PASS**（9.06 s） |
+| M1/M2 核心回归 | `python -B -m harness regress --suite core` | 0 | `CORE PASS (28/28)`，2,304 组合差异 `0/0/0` |
+| M3 对话回归 | `python -B -m harness regress --suite dialog` | 0 | `38/38 PASS` |
+| M2 快照离线回放 | `python -B -m harness regress --suite core --snapshot runs/eda01` | 0 | `CORE PASS (41/41)`，`runs/.eda-trust` 本地信任锚点校验通过 |
+| V2 全链路基准 | `python -B -m harness_v2 benchmark` | 0 | **8/8 认证通过**（3 `eda_verified` + 5 `synthetic_benchmark`） |
+| 审阅包导出 | `report` × 3（case02 / industrial_16pin_mixed / high_density_40pin_benchmark） | 0 | 每包 9 个文件，资源型外链 0 |
+| 多版本矩阵 | `fleet` / `fleet --avoid-s0-mismating` | 0 / 3 | 4 SKU 覆盖 6 组 / 过滤后 `INFEASIBLE`（预期） |
+
+### 7.2 真实 EDA 导出复验（`tools/export_board_v2.js`）
+
+对 `fixtures/boards/mainA` 的**副本**（写入 `runs/v2-eda-check/`，冻结资产零修改）执行 `open --headless → invoke tools/export_board_v2.js → session close`：
+
+- 退出码 `0`，耗时 13.1 s；产物 `board-export/2`：`errors: []`、`editorVersion 4.1.126`；
+- 图页 `P1`、PCB `PCB1`、原理图器件 3 / PCB 器件 3 / 焊盘 10，Protel2 网表 1394 B 且 SHA-256 与导出元数据一致；
+- `JlcedaV2Adapter` 判定为 `eda_verified`、`geometry_verified=True`；J1 四孔：1=`3V3`→U1.1、2=`MAIN_TX`→U1.3、3=`MAIN_RX`→U1.4、4=`GND`→U1.2；
+- 与冻结的 `exports/mainA`（`board-export/1`）逐项对比：针号、网络、料号、几何校验与层别全部一致。
+
+### 7.3 真实 DeepSeek Provider 联调（`request_bound`）
+
+- 模型 `deepseek-flash`（返回同名），`json_object` 模式，单次调用；usage 2418 prompt（缓存命中 2176）+ 252 completion，预估费用 **$0.00044**，账本 `usage_status: reported`；
+- 工单「用 H01 只接子板 B1。只准动 B 端。锁住 B 端的 1、4 号孔。」经确定性审计 **0 findings**，规范化为 `subB1/J1/B`、physical 锁 1/4、仅动 B 端、仅 `H01`；
+- 求解 **`REPIN`**（`H01-W2` 2→3、`H01-W3` 3→2，动针 2），独立复核（并查集 S0–S3 红线仿真 + 对偶证书）通过；
+- 反例对照：原文「锁住 B 端最左孔」未给观察面与防呆朝向时，模型输出的 visual 锁被审计以 `VIEW_UNRESOLVED` 拦截，验证"视觉位置只由 Catalog 换算"的防线有效；
+- 账本、回放缓存与报告只落 `runs/`；密钥仅从环境变量读取，产物中泄漏扫描 0 命中。
+
+### 7.4 认知诚实边界
+
+- §7.2 的 `eda_verified` 仍只到 EDA 导出层：`docs/2026-12-04-首轮验证.md` 的工程由官方工具生成的简化封装构成，**实物通断恒为 `unmeasured`**，未经台架回执不得升级；
+- `cases/v2/` 五套场景仍为 `synthetic_benchmark`，不构成任何真实板卡结论。
