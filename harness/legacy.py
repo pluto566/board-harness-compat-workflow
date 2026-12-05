@@ -25,12 +25,12 @@ def write_report(path, report):
         temporary.unlink(missing_ok=True)
 
 
-def run_case(root, path, evidence):
+def run_case(root, path, evidence, *, candidate_path=None):
     try:
         case = json_object(read_bytes(root, path), path)
     except ConfirmationRequired as exc:
         return dict(needs_confirmation(exc.issue), id=Path(path).stem, match_expected=False)
-    result = review(evidence, case, legacy=True, source=path)
+    result = review(evidence, case, legacy=True, source=path, candidate_path=candidate_path)
     if result.get("wires"):
         result["evidence_scope"] = result["evidence"]
         result["evidence"] = [

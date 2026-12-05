@@ -5,11 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from harness.snapshot import EVIDENCE_PATHS, MANIFEST, PIN_TABLE, ROOT, export_paths, manifest_id, sha256
-
-
-def json_bytes(value):
-    return json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
+from harness.snapshot import EVIDENCE_PATHS, MANIFEST, PIN_TABLE, ROOT, export_paths, json_bytes, manifest_id, project_paths, sha256
 
 
 @contextmanager
@@ -74,3 +70,16 @@ def duplicate_terminal(field, collection):
         records = next(c[collection] for c in data[field] if c["designator"] == "J1")
         records.append(records[0])
     return change_export("subB0", mutate)
+
+
+def changed_pcb_pad():
+    """Change only the subB0 J1.2 PCB net, leaving the project and document UUIDs intact."""
+    pcb = project_paths("subB0")[3]
+    original = (ROOT / pcb).read_bytes()
+    old = b'"padNet":"SUB_RX"'
+    lines = original.splitlines(keepends=True)
+    targets = [i for i, line in enumerate(lines) if b'"type":"PAD_NET"' in line and old in line]
+    index = targets[0]
+    assert len(targets) == 2 and b'"ticket":160,' in lines[index], targets
+    lines[index] = lines[index].replace(old, b'"padNet":"SUB_TX"', 1)
+    return pcb, b"".join(lines)

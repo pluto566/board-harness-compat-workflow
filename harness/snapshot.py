@@ -70,6 +70,14 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def file_entry(path, data):
+    return {"path": path, "size": len(data), "sha256": sha256(data)}
+
+
+def json_bytes(value):
+    return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
 def manifest_id(body):
     canonical = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return sha256(canonical.encode("utf-8"))
@@ -123,24 +131,26 @@ class Snapshot:
     snapshot_id: str
     files: Mapping[str, bytes]
     bindings: Mapping[str, Mapping[str, str]]
+    source: str = "development-snapshot/1"
 
     def json(self, path):
         return json_object(self.files[path], path)
 
 
-def _read_files(root, entries):
+def read_manifest_files(root, entries, expected_paths=EVIDENCE_PATHS, manifest_path=MANIFEST):
     require(isinstance(entries, list) and all(isinstance(e, dict) for e in entries),
-            "MANIFEST_SCHEMA", MANIFEST, "files 应为文件记录数组")
+            "MANIFEST_SCHEMA", manifest_path, "files 应为文件记录数组")
     paths = [e.get("path") for e in entries]
-    source = f"{MANIFEST}#files"
+    source = f"{manifest_path}#files"
+    expected = set(expected_paths)
     seen = set()
     for i, path in enumerate(paths):
-        require(isinstance(path, str) and path in EVIDENCE_PATHS, "MANIFEST_FILES", f"{source}[{i}]",
+        require(isinstance(path, str) and path in expected, "MANIFEST_FILES", f"{source}[{i}]",
                 f"未受控或缺少路径 {path!r}")
         require(path not in seen, "MANIFEST_FILES", f"{source}[{i}]", f"重复条目 {path}")
         seen.add(path)
-    require(seen == set(EVIDENCE_PATHS), "MANIFEST_FILES", source, f"缺少条目 {sorted(set(EVIDENCE_PATHS) - seen)}")
-    require(tuple(paths) == EVIDENCE_PATHS, "MANIFEST_FILES", source, "文件条目需要按相对路径排序")
+    require(seen == expected, "MANIFEST_FILES", source, f"缺少条目 {sorted(expected - seen)}")
+    require(tuple(paths) == expected_paths, "MANIFEST_FILES", source, "文件条目需要按相对路径排序")
     files = {}
     for entry in entries:
         path = entry["path"]
@@ -171,7 +181,7 @@ def read_snapshot(root=ROOT, *, trusted_id=None):
             "MANIFEST_BOARDS", f"{MANIFEST}#boards", "三块板须各有板、原理图、图页及 PCB UUID")
     uuids = [value for board in bindings.values() for value in board.values()]
     require(len(uuids) == len(set(uuids)), "MANIFEST_BOARDS", f"{MANIFEST}#boards", "UUID 有重复")
-    files = _read_files(root, manifest.get("files"))
+    files = read_manifest_files(root, manifest.get("files"))
     return Snapshot(recorded, files, MappingProxyType({
         board: MappingProxyType(binding) for board, binding in bindings.items()
     }))

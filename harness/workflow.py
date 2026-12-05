@@ -1,13 +1,12 @@
 """Shared evidence-gated entry point for manual and legacy case review."""
 
-import json
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .orders import migrate_case, normalize_order
 from .recheck import recheck
-from .snapshot import ROLE_TABLE, ConfirmationRequired, Issue, export_paths, inventory_path, json_object
+from .snapshot import ROLE_TABLE, ConfirmationRequired, Issue, export_paths, inventory_path, json_bytes, sha256
 from .solver import solve
 
 
@@ -25,9 +24,7 @@ def _protected_holes(evidence, order):
     return frozenset(connected | board_holes)
 
 
-def _read_candidate(evidence, stock, after):
-    if after is None:
-        return None
+def _write_candidate(path, evidence, stock, after):
     candidate = {
         "schema": "candidate-wiring/1",
         "snapshot_id": evidence.snapshot_id,
@@ -35,11 +32,20 @@ def _read_candidate(evidence, stock, after):
         "wires": [{"wire_id": w.wire_id, "a_cavity": w.a_cavity, "b_cavity": b}
                   for w, b in zip(stock.wires, after)],
     }
+    payload = json_bytes(candidate)
+    with path.open("xb") as file:
+        file.write(payload)
+    return sha256(payload)
+
+
+def _check_wiring(evidence, order, result, candidate_path):
+    if result["after"] is None:
+        return recheck(evidence, order, result, None)
+    if candidate_path is not None:
+        written_digest = _write_candidate(candidate_path, evidence, order.stock, result["after"])
+        return recheck(evidence, order, result, candidate_path, written_digest=written_digest)
     with TemporaryDirectory(prefix="harness-candidate-") as directory:
-        path = Path(directory) / "candidate.json"
-        with path.open("x", encoding="utf-8", newline="\n") as file:
-            json.dump(candidate, file, ensure_ascii=False, indent=2)
-        return json_object(path.read_bytes(), path.name)
+        return _check_wiring(evidence, order, result, Path(directory) / "candidate.json")
 
 
 def _endpoint_trace(pin):
@@ -89,7 +95,7 @@ def _wiring_report(evidence, order, result, candidate, wires):
     }
 
 
-def review(evidence, draft, *, source="order", legacy=False):
+def review(evidence, draft, *, source="order", legacy=False, candidate_path=None):
     if isinstance(evidence, Issue):
         return needs_confirmation(evidence)
     try:
@@ -102,17 +108,17 @@ def review(evidence, draft, *, source="order", legacy=False):
     protected = _protected_holes(evidence, order)
     result = solve(evidence.endpoints, order.stock.mapping, order.targets, move_b=order.move_b,
                    locked_b=order.locks_b, protected_b=protected, max_moved=order.max_moved)
-    candidate = _read_candidate(evidence, order.stock, result["after"])
-    wires = recheck(evidence, order, result, candidate)
+    checked = _check_wiring(evidence, order, result, candidate_path)
     result.update(
-        snapshot_id=evidence.snapshot_id, scope="design_connectivity", recheck="passed",
+        snapshot_id=evidence.snapshot_id, scope="design_connectivity", recheck="passed", recheck_proof=checked.proof,
         harness_id=order.stock.harness_id, required_boards=list(order.targets), plan=None,
-        evidence={"board": "client_export_sample", "connector": "documented", "continuity": "unmeasured",
+        evidence={"board": "client_export_sample", "snapshot_source": evidence.source,
+                  "connector": "documented", "continuity": "unmeasured",
                   "inventory": inventory_path(order.stock.harness_id), "inventory_source": order.stock.source},
         constraints={"movable_ends": ["B"] if order.move_b else [], "locked_a": sorted(order.locks_a),
                      "locked_b": sorted(order.locks_b), "protected_b": sorted(protected),
                      "max_moved": order.max_moved, "resolved_visual_refs": [asdict(ref) for ref in order.visual_locks]},
     )
-    if wires:
-        result.update(_wiring_report(evidence, order, result, candidate, wires))
+    if checked.wires:
+        result.update(_wiring_report(evidence, order, result, checked.plan, checked.wires))
     return result

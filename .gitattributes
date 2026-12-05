@@ -2,6 +2,7 @@
 /exports/** -text
 /fixtures/boards/** -text
 /docs/img/jst-xh-*.png -text
+/runs/** -text
 
 # 开发快照引用的自编数据在不同检出设置下使用 LF。
 /fixtures/designs/** text eol=lf

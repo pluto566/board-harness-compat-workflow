@@ -89,11 +89,12 @@ def _verify_identity(snapshot, board, data):
     for path, doc_type, uuid in ((sch_path, "SCH", sch_uuid), (sheet_path, "SCH_PAGE", sheet_uuid),
                                  (pcb_path, "PCB", pcb_uuid)):
         _verify_native_document(snapshot.files[path], path, doc_type, uuid)
-    source = data.get("_source")
-    require(isinstance(source, dict) and source.get("project") == index_path
-            and source.get("exporter") == "tools/export_board.js"
-            and "project" in data and data["project"] is None,
-            "BOARD_IDENTITY", f"{export}#_source", f"应为绑定 {index_path} 的首轮 project=null 导出")
+    if snapshot.source == "development-snapshot/1":
+        source = data.get("_source")
+        require(isinstance(source, dict) and source.get("project") == index_path
+                and source.get("exporter") == "tools/export_board.js"
+                and "project" in data and data["project"] is None,
+                "BOARD_IDENTITY", f"{export}#_source", f"应为绑定 {index_path} 的首轮 project=null 导出")
     require(data.get("schematicPages") == [{"uuid": sheet_uuid, "name": "P1", "parentSchematicUuid": sch_uuid}],
             "BOARD_IDENTITY", f"{export}#schematicPages", f"应只导出 {board} 图页 {sheet_uuid}，上级 {sch_uuid}")
     require(data.get("pcbs") == [{"uuid": pcb_uuid, "name": "PCB1"}],

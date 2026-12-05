@@ -1,8 +1,8 @@
-import copy
 import json
 import unittest
 from collections import Counter
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from harness.evidence import verify_evidence
@@ -10,7 +10,7 @@ from harness.orders import normalize_order
 from harness.recheck import recheck
 from harness.snapshot import EVIDENCE_PATHS, MANIFEST, ROOT, Issue, export_paths, inventory_path, project_paths
 from harness.solver import solve
-from harness.workflow import review
+from harness.workflow import _write_candidate, review
 from tests.core_suite import combination_results, draft, evidence_scenarios, order_scenarios
 from tests.faults import bundle, change_export, json_bytes
 
@@ -95,19 +95,38 @@ class SolveTests(unittest.TestCase):
 
     def test_independent_candidate_review_rejects_a_different_bijection(self):
         order = draft(ends=("B",), locked_b=(1, 4))
-        result = review(self.evidence, order)
-        tampered = copy.deepcopy(result["plan"])
-        tampered["wires"][1]["b_cavity"], tampered["wires"][2]["b_cavity"] = 2, 3
-        with patch("harness.workflow._read_candidate", return_value=tampered):
+
+        def tamper(path, *args):
+            digest = _write_candidate(path, *args)
+            tampered = json.loads(path.read_bytes())
+            tampered["wires"][1]["b_cavity"], tampered["wires"][2]["b_cavity"] = 2, 3
+            path.write_bytes(json_bytes(tampered))
+            return digest
+
+        with patch("harness.workflow._write_candidate", side_effect=tamper):
             with self.assertRaisesRegex(RuntimeError, "H01-W2"):
                 review(self.evidence, order)
 
+    def test_independent_candidate_review_rejects_edits_to_candidate_bytes(self):
+        def append_whitespace(path, *args):
+            digest = _write_candidate(path, *args)
+            with path.open("ab") as file:
+                file.write(b"\n")
+            return digest
+
+        with patch("harness.workflow._write_candidate", side_effect=append_whitespace):
+            with self.assertRaisesRegex(RuntimeError, "字节在写出后变化"):
+                review(self.evidence, draft(ends=("B",)))
+
     def test_independent_review_checks_compatibility_matrix(self):
         order = draft(ends=("B",))
-        result = review(self.evidence, order)
-        result["matrix"]["subB0"]["after"] = True
-        with self.assertRaisesRegex(RuntimeError, "subB0"):
-            recheck(self.evidence, normalize_order(order, self.evidence, "test"), result, result["plan"])
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "candidate.json"
+            result = review(self.evidence, order, candidate_path=path)
+            result["matrix"]["subB0"]["after"] = True
+            with self.assertRaisesRegex(RuntimeError, "subB0"):
+                recheck(self.evidence, normalize_order(order, self.evidence, "test"), result, path,
+                        written_digest=result["recheck_proof"]["candidate"]["sha256"])
 
 
 class EvidenceTests(unittest.TestCase):

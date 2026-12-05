@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -26,23 +27,22 @@ class LcedaError(RuntimeError):
 
 
 def exe_path() -> str:
-    p = os.environ.get("LCEDA_PRO", DEFAULT_EXE)
-    if not Path(p).exists():
+    p = os.environ.get("LCEDA_PRO")
+    if p is None:
+        p = DEFAULT_EXE if Path(DEFAULT_EXE).is_file() else shutil.which("lceda-pro") or DEFAULT_EXE
+    if not Path(p).is_file():
         raise LcedaError(f"找不到嘉立创 EDA 可执行文件: {p}（可用环境变量 LCEDA_PRO 指定）")
-    return p
+    return str(Path(p).resolve())
+
+
+def capture(command: list[str], timeout: int):
+    return subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
 
 
 def run(args: list[str], timeout: int = 180) -> dict:
     """执行一条 CLI 命令并返回解析后的信封；不吞错误。"""
     cmd = [exe_path(), *args]
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-    )
+    proc = capture(cmd, timeout)
     raw = proc.stdout.strip()
     if not raw:
         raise LcedaError(f"CLI 无输出 (exit={proc.returncode}): {' '.join(args)}; stderr={proc.stderr[:500]}")

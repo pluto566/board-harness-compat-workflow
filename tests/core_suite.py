@@ -1,10 +1,13 @@
-"""Run the M1 scenarios and a solver-independent exhaustive oracle."""
+"""Run the core scenarios and a solver-independent exhaustive oracle."""
 
 from collections import Counter
 from itertools import permutations, product
+from pathlib import Path
+from tempfile import mkdtemp
 
 from harness.evidence import verify_evidence
 from harness.legacy import run_case, write_report
+from harness.recheck import RecheckError
 from harness.snapshot import MANIFEST, PIN_TABLE, ROOT, Issue, export_paths, inventory_path
 from harness.solver import solve
 from harness.workflow import review
@@ -44,14 +47,17 @@ def _confirmation(name, result, code, source):
     return _record(name, projected, verdict="NEEDS_CONFIRMATION", issue_code=code, issue_source=source, plan=None)
 
 
-def order_scenarios(evidence):
+def order_scenarios(evidence, candidate_dir=None):
     # Case expectations come from the independent pin table, not result or work order fields.
     for name, version, verdict, count in (
         ("case01_reuse", "subB0", "PASS", 0),
         ("case02_repin", "subB1", "REPIN", 2),
         ("case03_unsat", None, "UNSAT", None),
     ):
-        result = run_case(ROOT, f"cases/{name}.json", evidence)
+        candidate_path = candidate_dir / f"{name}.json" if candidate_dir is not None else None
+        result = run_case(ROOT, f"cases/{name}.json", evidence, candidate_path=candidate_path)
+        if candidate_path is not None and result.get("plan") is not None:
+            result["candidate_file"] = f"{candidate_dir.name}/{candidate_path.name}"
         yield _solution(name, result, verdict, REF.get(version), count, match_expected=True,
                         conflict_requirements=CONFLICTS if version is None else {})
 
@@ -150,13 +156,7 @@ def combination_results(evidence):
         }
 
 
-def run_core():
-    evidence = verify_evidence()
-    if isinstance(evidence, Issue):
-        print(f"CORE FAIL [{evidence.code}] {evidence.source}: {evidence.detail}")
-        return 1
-    print(f"开发快照 {evidence.snapshot_id}，三板核验通过")
-    scenarios = [*order_scenarios(evidence), *evidence_scenarios()]
+def _record_core(path, evidence, scenarios):
     combinations = list(combination_results(evidence))
     states = Counter(c["observed"][0] for c in combinations)
     differences = {
@@ -165,7 +165,7 @@ def run_core():
     }
     for item in scenarios:
         actual = item["observed"]
-        observed = " ".join(str(actual[k]) for k in ("verdict", "after", "moved_terminals", "issue_code", "issue_source")
+        observed = " ".join(str(actual[k]) for k in ("verdict", "after", "moved_terminals", "issue_code", "issue_source", "blocked")
                             if actual.get(k) is not None)
         print(f"  {'ok' if item['ok'] else 'FAIL'} {item['name']} | {observed}")
         if not item["ok"]:
@@ -176,8 +176,38 @@ def run_core():
     counts = {"total": len(combinations), "states": dict(states), "differences": differences}
     print(f"独立复核 {len(combinations):,} 组合，状态 {states.get('PASS', 0)}/{states.get('REPIN', 0)}/"
           f"{states.get('UNSAT', 0)} (PASS/REPIN/UNSAT)，差异 {differences}")
-    path = "out/reports/core.json"
-    write_report(ROOT / path, {"snapshot_id": evidence.snapshot_id, "passed": ok,
-                               "scenarios": scenarios, "combination_counts": counts, "combinations": combinations})
+    write_report(path, {"snapshot_id": evidence.snapshot_id, "snapshot_source": evidence.source, "passed": ok,
+                        "scenarios": scenarios, "combination_counts": counts, "combinations": combinations})
     print(f"CORE {'PASS' if ok else 'FAIL'} ({passed}/{len(scenarios)}) -> {path}")
     return 0 if ok else 1
+
+
+def run_core(snapshot_path=None):
+    evidence = verify_evidence(snapshot_path=snapshot_path)
+    if isinstance(evidence, Issue):
+        print(f"CORE FAIL [NEEDS_CONFIRMATION / {evidence.code}] {evidence.source}: {evidence.detail}")
+        return 1
+    if snapshot_path is None:
+        print(f"开发快照 {evidence.snapshot_id}，三板核验通过")
+        return _record_core(ROOT / "out/reports/core.json", evidence,
+                            [*order_scenarios(evidence), *evidence_scenarios()])
+
+    from .m2_core import baseline_comparisons, fault_scenarios
+
+    print(f"正式快照 {evidence.snapshot_id}，三板运行证据核验通过")
+    report_root = snapshot_path.resolve() / "reports"
+    report_root.mkdir(exist_ok=True)
+    report_dir = Path(mkdtemp(prefix="core-", dir=report_root))
+    report_path = report_dir / "core.json"
+    candidate_dir = report_dir / "candidates"
+    candidate_dir.mkdir()
+    try:
+        orders = list(order_scenarios(evidence, candidate_dir))
+        scenarios = [*orders, *evidence_scenarios(), *baseline_comparisons(evidence, orders),
+                     *fault_scenarios(snapshot_path, evidence, report_dir)]
+    except RecheckError as exc:
+        write_report(report_path, {"snapshot_id": evidence.snapshot_id, "passed": False,
+                                   "error": str(exc), "plan": None})
+        print(f"CORE FAIL [RECHECK] {exc} -> {report_path}")
+        return 1
+    return _record_core(report_path, evidence, scenarios)

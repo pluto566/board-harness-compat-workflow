@@ -2,10 +2,11 @@
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from types import MappingProxyType
 
 from .board import read_board
+from .m2_snapshot import read_eda_snapshot
 from .snapshot import (
     BOARDS, CAVITIES, CONNECTOR_TABLE, INVENTORY, PIN_TABLE, POLICY, ROLE_TABLE, ROOT, VIEW_TABLE,
     ConfirmationRequired, Issue, csv_rows, export_paths, inventory_path, read_snapshot, require,
@@ -78,6 +79,7 @@ class VerifiedEvidence:
     inventory: Mapping[str, Stock]
     views: Mapping[tuple[str, str, str, int], View]
     protected_signals: frozenset[str]
+    source: str
 
 
 def _connector_mapping(snapshot):
@@ -252,21 +254,34 @@ def _read_stock(snapshot, harness_id):
     return Stock(harness_id, parse_wires(stock.get("wires"), f"{path}#wires"), stock["source"])
 
 
-def verify_evidence(root=ROOT, *, trusted_id=None) -> VerifiedEvidence | Issue:
+def verify_snapshot(snapshot):
+    policy = snapshot.json(POLICY)
+    require(policy == {"schema": "solver-policy/1", "protected_signals": ["PWR", "GND"],
+                       "scope": "design_connectivity"},
+            "POLICY", POLICY, "首版固定保护电源和地")
+    connector = _connector_mapping(snapshot)
+    roles, rows = _read_roles(snapshot), _pin_rows(snapshot)
+    endpoints, proofs = {}, {}
+    for board in BOARDS:
+        endpoints[board], proofs[board] = _verify_endpoints(snapshot, rows, connector, roles, board)
+    inventory = {h: _read_stock(snapshot, h) for h in INVENTORY}
+    return VerifiedEvidence(snapshot.snapshot_id, MappingProxyType(endpoints), MappingProxyType(proofs),
+                            MappingProxyType(inventory), _read_views(snapshot),
+                            frozenset(policy["protected_signals"]), snapshot.source)
+
+
+def normalized_boards(evidence):
+    return {board: {
+        "endpoints": [asdict(pin) for pin in evidence.endpoints[board]],
+        "nets": {net: sorted(pins) for net, pins in sorted(evidence.board_proofs[board].nets.items())},
+    } for board in BOARDS}
+
+
+def verify_evidence(root=ROOT, *, trusted_id=None, snapshot_path=None) -> VerifiedEvidence | Issue:
     try:
+        if snapshot_path is not None:
+            return verify_snapshot(read_eda_snapshot(snapshot_path, read_snapshot(root)))
         snapshot = read_snapshot(root, trusted_id=trusted_id)
-        policy = snapshot.json(POLICY)
-        require(policy == {"schema": "solver-policy/1", "protected_signals": ["PWR", "GND"],
-                           "scope": "design_connectivity"},
-                "POLICY", POLICY, "首版固定保护电源和地")
-        connector = _connector_mapping(snapshot)
-        roles, rows = _read_roles(snapshot), _pin_rows(snapshot)
-        endpoints, proofs = {}, {}
-        for board in BOARDS:
-            endpoints[board], proofs[board] = _verify_endpoints(snapshot, rows, connector, roles, board)
-        inventory = {h: _read_stock(snapshot, h) for h in INVENTORY}
-        return VerifiedEvidence(snapshot.snapshot_id, MappingProxyType(endpoints), MappingProxyType(proofs),
-                                MappingProxyType(inventory), _read_views(snapshot),
-                                frozenset(policy["protected_signals"]))
+        return verify_snapshot(snapshot)
     except ConfirmationRequired as exc:
         return exc.issue

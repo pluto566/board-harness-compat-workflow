@@ -84,6 +84,19 @@ python -B -m harness regress --suite core
 
 两条命令均以退出码 0 为通过。核心回归在 `out/reports/core.json` 记录每个工单和 2,304 个组合的预期与实际结果。三板证据由 [M1 开发清单](fixtures/m1_snapshot.json) 固定。文件缺失或内容冲突时，旧求解命令也会返回 `NEEDS_CONFIRMATION`，报告具体问题来源。
 
+### M2 客户端导出与离线回放
+
+```powershell
+python -B -m harness export --bundle uart4 --out runs/eda01
+python -B -m harness regress --suite core --snapshot runs/eda01
+```
+
+`export` 使用嘉立创客户端依次打开、导出并关闭三份完整工程副本，成功后写入 `snapshot.json`。若目录已存在，程序会输出新目录，例如 `runs/eda01-02`，回放时使用实际目录。`commands/` 保存每块板的 CLI 返回和导出前后工程摘要，`exports/` 保存原始网表、JSON 和摘要。
+
+正式回放使用导出成功时在 `runs/.eda-trust/` 独立登记的清单摘要。迁移到新检出时，从原工作区分别拷贝运行目录和对应的 `runs/.eda-trust/<run_id>.sha256`。回放仅需 Python 标准库。`reports/core-*` 保存逐项结果、候选线序文件和独立复核证据。两条命令均以退出码 `0` 为通过。
+
+### 首轮历史命令
+
 第 4、5 步是首轮保留命令，适用于开发快照。第 1–3 步记录首轮重建与导出方法，请在独立副本上运行。重新导出的数据需要重新绑定和核验后才能用于审查。
 
 ```powershell
