@@ -6,6 +6,7 @@ from typing import Any
 
 from ..contracts import WorkspaceEvidenceV2
 from ..providers import CassetteCache, ExtractionProvider, ProviderRequest, ProviderResponse, ReservationLedger
+from .repair import HARD_MAX_REPAIR_ROUNDS, run_controlled_repair
 from .vocabulary import SCHEMA_ORDER_DRAFT_V2, build_draft_json_schema, extract_vocabulary
 
 
@@ -37,13 +38,15 @@ def extract_with_provider(
     ledger: ReservationLedger | None = None,
     cache: CassetteCache | None = None,
     live: bool = False,
+    max_repair_rounds: int = HARD_MAX_REPAIR_ROUNDS,
 ) -> tuple[dict[str, Any], ProviderResponse]:
-    """Run schema-constrained LLM extraction via any harness.providers adapter."""
+    """Run schema-constrained LLM extraction via any harness.providers adapter with bounded 1-round repair."""
+    system_prompt = build_extraction_system_prompt(workspace)
     payload: dict[str, Any] = {"turns": [{"turn": i, "text": t} for i, t in enumerate(turns, 1)]}
     if prior_state is not None:
         payload["prior_state"] = prior_state
     request = ProviderRequest(
-        system_prompt=build_extraction_system_prompt(workspace),
+        system_prompt=system_prompt,
         user_payload=payload,
         schema_name="order_draft_v2",
         schema_version=SCHEMA_ORDER_DRAFT_V2,
@@ -51,4 +54,15 @@ def extract_with_provider(
         bypass_cache=live,
     )
     response = provider.extract(request, ledger=ledger, cache=cache, live=live)
-    return response.parsed_json, response
+    return run_controlled_repair(
+        turns=turns,
+        workspace=workspace,
+        provider=provider,
+        initial_response=response,
+        base_system_prompt=system_prompt,
+        prior_state=prior_state,
+        ledger=ledger,
+        cache=cache,
+        live=live,
+        max_repair_rounds=max_repair_rounds,
+    )

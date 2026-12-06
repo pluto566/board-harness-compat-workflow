@@ -40,6 +40,14 @@ from .extractor_llm import build_extraction_system_prompt, extract_with_provider
 from .extractor_rule import extract_rules_v2
 from .lock_resolver import resolve_visual_lock, validate_lock_payload
 from .order_builder import build_work_order_v2
+from .repair import (
+    HARD_MAX_REPAIR_ROUNDS,
+    REPAIRABLE_AUDIT_CODES,
+    SAFETY_BLOCK_CODES,
+    build_repair_request,
+    build_repair_system_prompt,
+    run_controlled_repair,
+)
 from .state import apply_operations_to_state, draft_to_state
 from .vocabulary import (
     DRAFT_TOP_KEYS,
@@ -74,8 +82,11 @@ __all__ = [
     "EvalReportV2",
     "EvalSuiteV2",
     "ExplanationResult",
+    "HARD_MAX_REPAIR_ROUNDS",
     "PatchOp",
+    "REPAIRABLE_AUDIT_CODES",
     "RouteOutcomeV2",
+    "SAFETY_BLOCK_CODES",
     "SCHEMA_DIALOG_REVISION_V2",
     "SCHEMA_EVAL_REPORT_V2",
     "SCHEMA_ORDER_DRAFT_V2",
@@ -95,6 +106,8 @@ __all__ = [
     "build_clarification_checklist",
     "build_draft_json_schema",
     "build_extraction_system_prompt",
+    "build_repair_request",
+    "build_repair_system_prompt",
     "build_work_order_v2",
     "compute_build_digest",
     "compute_confirmation_digest",
@@ -109,6 +122,7 @@ __all__ = [
     "render_confirmation_table",
     "render_engineering_summary",
     "resolve_visual_lock",
+    "run_controlled_repair",
     "validate_lock_payload",
     "verify_explanation_grounding",
 ]
