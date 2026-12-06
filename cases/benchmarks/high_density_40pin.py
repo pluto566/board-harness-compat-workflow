@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from harness_v2.contracts import (
+from harness.contracts import (
     ConductorV2,
     CostModel,
     ElectricalAttr,
@@ -14,7 +14,7 @@ from harness_v2.contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
-from harness_v2.io_utils import manifest_id
+from harness.io_utils import manifest_id
 
 from .builders import (
     SYNTHETIC_TIER,
@@ -194,6 +194,6 @@ def high_density_40pin_benchmark() -> tuple[WorkspaceEvidenceV2, WorkOrderV2]:
         cost_model=CostModel(objective="min_moves"),
         top_k=1,
         title="40针2x20 IDC高密工业背板（37线部分装针+3-cycle/2-cycle改针基准）",
-        source="cases/v2/scenarios.py#high_density_40pin_benchmark",
+        source="cases/benchmarks/high_density_40pin.py#high_density_40pin_benchmark",
     )
     return workspace, order

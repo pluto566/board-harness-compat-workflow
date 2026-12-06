@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from harness_v2.contracts import (
+from harness.contracts import (
     BoardArtifactV2,
     BoardPinV2,
     ConductorV2,
@@ -15,7 +15,7 @@ from harness_v2.contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
-from harness_v2.io_utils import manifest_id
+from harness.io_utils import manifest_id
 
 from .builders import SYNTHETIC_TIER, gnd, i2c, make_board, make_pin, make_rect_connector_pair, pwr, uart
 
@@ -128,6 +128,6 @@ def fleet_set_cover_matrix() -> tuple[WorkspaceEvidenceV2, WorkOrderV2]:
         cost_model=CostModel(objective="min_cost"),
         top_k=3,
         title="2主板x6子板x5库存线束全量兼容矩阵、S0烧板误插与最小SKU线束族覆盖",
-        source="cases/v2/scenarios.py#fleet_set_cover_matrix",
+        source="cases/benchmarks/fleet_set_cover.py#fleet_set_cover_matrix",
     )
     return workspace, order

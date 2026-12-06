@@ -1,0 +1,330 @@
+"""Shared CLI exit codes, output emitters, and workspace/order/matrix loaders."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from cases.benchmarks import load_scenario
+
+from ..contracts import (
+    MatrixCellV2,
+    RecheckProofV2,
+    SolveResultV2,
+    WorkOrderV2,
+    WorkspaceEvidenceV2,
+)
+from ..evidence import load_workspace_manifest
+from ..io_utils import ConfirmationRequiredV2, strict_json_object
+from ..legacy_bridge import load_v1_workspace, project_v1_draft_order
+from ..order_flow import (
+    audit_draft_v2,
+    build_clarification_checklist,
+    draft_to_state,
+    extract_rules_v2,
+)
+from ..recheck import recheck_v2, write_candidate_v2
+from ..solver import (
+    compute_compat_matrix,
+    evaluate_board_pair_hazard,
+    solve_v2,
+)
+
+EXIT_OK = 0
+EXIT_BENCHMARK_FAIL = 1
+EXIT_ERROR = 2
+EXIT_UNSAT = 3
+EXIT_NEEDS_CONFIRMATION = 4
+
+VERDICT_EXIT_CODES: dict[str, int] = {
+    "PASS": EXIT_OK,
+    "REPIN": EXIT_OK,
+    "UNSAT": EXIT_UNSAT,
+    "NEEDS_CONFIRMATION": EXIT_NEEDS_CONFIRMATION,
+}
+
+M1_BENCHMARK_CASES: tuple[tuple[str, str], ...] = (
+    ("cases/case01_reuse.json", "PASS"),
+    ("cases/case02_repin.json", "REPIN"),
+    ("cases/case03_unsat.json", "UNSAT"),
+)
+
+
+def _emit_json(payload: Any) -> None:
+    print(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False))
+
+
+def _emit_error(message: str, *, as_json: bool = False, code: str = "CLI_ERROR") -> int:
+    if as_json:
+        _emit_json({"ok": False, "error_code": code, "error": message})
+    else:
+        print(f"[ERROR:{code}] {message}", file=sys.stderr)
+    return EXIT_ERROR
+
+
+def solve_and_recheck(
+    workspace: WorkspaceEvidenceV2,
+    order: WorkOrderV2,
+    candidate_dir: Path | None = None,
+    *,
+    backend: str = "stdlib_exact",
+) -> tuple[SolveResultV2, RecheckProofV2]:
+    """Run deterministic solve_v2, atomically persist candidate.json, and certify with recheck_v2."""
+    solve_result = solve_v2(workspace, order, backend=backend)
+    primary = solve_result.primary_solution
+    if primary is None:
+        proof = recheck_v2(workspace, order, None, solve_result, raise_on_fail=False)
+        return solve_result, proof
+
+    if candidate_dir is not None:
+        cand_dir = Path(candidate_dir)
+        cand_dir.mkdir(parents=True, exist_ok=True)
+        cand_path = cand_dir / "candidate.json"
+        written_sha = write_candidate_v2(cand_path, primary.candidate)
+        proof = recheck_v2(
+            workspace,
+            order,
+            cand_path,
+            solve_result,
+            written_digest=written_sha,
+            raise_on_fail=False,
+        )
+        return solve_result, proof
+
+    with tempfile.TemporaryDirectory(prefix="harness-v2-cand-") as tmp:
+        cand_path = Path(tmp) / "candidate.json"
+        written_sha = write_candidate_v2(cand_path, primary.candidate)
+        proof = recheck_v2(
+            workspace,
+            order,
+            cand_path,
+            solve_result,
+            written_digest=written_sha,
+            raise_on_fail=False,
+        )
+        return solve_result, proof
+
+
+def _load_workspace_source(
+    args: argparse.Namespace,
+) -> tuple[WorkspaceEvidenceV2, WorkOrderV2 | None]:
+    """Load WorkspaceEvidenceV2 from --scenario, --workspace, or --v1-snapshot (default M1)."""
+    scenario = getattr(args, "scenario", None)
+    ws_manifest = getattr(args, "workspace", None)
+    v1_snap = getattr(args, "v1_snapshot", None)
+    trusted_id = getattr(args, "trusted_id", None)
+    chosen = sum(1 for item in (scenario, ws_manifest, v1_snap) if item)
+    if chosen > 1:
+        raise ValueError("--scenario、--workspace 与 --v1-snapshot 三选一，不可同时指定")
+
+    if scenario:
+        return load_scenario(scenario)
+    if ws_manifest:
+        cache_dir = Path(args.cache_dir) if getattr(args, "cache_dir", None) else None
+        trust_root = Path(args.trust_root) if getattr(args, "trust_root", None) else None
+        loaded = load_workspace_manifest(
+            Path(ws_manifest),
+            cache_dir=cache_dir,
+            trust_root=trust_root,
+        )
+        return loaded.workspace, None
+    snap_path = Path(v1_snap) if v1_snap else None
+    ws = load_v1_workspace(trusted_id=trusted_id, snapshot_path=snap_path)
+    return ws, None
+
+
+def _default_connector_refs(
+    workspace: WorkspaceEvidenceV2,
+    order: WorkOrderV2 | None = None,
+) -> tuple[str, str, str, str]:
+    """Infer default (host_conn_ref, target_conn_ref, host_end_id, target_end_id)."""
+    if order is not None:
+        t_conn = order.targets[0].connector_ref if order.targets else order.host_connector_ref
+        t_end = order.targets[0].end_id if order.targets else "B"
+        return order.host_connector_ref, t_conn, order.host_end_id, t_end
+    host_boards = [b for b in workspace.boards if b.role == "host"] or list(workspace.boards[:1])
+    target_boards = [b for b in workspace.boards if b not in host_boards] or list(workspace.boards[1:])
+    h_conn = host_boards[0].connectors[0].connector_ref if host_boards and host_boards[0].connectors else "J1"
+    t_conn = target_boards[0].connectors[0].connector_ref if target_boards and target_boards[0].connectors else h_conn
+    h_end = workspace.inventory[0].ends[0].end_id if workspace.inventory and workspace.inventory[0].ends else "A"
+    t_end = workspace.inventory[0].ends[1].end_id if workspace.inventory and len(workspace.inventory[0].ends) >= 2 else "B"
+    return h_conn, t_conn, h_end, t_end
+
+
+def _load_order_for_review(
+    args: argparse.Namespace,
+    workspace: WorkspaceEvidenceV2,
+    default_order: WorkOrderV2 | None,
+) -> tuple[WorkOrderV2 | None, Any | None]:
+    """Resolve WorkOrderV2 from --case, --order/--order-file, or scenario default.
+
+    Returns `(order, checklist_if_incomplete)`.
+    """
+    case_path = getattr(args, "case", None)
+    order_text = getattr(args, "order", None)
+    order_file = getattr(args, "order_file", None)
+    order_id_override = getattr(args, "order_id", None)
+
+    if order_file:
+        order_text = Path(order_file).read_text(encoding="utf-8")
+
+    if case_path:
+        p = Path(case_path)
+        raw = strict_json_object(p.read_bytes(), str(p))
+        schema = raw.get("schema")
+        # 1. Legacy V1 case JSON (e.g. cases/case01_reuse.json) or V1 structured draft
+        if ("required_boards" in raw and ("harness" in raw or "harness_id" in raw)) or (
+            "work_order" in raw and "constraints" in raw
+        ):
+            from ..legacy.evidence import verify_evidence
+            from ..legacy.snapshot import Issue
+
+            v1_snap = Path(args.v1_snapshot) if getattr(args, "v1_snapshot", None) else None
+            verified = verify_evidence(
+                trusted_id=getattr(args, "trusted_id", None),
+                snapshot_path=v1_snap,
+            )
+            if isinstance(verified, Issue):
+                raise ConfirmationRequiredV2(verified.code, verified.source, verified.detail)
+            is_legacy = "harness" in raw or "locked_cavities" in raw or "work_order" in raw
+            wo = project_v1_draft_order(
+                raw,
+                verified,
+                order_id=order_id_override or str(raw.get("id") or p.stem),
+                source=str(p),
+                legacy=is_legacy,
+            )
+            return wo, None
+        # 2. V2 structured draft / constraints state JSON
+        if schema == "order-draft/2" or "targets" in raw or "candidate_harnesses" in raw:
+            state = raw
+            if schema == "order-draft/2":
+                state, _ = draft_to_state(raw)
+            oid = order_id_override or str(raw.get("order_id") or p.stem)
+            wo, checklist, _ = build_clarification_checklist(state, workspace, order_id=oid)
+            if wo is None or not checklist.is_complete:
+                return None, checklist
+            return wo, None
+        raise ValueError(f"无法识别的案例/工单文件格式: {p}")
+
+    if order_text and order_text.strip():
+        clean = order_text.strip()
+        oid = order_id_override or "cli-order"
+        raw_draft = extract_rules_v2([clean], workspace)
+        audit_rep = audit_draft_v2(raw_draft, [clean], workspace, rule_comparison=False)
+        state, _ = draft_to_state(audit_rep.draft)
+        wo, checklist, _ = build_clarification_checklist(
+            state,
+            workspace,
+            order_id=oid,
+            audit_report=audit_rep,
+            raw_text=clean,
+        )
+        if wo is None or not checklist.is_complete:
+            return None, checklist
+        return wo, None
+
+    if default_order is not None:
+        return default_order, None
+
+    raise ValueError("请通过 --case、--order、--order-file 或 --scenario 指定待审查工单")
+
+
+def _compute_order_matrix_cells(
+    workspace: WorkspaceEvidenceV2,
+    order: WorkOrderV2,
+    solve_result: SolveResultV2,
+) -> tuple[MatrixCellV2, ...]:
+    """Compute Before -> After compatibility & cross-plugging matrix for a reviewed order."""
+    primary = solve_result.primary_solution
+    h_conn, t_conn, h_end, t_end = _default_connector_refs(workspace, order)
+
+    # Check if harness is multi-target Y-branch (skip pairwise 1-to-1 matrix mismatch)
+    inv_map = workspace.inventory_map()
+    active_hid = primary.harness_id if primary is not None else (
+        order.candidate_harnesses[0] if order.candidate_harnesses else None
+    )
+    active_base = inv_map.get(active_hid) if active_hid else None
+    if active_base is not None and len(active_base.ends) > 2:
+        return solve_result.matrix
+
+    req_pairs = [((t.host_board_id or order.host_board_id), t.board_id) for t in order.targets if t.requirement == "required"]
+    if primary is None or active_base is None:
+        return compute_compat_matrix(
+            workspace,
+            host_boards=[order.host_board_id],
+            harnesses=list(order.candidate_harnesses) if order.candidate_harnesses else None,
+            required_pairs=req_pairs,
+            host_connector_ref=h_conn,
+            target_connector_ref=t_conn,
+            host_end_id=h_end,
+            target_end_id=t_end,
+        )
+
+    # Evaluate primary solution candidate across ALL daughter boards (to surface regression & cross-plug S0!)
+    daughter_ids = [
+        b.board_id
+        for b in workspace.boards
+        if b.board_id != order.host_board_id and b.role != "host" and t_conn in b.connector_map()
+    ]
+    req_set = set(req_pairs)
+    cells: list[MatrixCellV2] = []
+    for target_id in daughter_ids:
+        bh = evaluate_board_pair_hazard(
+            workspace,
+            order.host_board_id,
+            target_id,
+            active_base,
+            host_connector_ref=h_conn,
+            target_connector_ref=t_conn,
+            host_end_id=h_end,
+            target_end_id=t_end,
+            state="before",
+        )
+        ah = evaluate_board_pair_hazard(
+            workspace,
+            order.host_board_id,
+            target_id,
+            primary.candidate.topology,
+            host_connector_ref=h_conn,
+            target_connector_ref=t_conn,
+            host_end_id=h_end,
+            target_end_id=t_end,
+            state="after",
+        )
+        cells.append(
+            MatrixCellV2(
+                host_board_id=order.host_board_id,
+                target_board_id=target_id,
+                harness_id=primary.harness_id,
+                required=(order.host_board_id, target_id) in req_set,
+                before_compatible=bh.compatible,
+                after_compatible=ah.compatible,
+                verdict=primary.verdict,
+                moved_terminals=primary.moved_terminals,
+                total_cost=primary.total_cost,
+                before_hazard=bh,
+                after_hazard=ah,
+                regression_risk=bool(bh.compatible and not ah.compatible),
+            )
+        )
+    # Append other inventory harnesses (before-only baseline) for cross-harness comparison
+    other_hids = [h.harness_id for h in workspace.inventory if h.harness_id != primary.harness_id]
+    if other_hids:
+        other_cells = compute_compat_matrix(
+            workspace,
+            host_boards=[order.host_board_id],
+            target_boards=daughter_ids,
+            harnesses=other_hids,
+            required_pairs=req_pairs,
+            host_connector_ref=h_conn,
+            target_connector_ref=t_conn,
+            host_end_id=h_end,
+            target_end_id=t_end,
+        )
+        cells.extend(other_cells)
+    return tuple(cells)

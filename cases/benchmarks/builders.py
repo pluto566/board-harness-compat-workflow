@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from harness_v2.contracts import (
+from harness.contracts import (
     BoardArtifactV2,
     BoardConnectorV2,
     BoardPinV2,
@@ -12,7 +12,7 @@ from harness_v2.contracts import (
     KeyingSpec,
     ViewTransform,
 )
-from harness_v2.io_utils import manifest_id
+from harness.io_utils import manifest_id
 
 SYNTHETIC_TIER = "synthetic_benchmark"
 
@@ -181,7 +181,7 @@ def make_pin(
         pin_names=(pin_name,),
         series_components=series_components,
         sources=(
-            ("pin_table", f"cases/v2/scenarios.py#{board_id}.{conn_ref}.{cavity}"),
+            ("pin_table", f"cases/benchmarks/builders.py#{board_id}.{conn_ref}.{cavity}"),
             ("evidence_tier", SYNTHETIC_TIER),
         ),
     )

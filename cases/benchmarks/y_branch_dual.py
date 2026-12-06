@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from harness_v2.contracts import (
+from harness.contracts import (
     ConductorV2,
     CostModel,
     HarnessEndV2,
@@ -12,7 +12,7 @@ from harness_v2.contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
-from harness_v2.io_utils import manifest_id
+from harness.io_utils import manifest_id
 
 from .builders import SYNTHETIC_TIER, gnd, make_board, make_pin, make_rect_connector_pair, pwr, uart
 
@@ -195,6 +195,6 @@ def y_branch_dual_daughter() -> tuple[WorkspaceEvidenceV2, WorkOrderV2]:
         cost_model=CostModel(objective="min_moves"),
         top_k=1,
         title="一对二Y型分支线束共地供电与双路独立UART改针审查",
-        source="cases/v2/scenarios.py#y_branch_dual_daughter",
+        source="cases/benchmarks/y_branch_dual.py#y_branch_dual_daughter",
     )
     return workspace, order

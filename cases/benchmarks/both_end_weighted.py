@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from harness_v2.contracts import (
+from harness.contracts import (
     ConductorV2,
     CostModel,
     HarnessEndV2,
@@ -13,7 +13,7 @@ from harness_v2.contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
-from harness_v2.io_utils import manifest_id
+from harness.io_utils import manifest_id
 
 from .builders import SYNTHETIC_TIER, gnd, make_board, make_pin, make_rect_connector_pair, pwr, spi, uart
 
@@ -137,6 +137,6 @@ def both_end_weighted_repin() -> tuple[WorkspaceEvidenceV2, WorkOrderV2]:
         ),
         top_k=3,
         title="双端加权改针（A端代价x3 / B端代价x1）与多库存线束自动优选",
-        source="cases/v2/scenarios.py#both_end_weighted_repin",
+        source="cases/benchmarks/both_end_weighted.py#both_end_weighted_repin",
     )
     return workspace, order

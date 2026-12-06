@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from harness_v2.contracts import WorkOrderV2, WorkspaceEvidenceV2
+from harness.contracts import WorkOrderV2, WorkspaceEvidenceV2
 
 from .both_end_weighted import both_end_weighted_repin
 from .builders import SYNTHETIC_TIER

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from harness_v2.contracts import (
+from harness.contracts import (
     BoardPinV2,
     ConductorV2,
     CostModel,
@@ -14,7 +14,7 @@ from harness_v2.contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
-from harness_v2.io_utils import manifest_id
+from harness.io_utils import manifest_id
 
 from .builders import (
     SYNTHETIC_TIER,
@@ -197,6 +197,6 @@ def industrial_16pin_mixed() -> tuple[WorkspaceEvidenceV2, WorkOrderV2]:
         cost_model=CostModel(objective="min_moves"),
         top_k=2,
         title="16针2x8工业控制板混合电源/SPI/UART/CAN改针与S0误插审查",
-        source="cases/v2/scenarios.py#industrial_16pin_mixed",
+        source="cases/benchmarks/industrial_16pin.py#industrial_16pin_mixed",
     )
     return workspace, order
