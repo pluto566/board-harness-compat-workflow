@@ -7,13 +7,158 @@ from pathlib import Path
 from typing import Any
 
 from ..contracts import (
+    SCHEMA_CANDIDATE_WIRING_V2,
+    SCHEMA_HARNESS_INVENTORY_V2,
+    CandidateWiringV2,
+    ConductorV2,
     ContinuityMeasurement,
+    HarnessEndV2,
     HarnessTopologyV2,
+    TerminalRef,
     WorkspaceEvidenceV2,
 )
-from ..io_utils import is_exact_int, require, strict_json_object
+from ..io_utils import ConfirmationRequiredV2, is_exact_int, require, strict_json_object
 
 SCHEMA_CONTINUITY_RECEIPT = "continuity-receipt/1"
+
+
+def _build_topology_from_dict(
+    topo_raw: Any,
+    *,
+    expected_harness_id: str,
+    orig: HarnessTopologyV2,
+    source: str,
+) -> HarnessTopologyV2:
+    require(isinstance(topo_raw, Mapping), "CANDIDATE_SCHEMA", f"{source}#topology", "缺少 topology 对象")
+    if "schema" in topo_raw:
+        require(
+            topo_raw.get("schema") == SCHEMA_HARNESS_INVENTORY_V2,
+            "CANDIDATE_SCHEMA",
+            f"{source}#topology.schema",
+            f"需要 {SCHEMA_HARNESS_INVENTORY_V2}",
+        )
+    topo_hid = str(topo_raw.get("harness_id") or "")
+    require(
+        topo_hid == expected_harness_id,
+        "CANDIDATE_SCHEMA",
+        f"{source}#topology.harness_id",
+        f"拓扑 harness_id {topo_hid!r} 与候选线束 {expected_harness_id!r} 不一致",
+    )
+    ends_raw = topo_raw.get("ends")
+    conds_raw = topo_raw.get("conductors")
+    require(
+        isinstance(ends_raw, list) and isinstance(conds_raw, list),
+        "CANDIDATE_SCHEMA",
+        f"{source}#topology",
+        "topology 需要 ends 与 conductors 数组",
+    )
+    try:
+        ends = tuple(
+            HarnessEndV2(
+                end_id=str(e["end_id"]),
+                housing_part=str(e["housing_part"]),
+                keying_code=str(e.get("keying_code", "")),
+                board_slot=str(e.get("board_slot", "")),
+                connector_ref=str(e.get("connector_ref", "J1")),
+                circuits=e.get("circuits", 0),
+                notes=str(e.get("notes", "")),
+            )
+            for e in ends_raw
+        )
+        conductors = tuple(
+            ConductorV2(
+                conductor_id=str(c["conductor_id"]),
+                terminals=tuple(
+                    TerminalRef(
+                        end_id=str(t["end_id"]),
+                        cavity_id=str(t["cavity_id"]),
+                        connector_ref=str(t.get("connector_ref", "")),
+                        crimp_part=str(t.get("crimp_part", "")),
+                        parked=bool(t.get("parked", False)),
+                    )
+                    for t in c["terminals"]
+                ),
+                awg=c.get("awg", 22),
+                rated_current_ma=c.get("rated_current_ma", 3000),
+                length_mm=c.get("length_mm", 200),
+                twisted_pair_group=c.get("twisted_pair_group"),
+                shield_of=c.get("shield_of"),
+                repin_cost_weight=c.get("repin_cost_weight", 100),
+                wire_color=str(c.get("wire_color", "")),
+                signal_hint=str(c.get("signal_hint", "")),
+            )
+            for c in conds_raw
+        )
+        return HarnessTopologyV2(
+            harness_id=expected_harness_id,
+            ends=ends,
+            conductors=conductors,
+            source=str(topo_raw.get("source") or orig.source or source),
+            continuity_tier="unmeasured",
+            stock_qty=orig.stock_qty,
+            unit_cost_cents=orig.unit_cost_cents,
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ConfirmationRequiredV2("CANDIDATE_SCHEMA", f"{source}#topology", str(exc)) from exc
+
+
+def apply_candidate_to_workspace(
+    workspace: WorkspaceEvidenceV2,
+    candidate: Mapping[str, Any] | Path | CandidateWiringV2,
+    *,
+    source: str = "candidate_wiring",
+) -> WorkspaceEvidenceV2:
+    """Apply a `candidate-wiring/2` topology onto a workspace, resetting continuity_tier to unmeasured."""
+    if isinstance(candidate, Path):
+        source = str(candidate)
+        data = strict_json_object(candidate.read_bytes(), source)
+    elif isinstance(candidate, CandidateWiringV2):
+        data = candidate.to_dict()
+    else:
+        data = dict(candidate)
+
+    require(
+        data.get("schema") == SCHEMA_CANDIDATE_WIRING_V2,
+        "CANDIDATE_SCHEMA",
+        f"{source}#schema",
+        f"需要 {SCHEMA_CANDIDATE_WIRING_V2}",
+    )
+    cand_snap = str(data.get("snapshot_id") or "")
+    require(
+        cand_snap == workspace.snapshot_id,
+        "SNAPSHOT_MISMATCH",
+        f"{source}#snapshot_id",
+        f"候选线序快照 {cand_snap!r} 与当前工作区快照 {workspace.snapshot_id!r} 不一致",
+    )
+    harness_id = str(data.get("harness_id") or "")
+    inv_map = workspace.inventory_map()
+    require(
+        harness_id in inv_map,
+        "UNKNOWN_INVENTORY",
+        f"{source}#harness_id",
+        f"工作区不存在线束 {harness_id!r}",
+    )
+
+    rebuilt = _build_topology_from_dict(
+        data.get("topology"),
+        expected_harness_id=harness_id,
+        orig=inv_map[harness_id],
+        source=source,
+    )
+    updated_inventory = tuple(rebuilt if h.harness_id == harness_id else h for h in workspace.inventory)
+    kept_measurements = tuple(m for m in workspace.continuity_measurements if m.harness_id != harness_id)
+    return WorkspaceEvidenceV2(
+        snapshot_id=workspace.snapshot_id,
+        source=workspace.source,
+        boards=workspace.boards,
+        connectors=workspace.connectors,
+        inventory=updated_inventory,
+        protected_signals=workspace.protected_signals,
+        scope=workspace.scope,
+        continuity_measurements=kept_measurements,
+        evidence_tier=workspace.evidence_tier,
+        trust_verified=workspace.trust_verified,
+    )
 
 
 def _conductor_declared_links(harness: HarnessTopologyV2) -> dict[frozenset[tuple[str, str]], str]:
@@ -32,8 +177,12 @@ def import_continuity_receipt(
     receipt: Mapping[str, Any] | Path,
     *,
     source: str = "continuity_receipt",
+    candidate: Mapping[str, Any] | Path | CandidateWiringV2 | None = None,
 ) -> WorkspaceEvidenceV2:
     """Validate and apply a bench continuity receipt, upgrading continuity_tier honestly."""
+    if candidate is not None:
+        workspace = apply_candidate_to_workspace(workspace, candidate)
+
     if isinstance(receipt, Path):
         source = str(receipt)
         data = strict_json_object(receipt.read_bytes(), source)

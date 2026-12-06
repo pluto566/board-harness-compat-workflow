@@ -1,4 +1,4 @@
-"""CLI subcommand handler for `workspace` (scenarios, verify, import-continuity)."""
+"""CLI subcommand handler for `workspace` (init, scenarios, verify, import-continuity)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from cases.benchmarks import list_scenarios, load_scenario
 
 from ..evidence import (
     import_continuity_receipt,
+    init_workspace_scaffold,
     load_workspace_manifest,
     workspace_continuity_status,
 )
@@ -75,14 +76,38 @@ def _cmd_workspace(args: argparse.Namespace) -> int:
             print(f"  cache_hits={payload['cache_hits']} cache_misses={payload['cache_misses']}")
         return EXIT_OK
 
+    if action == "init":
+        summary = init_workspace_scaffold(
+            Path(args.out_dir),
+            host_specs=list(args.host),
+            target_specs=list(args.target),
+            catalog=Path(args.catalog) if args.catalog else None,
+            harness_id=args.harness_id,
+            overwrite=bool(args.overwrite),
+        )
+        if args.json:
+            _emit_json(summary)
+        else:
+            print(f"[WORKSPACE INITIALIZED] {summary['workspace_manifest']}")
+            print(f"  boards={[b['board_id'] for b in summary['boards']]} harness={summary['harness_id']}")
+            for fname in summary["generated_files"]:
+                print(f"  - {fname}")
+            if summary["pending_confirmations"]:
+                print(f"  待人工确认项 ({len(summary['pending_confirmations'])}):")
+                for item in summary["pending_confirmations"]:
+                    print(f"    * {item}")
+        return EXIT_OK
+
     if action == "import-continuity":
         workspace, _ = _load_workspace_source(args)
         receipt_path = Path(args.receipt)
-        updated = import_continuity_receipt(workspace, receipt_path)
+        candidate_path = Path(args.candidate) if getattr(args, "candidate", None) else None
+        updated = import_continuity_receipt(workspace, receipt_path, candidate=candidate_path)
         latest = updated.continuity_measurements[-1]
         new_status = workspace_continuity_status(updated, latest.harness_id)
         out_payload = {
             "imported": True,
+            "candidate_applied": candidate_path is not None,
             "harness_id": latest.harness_id,
             "measurement_id": latest.measurement_id,
             "all_passed": latest.all_passed,

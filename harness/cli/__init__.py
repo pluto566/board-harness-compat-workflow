@@ -219,9 +219,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_wi = ws_sub.add_parser("import-continuity", help="导入台架通断实测回执（continuity-receipt/1）升级通断等级")
     p_wi.add_argument("receipt", help="台架实测回执 JSON 路径")
     _add_evidence_args(p_wi)
+    p_wi.add_argument("--candidate", default=None, help="可选：REPIN 改针后的 candidate-wiring/2 JSON 路径")
     p_wi.add_argument("--out", default=None, help="写出更新后工作区 JSON 路径")
     p_wi.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_wi.set_defaults(handler=_cmd_workspace)
+
+    p_winit = ws_sub.add_parser("init", help="从嘉立创 / KiCad 导出工程自动生成工作区与针表脚手架")
+    p_winit.add_argument("--out-dir", required=True, help="脚手架输出目录（禁止指向受保护或冻结目录）")
+    p_winit.add_argument("--host", action="append", required=True, help="主板规格 <board_id>=<path>[:pcb_name]（可重复）")
+    p_winit.add_argument("--target", action="append", required=True, help="目标板规格 <board_id>=<path>[:pcb_name]（可重复）")
+    p_winit.add_argument("--harness-id", default="H01", help="初始线束编号（默认 H01）")
+    p_winit.add_argument("--catalog", default=None, help="附加自定义 connector-catalog/1 JSON 路径")
+    p_winit.add_argument("--overwrite", action="store_true", help="允许覆盖已存在的脚手架文件")
+    p_winit.add_argument("--json", action="store_true", help="输出结构化 JSON")
+    p_winit.set_defaults(handler=_cmd_workspace)
 
     p_wsc = ws_sub.add_parser("scenarios", help="列出全部内置复杂工程基准场景及认知诚实标签")
     p_wsc.add_argument("--json", action="store_true", help="输出结构化 JSON")
@@ -244,6 +255,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 10. mcp (pure-stdlib JSON-RPC 2.0 stdio server)
     p_mcp = sub.add_parser("mcp", help="启动纯标准库 MCP stdio 服务器（JSON-RPC 2.0）")
+    p_mcp.add_argument("--doctor", action="store_true", help="运行 MCP 协议、工具清单与安全边界自检诊断")
+    p_mcp.add_argument(
+        "--print-config",
+        choices=("claude-code", "codex", "cursor", "antigravity", "cherry-studio", "claude-desktop", "cline", "all"),
+        default=None,
+        help="输出指定客户端的 MCP 配置片段",
+    )
+    p_mcp.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_mcp.set_defaults(handler=_cmd_mcp)
 
     # 11. export-jlceda (headless JLCEDA Pro project export)
