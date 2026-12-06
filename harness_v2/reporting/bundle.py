@@ -15,14 +15,13 @@ from ..contracts import (
     WorkspaceEvidenceV2,
 )
 from ..io_utils import atomic_write_bytes, atomic_write_json, file_entry, json_bytes, manifest_id
+from .continuity_template import build_continuity_receipt_template
 from .matrix_report import collect_matrix_cells, render_compat_matrix_csv, render_compat_matrix_md
-from .rework_sop import (
-    build_continuity_receipt_template,
-    render_rework_sop_html,
-    render_rework_sop_md,
-)
+from .sop_html import render_rework_sop_html
+from .sop_markdown import render_rework_sop_md
 from .stock_report import build_stock_ranking, render_stock_recommendation_md
-from .svg_viewer import compute_continuity_status, render_wiring_viewer_html
+from .viewer_html import render_wiring_viewer_html
+from .viewer_payload import compute_continuity_status
 
 SCHEMA_REVIEW_BUNDLE_V2 = "review-bundle/2"
 

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>线束接线对比审查视图 — __ORDER_ID__</title>
+<style>
+/*__VIEWER_CSS__*/
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="title-wrap">
+    <h1>线束接线对比与证据链审查视图 — __ORDER_ID__</h1>
+    <div class="sub">__ORDER_TITLE__ ｜ 主板 <code>__HOST_BOARD_CONN__</code> ｜ 快照 <code>__SNAPSHOT_SHORT__</code></div>
+  </div>
+  <div class="badges" id="epistemic-badges">
+    <span class="badge __VERDICT_CLS__">判定: __VERDICT__</span>
+    <span class="badge __CONT_CLS__">continuity: __CONT_STATUS__</span>
+    <span class="badge __EV_CLS__">evidence_tier: __EV_TIER__</span>
+    <span class="badge __RC_CLS__">__RC_LABEL__</span>
+  </div>
+</header>
+
+<div class="toolbar">
+  <div class="ctrl">
+    <span>对比模式</span>
+    <div class="seg" id="mode-group">
+      <button type="button" data-mode="diff" class="__MODE_DIFF_CLS__">Diff 对比</button>
+      <button type="button" data-mode="before" class="__MODE_BEFORE_CLS__">Before 改前</button>
+      <button type="button" data-mode="after" class="__MODE_AFTER_CLS__">After 改后</button>
+    </div>
+  </div>
+  <div class="ctrl">
+    <span>物理读针视角</span>
+    <div class="seg" id="face-group">
+      <button type="button" data-face="mating_face" class="active">插合面</button>
+      <button type="button" data-face="wire_side">线侧 (镜像)</button>
+      <button type="button" data-face="mounting_surface">PCB 安装面</button>
+      <button type="button" data-face="solder_side">PCB 焊接面</button>
+    </div>
+  </div>
+  <label class="ctrl"><span>目标板卡版本</span><select id="sel-board">__BOARD_OPTS__</select></label>
+  __SOL_SELECTOR__
+  <button type="button" class="btn" id="btn-print">打印视图</button>
+</div>
+
+<div id="hazard-banner" class="hazard-strip"></div>
+
+<main class="workspace">
+  <section class="canvas-panel">
+    <div class="legend">
+      __LEGEND_ITEMS__
+      <span class="leg"><i style="border-top:2px dashed #64748b;height:0;background:none;"></i>Before 虚线</span>
+      <span class="leg"><i style="background:#dc2626;height:6px;"></i>S0 烧板红线 / 防呆凸台</span>
+    </div>
+    <div id="svg-host"><!--__INITIAL_SVG__--></div>
+  </section>
+
+  <aside class="drawer" id="evidence-drawer">
+    <h2>证据链审查抽屉</h2>
+    <div id="drawer-body">
+      <p style="color:#64748b;">点击左侧 SVG 中的任意<strong>连接器孔位</strong>或<strong>导线</strong>，查看完整 PCB 焊盘、网络、串联器件、终端 IC 引脚、电气参数、手册出处、通断实测等级与独立复核证明。</p>
+    </div>
+  </aside>
+</main>
+
+<script type="application/json" id="viewer-data">__JSON_BLOB__</script>
+<script>
+/*__VIEWER_JS__*/
+</script>
+</body>
+</html>
