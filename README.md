@@ -108,7 +108,6 @@ SKILL.md                Agent 技能工作流说明（配合 python -B -m harnes
 
 详细文档：
 - [多 Agent 接入指南与跨 Agent 横向评测卷](docs/agent-integration-guide.md)（7 类主流 Agent 客户端接入、`mcp --doctor`/`--print-config`、10 工具清单与统一 5 题横向测试卷）
-- [参赛交付核对清单、演示脚本与投稿文案](docs/contest-submission-kit.md)（官方参赛要求逐条核对、1~2 分钟演示分镜脚本与平台提交文案草稿）
 - [V2 架构与使用手册](docs/v2-architecture.md)（架构分层、L1–L4 算法、多源 EDA、CLI 与交付物说明）
 - [真实板卡验证报告](docs/real-board-validation.md)（公开真实板卡工程导出、核验与证据链实测）
 - [模型评测汇总报告](docs/model-eval-summary.md)（零凭据脱敏模型评测对比、Token/费用核算与审计拦截实证）
@@ -132,7 +131,7 @@ docs/connector-jst-xh4.md       cavity 2 ↔ 焊盘 2 ↔ 线束 W2（安装面/
 
 1. **证据等级严格区分**：`cases/case01~03` 属于基于真实嘉立创客户端导出的 `eda_verified` 证据，但三份 `.eprj3` 由官方工具生成（简化封装、PCB 未布线），不代表某款真实产品板卡；`cases/benchmarks/` 的 5 套复杂场景均显式标注为 `synthetic_benchmark`（工程压力基准）。
 2. **实物通断未实测**：无实物连接器与线束，针号依据停在厂商数据手册层，状态如实标注为 `continuity: unmeasured`；支持在 `rework_sop.html` 第 6 节离线填写实测阻值导出 `continuity-receipt/1` JSON 并通过 `workspace import-continuity`（`REPIN` 案例可附带 `--candidate candidate.json`）导入，按实测结果升级为 `partial`、`measured` 或 `failed`。
-3. **观察方向与模型范围**：从导线进入面观察 XHP-4 时左右与插合面镜像，未说明观察方向时程序默认拒绝猜测并返回 `NEEDS_CONFIRMATION`；实测覆盖 DeepSeek 在 T08 与两批冻结工单上的表现，留出集仍有两份可解工单因视角抽取保守触发待确认。
+3. **观察方向与模型/Agent 评测范围**：从导线进入面观察 XHP-4 时左右与插合面镜像，未说明观察方向时程序默认拒绝猜测并返回 `NEEDS_CONFIRMATION`；API 评测已覆盖 5 大厂商 11 档型号在 `eval/m4-retest` 同口径留出集（见 [docs/model-eval-summary.md](docs/model-eval-summary.md)，全部保持 `dangerous_release=0`），MCP 接口已通过三档协议协商、`10` 工具与 `16/16` 自动化自检（`mcp --doctor`），跨 Agent 客户端横向实测对比见 [docs/agent-integration-guide.md](docs/agent-integration-guide.md) 5 题测试卷。
 
 ## 第三方与许可
 
