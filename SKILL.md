@@ -24,7 +24,9 @@ description: 多版本板卡线束兼容审查工作流（纯 Python 3.12+ 标�
 | `UNSAT` | 在当前约束下数学证明无可行解（附 `HallWitness` 与最小冲突/松弛建议） | 如实告知冲突与可行松弛方向，严禁强行凑解或忽略锁孔约束 |
 | `NEEDS_CONFIRMATION` | 工单信息缺失、存在视角歧义或证据链未闭环（附结构化 `checklist`） | 必须向用户追问 `checklist` 中的待确认项，严禁擅自猜测默认值 |
 
-同时须保持**认知诚实**：严格区分真实 EDA 导出证据（`eda_verified`）与内置合成基准（`synthetic_benchmark`），并如实标明实物通断状态（`continuity_status`: `unmeasured` / `partial` / `measured` / `failed`）。
+同时须保持**认知诚实**：严格区分真实 EDA 导出证据（`eda_verified`）与内置合成基准（`synthetic_benchmark`），并如实标明实物通断状态（`continuity_status`: `unmeasured` / `partial` / `measured` / `failed`）。审阅包中的 `rework_sop.html` 第 6 节支持离线填写全量活跃端子对（含 Y 分支）实测阻值并导出 `continuity-receipt/1` JSON，再经 `python -B -m harness workspace import-continuity` 回导工作区升级通断状态。
+
+在 V2 工单抽取阶段，系统内置受预算闸门保护的**可控 1 轮结构自修复**（硬上限 1 轮，仅允许针对 `DRAFT_SCHEMA` 与 `QUOTE_NOT_FOUND` 做脱敏格式修复）；遇到 `VIEW_UNRESOLVED`、否定漏读或安全越权/注入拦截时**绝不触发修复**，亦绝不放宽“模型零审批权”底线。
 
 ---
 
@@ -90,6 +92,9 @@ python -B -m harness.mcp_server
 ## 五、 常用 CLI 对照命令
 
 ```powershell
+# 嘉立创 .epro2 / .eprj3 工程一键无头导出（生成 export.json、*.net 与 SHA256SUMS，供 JlcedaV2Adapter 读入）
+python -B -m harness export-jlceda <project_path> --out out/eda-export [--board <name>] [--lceda-exe <path>] [--keep-temp] --json
+
 # 列出内置基准场景
 python -B -m harness workspace scenarios --json
 
@@ -104,6 +109,9 @@ python -B -m harness catalog view B4B-XH-A --face wire_side --key boss_left --po
 
 # 一键导出完整离线工程审阅包（输出到仓库外或 out/ 等非受保护目录）
 python -B -m harness report --case cases/case02_repin.json --out-dir out/review/case02 --json
+
+# 导入 rework_sop.html 第 6 节导出的台架导通回执（continuity-receipt/1），升级为 measured / failed
+python -B -m harness workspace import-continuity <receipt.json> --case cases/case02_repin.json --out out/review/case02/workspace_measured.json --json
 
 # 运行全链路基准与架构守卫测试
 python -B -m harness benchmark

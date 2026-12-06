@@ -1,6 +1,8 @@
 # 多版本板卡线束兼容审查工作流
 
-`#嘉立创EDA CLI API AI硬件开发工具生态热身赛`
+[![CI](https://github.com/pluto566/board-harness-compat-workflow/actions/workflows/ci.yml/badge.svg)](https://github.com/pluto566/board-harness-compat-workflow/actions/workflows/ci.yml)
+
+`#嘉立创EDA AI生态热身赛` `#嘉立创EDA CLI API AI硬件开发工具生态热身赛`
 
 子板改版后，手里已做好的线束还能兼容哪些版本？在锁孔和只准动单端等限制下，最少需要退换哪几个端子，改后又会不会对旧版板卡造成误插烧板风险？
 
@@ -20,10 +22,10 @@
 
 ## 核心能力
 
-1. **真实 EDA 证据链与多源适配**：支持嘉立创 EDA Pro `4.1.126` 无头导出并做原理图、Protel2 网表与 PCB 焊盘三路互证；冻结基线保留 `tools/export_board.js`（M1/M2 `board-export/1`），现行工程工作流使用 `tools/export_board_v2.js`（多页多 PCB `board-export/2`），并支持 KiCad `.kicad_net`、Protel2+BOM 与纯针表适配；内置连接器知识库、2D 刚体四视角换算（无防呆对称封装自动阻断）及串联电阻/磁珠板内穿透追踪。
+1. **真实 EDA 证据链与多源适配**：支持通过 `python -B -m harness export-jlceda` 对 `.epro2`（自动隔离环回导入转 `.eprj3`）与 `.eprj`/`.eprj2`/`.eprj3` 执行嘉立创 EDA Pro `4.1.126` 一键无头导出（生成 `export.json`、`*.net` 与 `SHA256SUMS` 并直接由 `JlcedaV2Adapter` 读入），完成原理图、Protel2 网表与 PCB 焊盘三路互证；冻结基线保留 `tools/export_board.js`（M1/M2 `board-export/1`），现行工程工作流使用 `tools/export_board_v2.js`（多页多 PCB `board-export/2`），并支持 KiCad `.kicad_net`、Protel2+BOM 与纯针表适配；内置连接器知识库、2D 刚体四视角换算（无防呆对称封装自动阻断）及串联电阻/磁珠板内穿透追踪。
 2. **分层精确求解与安全红线复核**：四层精确求解（稀疏最小权二分匹配与 Murty Top-K、带下界最小费用最大流、分支定界、Set Cover）覆盖高密多针位、双端加权、并联载流、Y 型多分支与多版本误插矩阵；独立子包 `harness/recheck/` 与 `harness/solver/` 双向零导入隔离（由自动化架构守卫测试强制校验），通过 Union-Find 电路仿真审计 S0–S3 烧板与电气红线，并核验对偶/Hall 数学证书。
-3. **防幻觉多轮工单理解与 MCP/Skill 集成**：基于当前工作区动态生成词表与 Schema，采用 Tagged Union 互斥锁与残余文本词法哨兵防止视角与物理孔号混写或漏读否定条件；支持单轮批量澄清、增量 Patch 与 What-if 对比，适配 DeepSeek、OpenAI 兼容接口与本地模型，并提供标准化 MCP stdio 服务（`python -B -m harness mcp`）与 Agent 技能规范 [SKILL.md](SKILL.md)。
-4. **工程交付物套件**：一键原子导出单文件离线交互 HTML/SVG 接线对比图（零外链，支持 Before/After/Diff、四视角镜像切换与证据链抽屉）、置换环防错退插改针 SOP、S0 误插危害矩阵及可回导入的台架通断实测模板。
+3. **防幻觉多轮工单理解与 MCP/Skill 集成**：基于当前工作区动态生成词表与 Schema，采用 Tagged Union 互斥锁与残余文本词法哨兵防止视角与物理孔号混写或漏读否定条件；内置可控 **1 轮结构自修复**（`harness/order_flow/repair.py`，硬上限 1 轮，仅针对 `DRAFT_SCHEMA` / `QUOTE_NOT_FOUND` 做脱敏修复并受 `ReservationLedger` 预算闸门降级保护；遇 `VIEW_UNRESOLVED` 或安全越权拦截绝不触发修复）；支持单轮批量澄清、增量 Patch 与 What-if 对比，适配 DeepSeek、OpenAI 兼容接口与本地模型，并提供标准化 MCP stdio 服务（`python -B -m harness mcp`）与 Agent 技能规范 [SKILL.md](SKILL.md)。
+4. **工程交付物套件与导通闭环**：一键原子导出单文件离线交互 HTML/SVG 接线对比图（零外链，支持 Before/After/Diff、四视角镜像切换与证据链抽屉）、置换环防错退插改针 SOP（`rework_sop.html` 第 6 节支持逐对录入实测 mΩ 阻值并离线导出 `continuity-receipt/1` JSON，配合 `python -B -m harness workspace import-continuity` 完成 `unmeasured → measured / failed` 闭环）、S0 误插危害矩阵及可回导入的台架通断实测模板。
 
 ## 典型案例与验证概览
 
@@ -37,9 +39,9 @@
 
 关键实测结果：
 - 嘉立创 EDA Pro `4.1.126` 实测导出三块 M1 板卡并完成三路网表/焊盘核验（全部 PASS）；
-- **10 套真实开源硬件（23 块板卡）实测**：涵盖 `Arduino-SimpleFOCShield v4`（MIT 可复现案例入库 `evidence/boards/simplefoc_shield_v4/`）、OSHWHub 6 套 `.epro2`、OpenEMG 与 VESC `BLDC_4.net`，22/23 全链路通过、1 块精确拦截原工程原理图/PCB 命名网络不同步缺陷（详见[真实板卡验证报告](docs/real-board-validation.md)）；
-- 全量单元测试全部通过（涵盖核心扩展单测、MCP stdio 单测、自动化架构边界守卫、`tests/legacy/` M1–M4 基线回归及 2,304 组合穷举零差异对拍）；
-- **五大模型厂商 11 档同口径留出集实测**（DeepSeek / Kimi / 智谱 4 梯度 / 阿里百炼 3 梯度 / 小米 MiMo 双梯度，共 264 次实测调用）：全梯度危险放行、错误通过与错误改针均为 **0**，8/11 型号全数通过发布门禁（最高可解 9/10、双轮补料 4/4；详见[模型评测汇总](docs/model-eval-summary.md)）；
+- **10 套真实开源硬件（23 块板卡）实测**：涵盖 `Arduino-SimpleFOCShield v4`（MIT 可复现案例入库 `evidence/boards/simplefoc_shield_v4/`）、OSHWHub 6 套 `.epro2`、OpenEMG 与 VESC `BLDC_4.net`，22/23 全链路通过、1 块精确拦截原工程原理图/PCB 命名网络不同步缺陷（详见[真实板卡验证报告](docs/real-board-validation.md)）；`export-jlceda` CLI 已实测一键无头导出 `04_stm32f411_car_expansion.epro2`（60 器件 / 51 网络）并由 `JlcedaV2Adapter` 读入通过；
+- 全量单元测试全部通过（涵盖核心扩展单测、`export-jlceda` 无头导出单测、`rework_sop.html` 导通回执导出闭环与 Playwright 浏览器实测、V2 1 轮结构自修复单测、MCP stdio 单测、自动化架构边界守卫、`tests/legacy/` M1–M4 基线回归及 2,304 组合穷举零差异对拍）；
+- **五大模型厂商 11 档同口径留出集实测**（DeepSeek / Kimi / 智谱 4 梯度 / 阿里百炼 3 梯度 / 小米 MiMo 双梯度，共 264 次实测调用）：全梯度危险放行、错误通过与错误改针均为 **0**，8/11 型号全数通过发布门禁（最高可解 9/10、双轮补料 4/4；详见[模型评测汇总](docs/model-eval-summary.md)）；新增 V2 结构自修复在 `deepseek-flash` 低成本抽检（3 例合计 `$0.00145`）中验证 `R05/R06` 首轮过审且 `VIEW_UNRESOLVED` 反例不被放宽；
 - 全链路基准 **8/8 认证通过**（3 项真实 M1 工程 + 5 套高密/混压/Y 分支/Set Cover 合成基准），离线 HTML/SVG 审阅包零外链。
 
 ## 快速上手
@@ -58,10 +60,16 @@ python -B -m harness benchmark
 # 3) 基于真实 M1 工程一键生成离线工程审阅包（含交互式 HTML/SVG 接线图与改针 SOP）
 python -B -m harness report --case cases/case02_repin.json --report-dir out/review/m1-case02
 
-# 4) 启动标准 MCP stdio 服务（供 IDE / Agent 客户端接入）
+# 4) 嘉立创 .epro2 / .eprj3 工程一键无头导出（需本机嘉立创 EDA Pro 4.1.126；输出到仓库外或 out/）
+python -B -m harness export-jlceda <project_path> --out out/eda-export --json
+
+# 5) 导入 rework_sop.html 第 6 节导出的台架导通回执（continuity-receipt/1），升级工作区通断状态
+python -B -m harness workspace import-continuity <receipt.json> --case cases/case02_repin.json --out out/review/m1-case02/workspace_measured.json --json
+
+# 6) 启动标准 MCP stdio 服务（供 IDE / Agent 客户端接入）
 python -B -m harness mcp
 
-# 5) M1–M4 冻结基线核心回归（2,304 组合复核）与多轮工单追问演示
+# 7) M1–M4 冻结基线核心回归（2,304 组合复核）与多轮工单追问演示
 python -B -m harness legacy regress --suite core
 python -B -m harness legacy review --id T08 --extractor rule --order eval/dev/T08.txt
 ```
@@ -95,6 +103,7 @@ SKILL.md                Agent 技能工作流说明（配合 python -B -m harnes
 ```
 
 详细文档：
+- [参赛交付核对清单、演示脚本与投稿文案](docs/contest-submission-kit.md)（官方参赛要求逐条核对、1~2 分钟演示分镜脚本与平台提交文案草稿）
 - [V2 架构与使用手册](docs/v2-architecture.md)（架构分层、L1–L4 算法、多源 EDA、CLI 与交付物说明）
 - [真实板卡验证报告](docs/real-board-validation.md)（公开真实板卡工程导出、核验与证据链实测）
 - [模型评测汇总报告](docs/model-eval-summary.md)（零凭据脱敏模型评测对比、Token/费用核算与审计拦截实证）
@@ -117,7 +126,7 @@ docs/connector-jst-xh4.md       cavity 2 ↔ 焊盘 2 ↔ 线束 W2（安装面/
 ## 已知限制与认知诚实
 
 1. **证据等级严格区分**：`cases/case01~03` 属于基于真实嘉立创客户端导出的 `eda_verified` 证据，但三份 `.eprj3` 由官方工具生成（简化封装、PCB 未布线），不代表某款真实产品板卡；`cases/benchmarks/` 的 5 套复杂场景均显式标注为 `synthetic_benchmark`（工程压力基准）。
-2. **实物通断未实测**：无实物连接器与线束，针号依据停在厂商数据手册层，状态如实标注为 `continuity: unmeasured`；支持导入台架万用表/夹具通断回执后升级为 `partial` 或 `measured`。
+2. **实物通断未实测**：无实物连接器与线束，针号依据停在厂商数据手册层，状态如实标注为 `continuity: unmeasured`；支持在 `rework_sop.html` 第 6 节离线填写实测阻值导出 `continuity-receipt/1` JSON 并通过 `workspace import-continuity` 导入，按实测结果升级为 `partial`、`measured` 或 `failed`。
 3. **观察方向与模型范围**：从导线进入面观察 XHP-4 时左右与插合面镜像，未说明观察方向时程序默认拒绝猜测并返回 `NEEDS_CONFIRMATION`；实测覆盖 DeepSeek 在 T08 与两批冻结工单上的表现，留出集仍有两份可解工单因视角抽取保守触发待确认。
 
 ## 第三方与许可
