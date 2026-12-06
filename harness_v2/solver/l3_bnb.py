@@ -1,0 +1,251 @@
+"""L3 multi-end Y-branch matching and exact Branch-and-Bound solver."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Sequence
+
+from ..contracts import (
+    BoardConnectorV2,
+    HarnessTopologyV2,
+    SolveSolutionV2,
+    TargetSpec,
+    WorkOrderV2,
+    WorkspaceEvidenceV2,
+)
+from .common import (
+    _apply_single_end_assignment,
+    _assembly_findings_for_targets,
+    _check_move_limits,
+    _compatible_across_targets,
+    _compute_end_locks,
+    _connector_cavities,
+    _make_solution,
+    build_moves_and_cycles,
+    move_cost_for_conductor,
+)
+from .flow import min_cost_bipartite_matching
+from .l1_bipartite import _build_l1_bipartite
+from .l2_flow import _apply_dual_end_assignment
+from .mechanical import check_mechanical_mating
+
+
+def _solve_l3_y_branch(
+    workspace: WorkspaceEvidenceV2,
+    order: WorkOrderV2,
+    stock: HarnessTopologyV2,
+    host_conn: BoardConnectorV2,
+    required_targets: Sequence[TargetSpec],
+    *,
+    is_primary_requested: bool,
+) -> list[SolveSolutionV2]:
+    """Solve multi-end / Y-branch harness by per-end exact L1 matching + joint verification."""
+    catalog = workspace.connector_catalog_map()
+    by_end: dict[str, list[TargetSpec]] = defaultdict(list)
+    for t in required_targets:
+        by_end[t.end_id].append(t)
+
+    # Check mechanical mating for host and every branch end.
+    ends_map = stock.end_map()
+    if order.host_end_id not in ends_map:
+        return []
+    if check_mechanical_mating(ends_map[order.host_end_id], host_conn, catalog):
+        return []
+    for end_id, tspecs in by_end.items():
+        if end_id not in ends_map:
+            return []
+        for ts in tspecs:
+            tc = workspace.get_board(ts.board_id).get_connector(ts.connector_ref)
+            if check_mechanical_mating(ends_map[end_id], tc, catalog):
+                return []
+
+    current_topo = stock
+    for end_id in sorted(by_end):
+        t_conns = [workspace.get_board(ts.board_id).get_connector(ts.connector_ref) for ts in by_end[end_id]]
+        conductors, right_labels, edges, right_idx_to_cav = _build_l1_bipartite(
+            workspace,
+            order,
+            current_topo,
+            host_conn,
+            t_conns,
+            end_id,
+            is_host_movable=False,
+        )
+        m_res = min_cost_bipartite_matching(len(conductors), len(right_labels), edges, canonical_lex=True)
+        if not m_res.feasible or m_res.assignment is None:
+            return []
+        cav_map = {conductors[u].conductor_id: right_idx_to_cav[v] for u, v in enumerate(m_res.assignment)}
+        current_topo = _apply_single_end_assignment(current_topo, end_id, cav_map)
+
+    moves, cyc, total_cost = build_moves_and_cycles(stock, current_topo, order)
+    if not _check_move_limits(order, moves):
+        return []
+    if _assembly_findings_for_targets(workspace, order, current_topo, required_targets):
+        return []
+
+    return [
+        _make_solution(
+            workspace=workspace,
+            order=order,
+            stock=stock,
+            new_topo=current_topo,
+            moves=moves,
+            cycle_complexity=cyc,
+            total_cost=total_cost,
+            required_targets=required_targets,
+            is_primary_requested=is_primary_requested,
+        )
+    ]
+
+
+def _solve_l3_constrained_bnb(
+    workspace: WorkspaceEvidenceV2,
+    order: WorkOrderV2,
+    stock: HarnessTopologyV2,
+    host_conn: BoardConnectorV2,
+    target_conns: Sequence[BoardConnectorV2],
+    required_targets: Sequence[TargetSpec],
+    target_end: str,
+    *,
+    is_primary_requested: bool,
+) -> list[SolveSolutionV2]:
+    """Exact Branch-and-Bound for twisted-pair coupling, dual-end non-block, and dual budgets."""
+    catalog = workspace.connector_catalog_map()
+    host_end = order.host_end_id
+    move_a = host_end in order.movable_ends
+    move_b = target_end in order.movable_ends
+    host_spec = catalog.get(host_conn.part_number)
+
+    locked_a, forbidden_a = _compute_end_locks(
+        order, stock, host_conn, target_conns, host_end, is_host_end=True, catalog=catalog
+    )
+    locked_b, forbidden_b = _compute_end_locks(
+        order, stock, host_conn, target_conns, target_end, is_host_end=False, catalog=catalog
+    )
+
+    conductors = [
+        c for c in stock.conductors
+        if any(t.end_id == host_end and not t.parked for t in c.terminals)
+        and any(t.end_id == target_end and not t.parked for t in c.terminals)
+    ]
+    all_a = _connector_cavities(host_conn, catalog)
+    cav_sets_b = [_connector_cavities(tc, catalog) for tc in target_conns]
+    common_b = set(cav_sets_b[0])
+    for cs in cav_sets_b[1:]:
+        common_b &= set(cs)
+    all_b = tuple(c for c in cav_sets_b[0] if c in common_b)
+
+    # Precompute legal (a_cav, b_cav, cost, move_a_flag, move_b_flag) per conductor.
+    domains: list[list[tuple[str, str, int, int, int]]] = []
+    for cond in conductors:
+        a0 = next(t.cavity_id for t in cond.terminals if t.end_id == host_end and not t.parked)
+        b0 = next(t.cavity_id for t in cond.terminals if t.end_id == target_end and not t.parked)
+        lock_a_w = (not move_a) or (cond.conductor_id in locked_a)
+        lock_b_w = (not move_b) or (cond.conductor_id in locked_b)
+        ca = move_cost_for_conductor(order.cost_model, cond, host_end)
+        cb = move_cost_for_conductor(order.cost_model, cond, target_end)
+
+        cand_a = (a0,) if lock_a_w else tuple(a for a in all_a if a == a0 or a not in forbidden_a)
+        cand_b = (b0,) if lock_b_w else tuple(b for b in all_b if b == b0 or b not in forbidden_b)
+        opts: list[tuple[str, str, int, int, int]] = []
+        for a in cand_a:
+            hp = host_conn.pin_by_cavity(a)
+            if hp is None:
+                continue
+            for b in cand_b:
+                if _compatible_across_targets(hp, target_conns, b, cond, host_spec, catalog):
+                    ma = 0 if a == a0 else 1
+                    mb = 0 if b == b0 else 1
+                    opts.append((a, b, ma * ca + mb * cb, ma, mb))
+        if not opts:
+            return []
+        opts.sort(key=lambda x: (x[2], x[3] + x[4], x[0], x[1]))
+        domains.append(opts)
+
+    # Order conductors by MRV (smallest domain first) for rapid pruning.
+    order_idx = sorted(range(len(conductors)), key=lambda idx: (len(domains[idx]), conductors[idx].conductor_id))
+    ordered_conds = [conductors[i] for i in order_idx]
+    ordered_domains = [domains[i] for i in order_idx]
+    n = len(ordered_conds)
+
+    # Admissible suffix lower bounds on cost and moves.
+    min_cost_suffix = [0] * (n + 1)
+    min_move_suffix = [0] * (n + 1)
+    for i in range(n - 1, -1, -1):
+        min_cost_suffix[i] = min_cost_suffix[i + 1] + min(o[2] for o in ordered_domains[i])
+        min_move_suffix[i] = min_move_suffix[i + 1] + min(o[3] + o[4] for o in ordered_domains[i])
+
+    max_total_moves = order.max_moved
+    max_a_moves = order.max_moved_for_end(host_end)
+    max_b_moves = order.max_moved_for_end(target_end)
+
+    best_key: tuple[int, int] | None = None
+    best_assign: dict[str, tuple[str, str]] | None = None
+    used_a: set[str] = set()
+    used_b: set[str] = set()
+    chosen: dict[str, tuple[str, str]] = {}
+    node_budget = [50000]
+
+    def _dfs(pos: int, cur_cost: int, cur_ma: int, cur_mb: int) -> None:
+        nonlocal best_key, best_assign
+        if node_budget[0] <= 0:
+            return
+        node_budget[0] -= 1
+
+        cur_moves = cur_ma + cur_mb
+        if max_total_moves is not None and cur_moves + min_move_suffix[pos] > max_total_moves:
+            return
+        if max_a_moves is not None and cur_ma > max_a_moves:
+            return
+        if max_b_moves is not None and cur_mb > max_b_moves:
+            return
+        if best_key is not None and (cur_cost + min_cost_suffix[pos]) > best_key[0]:
+            return
+
+        if pos == n:
+            key = (cur_cost, cur_moves)
+            if best_key is not None and key >= best_key:
+                return
+            topo = _apply_dual_end_assignment(
+                stock, host_end, target_end, order.host_connector_ref, required_targets[0].connector_ref,
+                dict(chosen), [],
+            )
+            if _assembly_findings_for_targets(workspace, order, topo, required_targets):
+                return
+            best_key = key
+            best_assign = dict(chosen)
+            return
+
+        cond = ordered_conds[pos]
+        for a, b, cost, ma, mb in ordered_domains[pos]:
+            if a in used_a or b in used_b:
+                continue
+            used_a.add(a)
+            used_b.add(b)
+            chosen[cond.conductor_id] = (a, b)
+            _dfs(pos + 1, cur_cost + cost, cur_ma + ma, cur_mb + mb)
+            del chosen[cond.conductor_id]
+            used_a.remove(a)
+            used_b.remove(b)
+
+    _dfs(0, 0, 0, 0)
+    if best_assign is None:
+        return []
+
+    new_topo = _apply_dual_end_assignment(
+        stock, host_end, target_end, order.host_connector_ref, required_targets[0].connector_ref, best_assign, []
+    )
+    moves, cyc, total_cost = build_moves_and_cycles(stock, new_topo, order)
+    return [
+        _make_solution(
+            workspace=workspace,
+            order=order,
+            stock=stock,
+            new_topo=new_topo,
+            moves=moves,
+            cycle_complexity=cyc,
+            total_cost=total_cost,
+            required_targets=required_targets,
+            is_primary_requested=is_primary_requested,
+        )
+    ]

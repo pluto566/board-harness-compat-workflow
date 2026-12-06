@@ -31,7 +31,7 @@ from .flow import (
     murty_top_k_matching,
 )
 from .matrix import compute_compat_matrix, solve_fleet_cover
-from .recheck import RecheckErrorV2, recheck_v2, write_candidate_v2
+from ..recheck import RecheckErrorV2, recheck_v2, write_candidate_v2
 
 __all__ = [
     "FlowResult",

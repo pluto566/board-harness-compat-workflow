@@ -1,0 +1,146 @@
+"""Connector mating and per-cavity mechanical compatibility checks (S3)."""
+
+from __future__ import annotations
+
+from ..contracts import (
+    BoardConnectorV2,
+    CavitySpec,
+    CompatibilityFinding,
+    ConductorV2,
+    ConnectorSpec,
+    HarnessEndV2,
+)
+
+
+def check_mechanical_mating(
+    harness_end: HarnessEndV2,
+    board_connector: BoardConnectorV2,
+    catalog: dict[str, ConnectorSpec],
+) -> tuple[CompatibilityFinding, ...]:
+    """Verify housing-to-header mechanical compatibility, circuit count and keying."""
+    findings: list[CompatibilityFinding] = []
+    housing_spec = catalog.get(harness_end.housing_part)
+    header_spec = catalog.get(board_connector.part_number)
+
+    if housing_spec is not None and header_spec is not None:
+        mated = (
+            housing_spec.part_number in header_spec.mating_parts
+            or header_spec.part_number in housing_spec.mating_parts
+            or (
+                housing_spec.series == header_spec.series
+                and housing_spec.circuits == header_spec.circuits
+                and housing_spec.gender != header_spec.gender
+            )
+        )
+        if not mated:
+            findings.append(
+                CompatibilityFinding(
+                    severity="S3",
+                    code="CONNECTOR_SERIES_MISMATCH",
+                    message=(
+                        f"线束胶壳 {housing_spec.part_number} ({housing_spec.series}/{housing_spec.circuits}P) "
+                        f"与板端连接器 {header_spec.part_number} ({header_spec.series}/{header_spec.circuits}P) 不配对"
+                    ),
+                    board_id=board_connector.board_id,
+                    connector_ref=board_connector.connector_ref,
+                )
+            )
+        if housing_spec.circuits != header_spec.circuits:
+            findings.append(
+                CompatibilityFinding(
+                    severity="S3",
+                    code="CIRCUIT_COUNT_MISMATCH",
+                    message=(
+                        f"线束端 {harness_end.end_id} 孔数 {housing_spec.circuits} "
+                        f"与板端 {board_connector.board_id}.{board_connector.connector_ref} 孔数 {header_spec.circuits} 不符"
+                    ),
+                    board_id=board_connector.board_id,
+                    connector_ref=board_connector.connector_ref,
+                )
+            )
+        h_key = harness_end.keying_code or housing_spec.keying.keying_code
+        b_key = header_spec.keying.keying_code
+        if h_key and b_key and h_key != b_key:
+            findings.append(
+                CompatibilityFinding(
+                    severity="S3",
+                    code="KEYING_MISMATCH",
+                    message=f"防呆键位不匹配: 线束 {h_key} vs 板端 {b_key}",
+                    board_id=board_connector.board_id,
+                    connector_ref=board_connector.connector_ref,
+                )
+            )
+    else:
+        if harness_end.circuits > 0 and board_connector.pins:
+            expected_circuits = header_spec.circuits if header_spec is not None else len(board_connector.pins)
+            if harness_end.circuits != expected_circuits:
+                findings.append(
+                    CompatibilityFinding(
+                        severity="S3",
+                        code="CIRCUIT_COUNT_MISMATCH",
+                        message=(
+                            f"线束端 {harness_end.end_id} 声明 {harness_end.circuits} 孔，"
+                            f"板端 {board_connector.board_id}.{board_connector.connector_ref} 为 {expected_circuits} 孔"
+                        ),
+                        board_id=board_connector.board_id,
+                        connector_ref=board_connector.connector_ref,
+                    )
+                )
+        if header_spec is not None and harness_end.keying_code:
+            if header_spec.keying.keying_code and harness_end.keying_code != header_spec.keying.keying_code:
+                findings.append(
+                    CompatibilityFinding(
+                        severity="S3",
+                        code="KEYING_MISMATCH",
+                        message=f"防呆键位不匹配: 线束 {harness_end.keying_code} vs 板端 {header_spec.keying.keying_code}",
+                        board_id=board_connector.board_id,
+                        connector_ref=board_connector.connector_ref,
+                    )
+                )
+
+    return tuple(findings)
+
+
+def check_cavity_mechanical(
+    conductor: ConductorV2,
+    cavity_spec: CavitySpec | None,
+    crimp_count: int = 1,
+    *,
+    board_id: str | None = None,
+    connector_ref: str | None = None,
+    cavity_id: str = "",
+) -> tuple[CompatibilityFinding, ...]:
+    """Check AWG range, max_crimps and mechanical_only cavity rules."""
+    if cavity_spec is None:
+        return ()
+    findings: list[CompatibilityFinding] = []
+    cid = cavity_id or cavity_spec.cavity_id
+    if crimp_count > cavity_spec.max_crimps:
+        findings.append(
+            CompatibilityFinding(
+                severity="S3",
+                code="MAX_CRIMPS_EXCEEDED",
+                message=f"孔位 {cid} 压接导线数 {crimp_count} 超过上限 {cavity_spec.max_crimps}",
+                board_id=board_id,
+                connector_ref=connector_ref,
+                cavity_ids=(cid,),
+                conductor_ids=(conductor.conductor_id,),
+            )
+        )
+    if cavity_spec.min_awg <= cavity_spec.max_awg:
+        if not (cavity_spec.min_awg <= conductor.awg <= cavity_spec.max_awg):
+            findings.append(
+                CompatibilityFinding(
+                    severity="S3",
+                    code="AWG_OUT_OF_RANGE",
+                    message=(
+                        f"导线 {conductor.conductor_id} 线规 AWG{conductor.awg} "
+                        f"超出孔位 {cid} 允许范围 AWG{cavity_spec.min_awg}..AWG{cavity_spec.max_awg}"
+                    ),
+                    board_id=board_id,
+                    connector_ref=connector_ref,
+                    cavity_ids=(cid,),
+                    conductor_ids=(conductor.conductor_id,),
+                )
+            )
+    return tuple(findings)
