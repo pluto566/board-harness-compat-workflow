@@ -1,0 +1,76 @@
+{
+  "schema": "harness-inventory/2",
+  "harness_id": "H_QWIIC_4P",
+  "source": "JST SH1.0 4-pin straight-through Qwiic cable (SHR-04V-S-B)",
+  "continuity_tier": "unmeasured",
+  "stock_qty": 10,
+  "unit_cost_cents": 150,
+  "ends": [
+    {
+      "end_id": "A",
+      "housing_part": "SHR-04V-S-B",
+      "keying_code": "SH-4",
+      "board_slot": "simplefoc_v4",
+      "connector_ref": "CN2",
+      "circuits": 4
+    },
+    {
+      "end_id": "B",
+      "housing_part": "SHR-04V-S-B",
+      "keying_code": "SH-4",
+      "board_slot": "target",
+      "connector_ref": "J1",
+      "circuits": 4
+    }
+  ],
+  "conductors": [
+    {
+      "conductor_id": "W1",
+      "awg": 28,
+      "rated_current_ma": 1000,
+      "length_mm": 150,
+      "wire_color": "black",
+      "signal_hint": "GND",
+      "terminals": [
+        { "end_id": "A", "cavity_id": "1", "connector_ref": "CN2", "crimp_part": "SSH-003T-P0.2-H" },
+        { "end_id": "B", "cavity_id": "1", "connector_ref": "J1", "crimp_part": "SSH-003T-P0.2-H" }
+      ]
+    },
+    {
+      "conductor_id": "W2",
+      "awg": 28,
+      "rated_current_ma": 1000,
+      "length_mm": 150,
+      "wire_color": "red",
+      "signal_hint": "3V3",
+      "terminals": [
+        { "end_id": "A", "cavity_id": "2", "connector_ref": "CN2", "crimp_part": "SSH-003T-P0.2-H" },
+        { "end_id": "B", "cavity_id": "2", "connector_ref": "J1", "crimp_part": "SSH-003T-P0.2-H" }
+      ]
+    },
+    {
+      "conductor_id": "W3",
+      "awg": 28,
+      "rated_current_ma": 1000,
+      "length_mm": 150,
+      "wire_color": "blue",
+      "signal_hint": "SDA",
+      "terminals": [
+        { "end_id": "A", "cavity_id": "3", "connector_ref": "CN2", "crimp_part": "SSH-003T-P0.2-H" },
+        { "end_id": "B", "cavity_id": "3", "connector_ref": "J1", "crimp_part": "SSH-003T-P0.2-H" }
+      ]
+    },
+    {
+      "conductor_id": "W4",
+      "awg": 28,
+      "rated_current_ma": 1000,
+      "length_mm": 150,
+      "wire_color": "yellow",
+      "signal_hint": "SCL",
+      "terminals": [
+        { "end_id": "A", "cavity_id": "4", "connector_ref": "CN2", "crimp_part": "SSH-003T-P0.2-H" },
+        { "end_id": "B", "cavity_id": "4", "connector_ref": "J1", "crimp_part": "SSH-003T-P0.2-H" }
+      ]
+    }
+  ]
+}

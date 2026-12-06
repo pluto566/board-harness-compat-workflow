@@ -1,0 +1,9 @@
+board,connector,cavity,net,protocol,bus_group,role,voltage_nom_mv,voltage_min_mv,voltage_max_mv,max_tolerant_mv,current_ma,part_number,device_pin,signal,source
+qwiic_std_revA,J1,1,GND,GND,GND_SYS,gnd,0,0,0,0,500,SM04B-SRSS-TB,U_ENC.GND,GND,Qwiic-standard-revA
+qwiic_std_revA,J1,2,3V3,PWR,PWR_3V3,sink,3300,3000,3600,3600,100,SM04B-SRSS-TB,U_ENC.VCC,VCC_3V3,Qwiic-standard-revA
+qwiic_std_revA,J1,3,I2C_SDA,I2C,I2C0,sda,3300,3000,3600,3600,20,SM04B-SRSS-TB,U_ENC.SDA,SDA,Qwiic-standard-revA
+qwiic_std_revA,J1,4,I2C_SCL,I2C,I2C0,scl,3300,3000,3600,3600,20,SM04B-SRSS-TB,U_ENC.SCL,SCL,Qwiic-standard-revA
+qwiic_swapped_revB,J1,1,GND,GND,GND_SYS,gnd,0,0,0,0,500,SM04B-SRSS-TB,U_ENC.GND,GND,Qwiic-revB-swapped-I2C
+qwiic_swapped_revB,J1,2,3V3,PWR,PWR_3V3,sink,3300,3000,3600,3600,100,SM04B-SRSS-TB,U_ENC.VCC,VCC_3V3,Qwiic-revB-swapped-I2C
+qwiic_swapped_revB,J1,3,I2C_SCL,I2C,I2C0,scl,3300,3000,3600,3600,20,SM04B-SRSS-TB,U_ENC.SCL,SCL,Qwiic-revB-swapped-I2C
+qwiic_swapped_revB,J1,4,I2C_SDA,I2C,I2C0,sda,3300,3000,3600,3600,20,SM04B-SRSS-TB,U_ENC.SDA,SDA,Qwiic-revB-swapped-I2C

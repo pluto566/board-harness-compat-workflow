@@ -199,10 +199,11 @@ def verify_pcb_pad_geometry(
         )
 
     expected = _expected_pad_positions(spec.cavities, layer=layer, rotation_deg=rotation_deg)
+    mech_pads = {c.default_pad for c in spec.cavities if c.mechanical_only}
     exp_keys = set(expected)
     act_keys = set(pad_coords_um)
     missing = tuple(sorted(exp_keys - act_keys))
-    extra = tuple(sorted(act_keys - exp_keys))
+    extra = tuple(sorted(act_keys - exp_keys - mech_pads))
     matched_keys = sorted(exp_keys & act_keys)
 
     if missing or not matched_keys:

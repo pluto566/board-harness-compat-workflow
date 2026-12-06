@@ -156,8 +156,29 @@ def _mating_pair(
     return header, housing
 
 
+def _sh_cavities(circuits: int) -> tuple[CavitySpec, ...]:
+    """JST SH 1.00 mm SMD header cavities: 1..N electrical + 2 mechanical mounting tabs."""
+    elec = _single_row_cavities(
+        circuits, 1000, pin1_on_right=False, rated_current_ma=1000, min_awg=28, max_awg=32
+    )
+    tab_x = ((circuits - 1) * 1000) // 2 + 1300
+    tabs = (
+        CavitySpec(
+            cavity_id=str(circuits + 1), default_pad=str(circuits + 1),
+            row=1, col=circuits + 1, x_um=tab_x, y_um=-3875,
+            rated_current_ma=0, min_awg=28, max_awg=32, max_crimps=0, mechanical_only=True,
+        ),
+        CavitySpec(
+            cavity_id=str(circuits + 2), default_pad=str(circuits + 2),
+            row=1, col=circuits + 2, x_um=-tab_x, y_um=-3875,
+            rated_current_ma=0, min_awg=28, max_awg=32, max_crimps=0, mechanical_only=True,
+        ),
+    )
+    return elec + tabs
+
+
 def build_builtin_specs() -> list[ConnectorSpec]:
-    """Build built-in connector specifications (JST XH/PH, Molex Micro-Fit 3.0, IDC, unkeyed headers)."""
+    """Build built-in connector specifications (JST XH/PH/SH, Molex Micro-Fit 3.0, IDC, unkeyed headers)."""
     specs: list[ConnectorSpec] = []
 
     # 1. JST XH Series (2..10 circuits, 2.50 mm pitch, pin 1 on right at boss_right)
@@ -178,7 +199,10 @@ def build_builtin_specs() -> list[ConnectorSpec]:
             cavities=_single_row_cavities(n, 2500, pin1_on_right=True, rated_current_ma=3000, min_awg=22, max_awg=30),
             keying=KeyingSpec(f"XH-{n}", "boss_right", True, True, False, ("XH",)),
             terminal_parts=("SXH-001T-P0.6",),
-            header_aliases=(f"JST_XH_{header_pn}", f"CONN-TH_{header_pn}", f"XH-{n}A"),
+            header_aliases=(
+                f"JST_XH_{header_pn}", f"CONN-TH_{header_pn}", f"XH-{n}A", f"XH-{n}AW",
+                f"S{n}B-XH-A", f"CONN-TH_{n}P-P2.50_{header_pn}",
+            ),
             housing_aliases=(f"JST_XH_{housing_pn}",),
             rated_voltage_mv=250000, rated_current_ma=3000,
             header_citations=("https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5",),
@@ -186,7 +210,7 @@ def build_builtin_specs() -> list[ConnectorSpec]:
             lcsc_part="C158012" if n == 4 else None, header_views=views,
         ))
 
-    # 2. JST PH Series (2..10 circuits, 2.00 mm pitch, pin 1 on right at boss_right)
+    # 2. JST PH Series (2..10 circuits, 2.00 mm pitch, pin 1 on right at latch_top)
     for n in range(2, 11):
         header_pn, housing_pn = f"B{n}B-PH-K-S", f"PHR-{n}"
         specs.extend(_mating_pair(
@@ -195,11 +219,52 @@ def build_builtin_specs() -> list[ConnectorSpec]:
             cavities=_single_row_cavities(n, 2000, pin1_on_right=True, rated_current_ma=2000, min_awg=24, max_awg=30),
             keying=KeyingSpec(f"PH-{n}", "latch_top", True, True, False, ("PH",)),
             terminal_parts=("SPH-002T-P0.5S",),
-            header_aliases=(f"JST_PH_{header_pn}", f"PH-{n}A"),
+            header_aliases=(
+                f"JST_PH_{header_pn}", f"PH-{n}A", f"PH-{n}AW", f"B{n}B-PH-KL",
+                f"B{n}B-PH-K", f"S{n}B-PH-K-S", f"CONN-TH_{n}P-P2.00_{header_pn}",
+            ),
             housing_aliases=(f"JST_PH_{housing_pn}",),
             rated_voltage_mv=100000, rated_current_ma=2000,
             header_citations=("https://www.jst-mfg.com/product/pdf/eng/ePH.pdf",),
             housing_citations=("https://www.jst-mfg.com/product/pdf/eng/ePH.pdf",),
+        ))
+
+    # 2b. JST SH Series (2..10 circuits, 1.00 mm pitch, pin 1 on left at latch_top; SM*B-SRSS-TB + SHR-*V-S-B)
+    _sh_lcsc = {
+        2: ("C160402", ("C7430444",)),
+        3: ("C160403", ("C7430445",)),
+        4: ("C28867426", ("C160404", "C7430446")),
+        5: ("C160406", ("C7430447",)),
+        6: ("C160405", ("C7430448",)),
+        8: ("C7430450", ()),
+    }
+    for n in range(2, 11):
+        code = f"{n:02d}"
+        header_pn, housing_pn = f"SM{code}B-SRSS-TB", f"SHR-{code}V-S-B"
+        lcsc_primary, lcsc_extra = _sh_lcsc.get(n, (None, ()))
+        specs.extend(_mating_pair(
+            header_pn=header_pn, housing_pn=housing_pn, manufacturer="JST", series="SH",
+            pitch_um=1000, rows=1, circuits=n,
+            cavities=_sh_cavities(n),
+            keying=KeyingSpec(f"SH-{n}", "latch_top", True, True, False, ("SH",)),
+            terminal_parts=("SSH-003T-P0.2-H",),
+            header_aliases=(
+                f"SM{n}B-SRSS-TB", f"BM{code}B-SRSS-TB", f"BM{n}B-SRSS-TB",
+                f"ZX-SH1.0-{n}PWT", f"ZX-SH1.0-{n}PLT", f"SH1.0-{n}P", f"SH1.0-{n}AW",
+                f"CONN-SMD_{n}P-P1.00_{header_pn}-LF-SN", f"CONN-SMD_{header_pn}-LF-SN",
+                f"CONN-SMD_{n}P-P1.00_MEGASTAR_ZX-SH1.0-{n}PWT",
+                f"CONN-SMD_{n}P-P1.00_HX-1.0-{n}P-WT",
+                f"JST_SH_{header_pn}_1x{code}-1MP_P1.00mm_Horizontal",
+                *lcsc_extra,
+            ),
+            housing_aliases=(
+                f"SHR-{n}V-S-B", f"SHR-{code}V-S", f"SHR-{n}V-S",
+                f"JST_SH_{housing_pn}", f"SH-1.0-{n}P",
+            ),
+            rated_voltage_mv=50000, rated_current_ma=1000,
+            header_citations=("https://www.jst-mfg.com/product/pdf/eng/eSH.pdf p.1-2 (SM*B-SRSS-TB)",),
+            housing_citations=("https://www.jst-mfg.com/product/pdf/eng/eSH.pdf p.1 (SHR-*V-S-B)",),
+            lcsc_part=lcsc_primary,
         ))
 
     # 3. Molex Micro-Fit 3.0 Dual-Row (2x2 .. 2x8, 3.00 mm pitch, 5 A)
@@ -237,9 +302,26 @@ def build_builtin_specs() -> list[ConnectorSpec]:
 
     # 5. Generic Unshrouded Pin Headers 1xN & 2xN (2.54mm, symmetric/unkeyed -> forces orientation confirmation!)
     for n in range(2, 21):
-        for rows, circuits, cavs, tag in (
-            (1, n, _single_row_cavities(n, 2540, pin1_on_right=False, rated_current_ma=3000, min_awg=22, max_awg=28), "1"),
-            (2, 2 * n, _dual_row_idc_cavities(n, 2540, rated_current_ma=3000, min_awg=22, max_awg=28), "2"),
+        aliases_1 = (
+            f"PinHeader_1x{n:02d}_P2.54mm_Vertical",
+            f"HDR-M-2.54_1x{n}",
+            f"HDR-TH_{n}P-P2.54-V-M",
+            f"HDR-TH_{n}P-P2.54-V-F",
+            f"HDR-{n}X1/2.54",
+            f"DIP-1X{n}P-2.54MM-M",
+            f"HDR2.54-LI-{n}P",
+            f"2.54-1*{n}P",
+            f"2.54-1x{n}P",
+        )
+        aliases_2 = (
+            f"PinHeader_2x{n:02d}_P2.54mm_Vertical",
+            f"HDR-M-2.54_2x{n}",
+            f"HDR-TH_{2 * n}P-P2.54-V-M-R2-C{n}-S2.54",
+            f"HDR-TH_{2 * n}P-P2.54-V-F-R2-C{n}-S2.54",
+        )
+        for rows, circuits, cavs, tag, fp_aliases in (
+            (1, n, _single_row_cavities(n, 2540, pin1_on_right=False, rated_current_ma=3000, min_awg=22, max_awg=28), "1", aliases_1),
+            (2, 2 * n, _dual_row_idc_cavities(n, 2540, rated_current_ma=3000, min_awg=22, max_awg=28), "2", aliases_2),
         ):
             specs.append(
                 ConnectorSpec(
@@ -248,7 +330,7 @@ def build_builtin_specs() -> list[ConnectorSpec]:
                     cavities=cavs,
                     keying=KeyingSpec(f"PINHDR-{tag}X{n}", "symmetric_unkeyed", False, False, True, ("DUPONT-2.54",)),
                     mating_parts=(f"DUPONT-{tag}X{n}",),
-                    footprint_aliases=(f"PinHeader_{tag}x{n:02d}_P2.54mm_Vertical", f"HDR-M-2.54_{tag}x{n}"),
+                    footprint_aliases=fp_aliases,
                     rated_voltage_mv=250000, rated_current_ma=3000,
                     evidence_tier="datasheet_verified",
                     citations=(f"Generic 2.54mm {tag}xN Pin Header (unkeyed)",),

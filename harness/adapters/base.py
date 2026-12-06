@@ -25,6 +25,7 @@ from .parsers import (
     _RAIL_VOLTAGE_RE,
     _SHIELD_NET_RE,
     infer_electrical_attr,
+    is_pcb_mechanical_footprint,
     parse_protel2_netlist,
     parse_role_table,
 )
@@ -33,6 +34,9 @@ CONNECTOR_DESIGNATOR_RE = re.compile(
     r"^(?:(?:J|CN|CON|P|X|HDR)\d+[A-Z0-9_]*|(?:J|CN|CON|HDR)_[A-Z0-9_]+)$",
     re.IGNORECASE,
 )
+_XTAL_HINT_RE = re.compile(r"(?:CRYSTAL|XTAL|OSC|RESONATOR|\d+(?:\.\d+)?\s*[KM]HZ)", re.IGNORECASE)
+_ALT_CONN_DES_RE = re.compile(r"^(?:JP|FPC|FFC)\d+[A-Z0-9_]*$", re.IGNORECASE)
+_ALT_CONN_HINT_RE = re.compile(r"(?:CON|HDR|USB|KF\d|DC5|FPC|FFC|JST|MOLEX|WAFER|IPEX|HEADER)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -171,17 +175,23 @@ def discover_connectors(
                     dnp=comp.dnp,
                 )
             )
-        elif selected_connectors is not None or CONNECTOR_DESIGNATOR_RE.match(designator):
-            found.append(
-                DiscoveredConnector(
-                    designator=designator,
-                    part_number=comp.mpn or comp.value or comp.name or comp.footprint or designator,
-                    footprint=comp.footprint or comp.name or designator,
-                    catalog_spec=None,
-                    matched_by="designator_heuristic",
-                    dnp=comp.dnp,
+        else:
+            desc = f"{comp.footprint} {comp.name} {comp.value}"
+            is_xtal = designator.upper().startswith("X") and bool(_XTAL_HINT_RE.search(desc))
+            is_mech = is_pcb_mechanical_footprint({"footprint": comp.footprint, "name": comp.name})
+            is_alt_conn = bool(_ALT_CONN_DES_RE.match(designator)) and bool(_ALT_CONN_HINT_RE.search(desc))
+            is_std_conn = bool(CONNECTOR_DESIGNATOR_RE.match(designator)) and not is_xtal and not is_mech
+            if selected_connectors is not None or is_std_conn or is_alt_conn:
+                found.append(
+                    DiscoveredConnector(
+                        designator=designator,
+                        part_number=comp.mpn or comp.value or comp.name or comp.footprint or designator,
+                        footprint=comp.footprint or comp.name or designator,
+                        catalog_spec=None,
+                        matched_by="designator_heuristic",
+                        dnp=comp.dnp,
+                    )
                 )
-            )
     return found
 
 
@@ -206,6 +216,8 @@ def build_board_artifact(
         comp = graph.components[item.designator]
         spec = item.catalog_spec
         pad_to_cavity = {c.default_pad: c.cavity_id for c in spec.cavities} if spec else {}
+        mech_cavities = {c.cavity_id for c in spec.cavities if c.mechanical_only} if spec else set()
+        mech_pads = {c.default_pad for c in spec.cavities if c.mechanical_only} if spec else set()
 
         # Optional PCB pad geometry check when coordinates exist and catalog matched
         pad_coords = {
@@ -226,6 +238,8 @@ def build_board_artifact(
         pins_v2: list[BoardPinV2] = []
         for pin in comp.pins:
             cavity_id = pad_to_cavity.get(pin.pin_number, pin.pin_number)
+            if pin.pin_number in mech_pads or cavity_id in mech_cavities:
+                continue
             net_name = pin.net or graph.net_by_pin.get((item.designator, pin.pin_number), "")
             if not net_name:
                 net_name = "NC"

@@ -128,71 +128,6 @@ out.schematicPages = (pages || []).map((p) => ({
 }));
 if (!pages || !pages.length) throw new Error('工程里没有原理图图页');
 
-out.capture = {
-  runId: A.runId || null,
-  client: await eda.sys_Environment.isClient(),
-  editorVersion: await eda.sys_Environment.getEditorCurrentVersion(),
-  schematicTabs: [],
-  pcbTabs: [],
-};
-
-out.schComponents = [];
-for (const page of pages) {
-  const schTab = await eda.dmt_EditorControl.openDocument(page.uuid);
-  const schReady = await eda.dmt_EditorControl.waitForDocumentReady(schTab, 60000);
-  if (A.runId && schReady !== true) throw new Error(`原理图图页 ${page.name} 未就绪`);
-  out.capture.schematicTabs.push({ pageUuid: page.uuid, pageName: page.name, tab: schTab });
-  const schComps = (await eda.sch_PrimitiveComponent.getAll()) || [];
-  for (const c of schComps) {
-    if (c.getState_ComponentType() !== 'part') continue;
-    const id = c.getState_PrimitiveId();
-    let pins = [];
-    try { pins = (await eda.sch_PrimitiveComponent.getAllPinsByPrimitiveId(id)) || []; } catch (e) { note('schPins:' + id, e); }
-    const bom = readBomAttrs(c);
-    out.schComponents.push({
-      sheetUuid: page.uuid,
-      sheetName: page.name,
-      primitiveId: id,
-      designator: c.getState_Designator(),
-      name: c.getState_Name(),
-      footprint: c.getState_Footprint(),
-      x: c.getState_X(),
-      y: c.getState_Y(),
-      rotation: c.getState_Rotation(),
-      ...bom,
-      pins: pins.map((p) => ({
-        pinNumber: String(p.pinNumber),
-        pinName: String(p.pinName || ''),
-        x: p.x,
-        y: p.y,
-        noConnected: !!p.noConnected,
-        pinType: String(p.pinType || ''),
-      })),
-    });
-  }
-}
-
-const schConsistent = await eda.sch_Document.waitForAllDocsConsistent();
-if (A.runId && schConsistent?.ok !== true) throw new Error('原理图一致性同步失败');
-
-try { out.schNetlistJson = await eda.sch_Netlist.getNetlist(); } catch (e) { note('schNetlist', e); }
-
-try {
-  const f = await eda.sch_ManufactureData.getNetlistFile(A.netlistName || 'netlist', 'Protel2');
-  if (f) {
-    const buf = new Uint8Array(await f.arrayBuffer());
-    const digest = await sha256Hex(buf);
-    out.protel2 = { name: f.name, size: buf.byteLength, sha256: digest, saved: false };
-    if (A.protel2Path) {
-      out.protel2.saved = await eda.sys_FileSystem.saveFileToFileSystem(
-        A.protel2Path, f, A.protel2Path.split('/').pop()
-      );
-    }
-  } else {
-    out.protel2 = null;
-  }
-} catch (e) { note('protel2', e); }
-
 const allPcbs = await (async () => {
   const found = await poll(() => eda.dmt_Pcb.getAllPcbsInfo(), (v) => v && v.length, 40, 500);
   if (found) return found;
@@ -205,6 +140,123 @@ const targetPcbs = (allPcbs || []).filter((p) => {
   if (A.pcbName && p.name !== A.pcbName) return false;
   return true;
 });
+if ((A.pcbUuid || A.pcbName) && !targetPcbs.length) {
+  throw new Error(`未找到匹配筛选条件的 PCB: pcbUuid=${A.pcbUuid || ''} pcbName=${A.pcbName || ''}`);
+}
+
+let boardsInfo = [];
+try {
+  boardsInfo = (await eda.dmt_Board.getAllBoardsInfo()) || [];
+} catch (e) { note('boardsInfo', e); }
+
+const pcbToSchUuid = new Map();
+for (const board of boardsInfo) {
+  if (board && board.pcb && board.pcb.uuid) {
+    pcbToSchUuid.set(board.pcb.uuid, (board.schematic && board.schematic.uuid) || null);
+  }
+}
+
+out.capture = {
+  runId: A.runId || null,
+  client: await eda.sys_Environment.isClient(),
+  editorVersion: await eda.sys_Environment.getEditorCurrentVersion(),
+  schematicTabs: [],
+  pcbTabs: [],
+  boards: boardsInfo.map((board) => ({
+    uuid: board.uuid,
+    projectUuid: board.parentProjectUuid,
+    schematicUuid: board.schematic?.uuid,
+    pcbUuid: board.pcb?.uuid,
+  })),
+};
+
+let targetPages = pages;
+if ((A.pcbUuid || A.pcbName) && pcbToSchUuid.size > 0) {
+  const allowedSch = new Set(targetPcbs.map((p) => pcbToSchUuid.get(p.uuid)).filter(Boolean));
+  targetPages = pages.filter((p) => allowedSch.has(p.parentSchematicUuid));
+}
+
+const pageGroups = [];
+const groupIndex = new Map();
+for (const page of targetPages) {
+  const schKey = page.parentSchematicUuid || '__default__';
+  if (!groupIndex.has(schKey)) {
+    groupIndex.set(schKey, pageGroups.length);
+    pageGroups.push({ schematicUuid: page.parentSchematicUuid || null, pages: [] });
+  }
+  pageGroups[groupIndex.get(schKey)].pages.push(page);
+}
+
+out.schComponents = [];
+const schNetlistBySch = {};
+let lastSchUuid = null;
+
+for (const group of pageGroups) {
+  for (const page of group.pages) {
+    const schTab = await eda.dmt_EditorControl.openDocument(page.uuid);
+    const schReady = await eda.dmt_EditorControl.waitForDocumentReady(schTab, 60000);
+    if (A.runId && schReady !== true) throw new Error(`原理图图页 ${page.name} 未就绪`);
+    out.capture.schematicTabs.push({ pageUuid: page.uuid, pageName: page.name, schematicUuid: group.schematicUuid, tab: schTab });
+    const schComps = (await eda.sch_PrimitiveComponent.getAll()) || [];
+    for (const c of schComps) {
+      if (c.getState_ComponentType() !== 'part') continue;
+      const id = c.getState_PrimitiveId();
+      let pins = [];
+      try { pins = (await eda.sch_PrimitiveComponent.getAllPinsByPrimitiveId(id)) || []; } catch (e) { note('schPins:' + id, e); }
+      const bom = readBomAttrs(c);
+      out.schComponents.push({
+        schematicUuid: group.schematicUuid,
+        sheetUuid: page.uuid,
+        sheetName: page.name,
+        primitiveId: id,
+        designator: c.getState_Designator(),
+        name: c.getState_Name(),
+        footprint: c.getState_Footprint(),
+        x: c.getState_X(),
+        y: c.getState_Y(),
+        rotation: c.getState_Rotation(),
+        ...bom,
+        pins: pins.map((p) => ({
+          pinNumber: String(p.pinNumber),
+          pinName: String(p.pinName || ''),
+          x: p.x,
+          y: p.y,
+          noConnected: !!p.noConnected,
+          pinType: String(p.pinType || ''),
+        })),
+      });
+    }
+  }
+  const schConsistent = await eda.sch_Document.waitForAllDocsConsistent();
+  if (A.runId && schConsistent?.ok !== true) throw new Error('原理图一致性同步失败');
+  try {
+    const netJson = await eda.sch_Netlist.getNetlist();
+    if (group.schematicUuid) schNetlistBySch[group.schematicUuid] = netJson;
+    out.schNetlistJson = netJson;
+    out.schNetlistSchematicUuid = group.schematicUuid;
+    lastSchUuid = group.schematicUuid;
+  } catch (e) { note('schNetlist', e); }
+}
+
+if (pageGroups.length > 0) {
+  try {
+    const f = await eda.sch_ManufactureData.getNetlistFile(A.netlistName || 'netlist', 'Protel2');
+    if (f) {
+      const buf = new Uint8Array(await f.arrayBuffer());
+      const digest = await sha256Hex(buf);
+      out.protel2 = { name: f.name, size: buf.byteLength, sha256: digest, saved: false, schematicUuid: lastSchUuid };
+      if (A.protel2Path) {
+        out.protel2.saved = await eda.sys_FileSystem.saveFileToFileSystem(
+          A.protel2Path, f, A.protel2Path.split('/').pop()
+        );
+      }
+    } else {
+      out.protel2 = null;
+    }
+  } catch (e) { note('protel2', e); }
+} else {
+  out.protel2 = null;
+}
 
 out.pcbBoards = [];
 for (const pcb of targetPcbs) {
@@ -239,17 +291,15 @@ for (const pcb of targetPcbs) {
       })),
     });
   }
-  out.pcbBoards.push({ uuid: pcb.uuid, name: pcb.name, components });
+  const schUuid = pcbToSchUuid.get(pcb.uuid) || null;
+  out.pcbBoards.push({
+    uuid: pcb.uuid,
+    name: pcb.name,
+    schematicUuid: schUuid,
+    schNetlistJson: schUuid ? (schNetlistBySch[schUuid] || null) : null,
+    components,
+  });
 }
-
-try {
-  out.capture.boards = (await eda.dmt_Board.getAllBoardsInfo() || []).map((board) => ({
-    uuid: board.uuid,
-    projectUuid: board.parentProjectUuid,
-    schematicUuid: board.schematic?.uuid,
-    pcbUuid: board.pcb?.uuid,
-  }));
-} catch (e) { note('boardsInfo', e); }
 
 out.finishedAt = new Date().toISOString();
 return out;

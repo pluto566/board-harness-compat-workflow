@@ -1,0 +1,19 @@
+{
+  "order_id": "simplefoc-qwiic-repin",
+  "host_board": "simplefoc_v4",
+  "host_connector": "CN2",
+  "targets": [
+    {
+      "board_id": "qwiic_swapped_revB",
+      "connector_ref": "J1",
+      "end_id": "B",
+      "requirement": "required"
+    }
+  ],
+  "inventory_mode": "specific",
+  "candidate_harnesses": ["H_QWIIC_4P"],
+  "movable_ends": ["B"],
+  "locks": [
+    { "kind": "physical", "end_id": "B", "cavities": ["1", "2"] }
+  ]
+}
