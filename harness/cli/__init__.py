@@ -21,6 +21,7 @@ from ..order_flow import DialogV2Error
 from ..recheck import RecheckErrorV2
 from .cmd_catalog import _cmd_catalog
 from .cmd_dialog import _cmd_dialog
+from .cmd_export import _cmd_export_jlceda
 from .cmd_legacy import _cmd_legacy, run_legacy_cli
 from .cmd_matrix import _cmd_fleet, _cmd_matrix
 from .cmd_mcp import _cmd_mcp
@@ -244,6 +245,22 @@ def build_parser() -> argparse.ArgumentParser:
     # 10. mcp (pure-stdlib JSON-RPC 2.0 stdio server)
     p_mcp = sub.add_parser("mcp", help="启动纯标准库 MCP stdio 服务器（JSON-RPC 2.0）")
     p_mcp.set_defaults(handler=_cmd_mcp)
+
+    # 11. export-jlceda (headless JLCEDA Pro project export)
+    p_exp = sub.add_parser("export-jlceda", help="一键无头导出嘉立创 EDA Pro 工程（.epro2 / .eprj3）为 V2 证据包")
+    p_exp.add_argument("project_path", help="源工程路径（.epro2、.eprj/.eprj2/.eprj3 或含单个 .eprj* 的目录）")
+    p_exp.add_argument("--out", required=True, help="导出产物输出目录（写出 export.json、<stem>.net 与 SHA256SUMS）")
+    p_exp.add_argument("--board", default=None, help="多 PCB 工程时指定导出的 PCB 名称（pcbName）")
+    p_exp.add_argument("--lceda-exe", default=None, help="指定 lceda-pro 可执行文件路径")
+    p_exp.add_argument(
+        "--file-type",
+        choices=("auto", "JLCEDA Pro", "EasyEDA Pro"),
+        default="auto",
+        help=".epro2 导入类型（默认 auto：先尝试 JLCEDA Pro，未产出 .eprj3 自动回退 EasyEDA Pro）",
+    )
+    p_exp.add_argument("--keep-temp", action="store_true", help="保留临时工作目录便于排查")
+    p_exp.add_argument("--json", action="store_true", help="输出结构化 JSON")
+    p_exp.set_defaults(handler=_cmd_export_jlceda)
 
     return parser
 
