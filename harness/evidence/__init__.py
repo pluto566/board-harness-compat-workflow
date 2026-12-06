@@ -10,6 +10,7 @@ from .continuity import (
 from .scaffold import (
     init_workspace_scaffold,
     parse_board_spec,
+    validate_safe_output_dir,
 )
 from .tracer import (
     NetTraceResult,
@@ -37,6 +38,7 @@ __all__ = [
     "parse_harness_topology",
     "trace_connector_pin",
     "trace_pin_for_artifact",
+    "validate_safe_output_dir",
     "verify_board_against_pintable",
     "workspace_continuity_status",
 ]

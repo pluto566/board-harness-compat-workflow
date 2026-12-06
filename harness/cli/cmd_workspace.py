@@ -11,6 +11,7 @@ from ..evidence import (
     import_continuity_receipt,
     init_workspace_scaffold,
     load_workspace_manifest,
+    validate_safe_output_dir,
     workspace_continuity_status,
 )
 from ..io_utils import atomic_write_json
@@ -118,7 +119,8 @@ def _cmd_workspace(args: argparse.Namespace) -> int:
             "workspace": updated.to_dict(),
         }
         if args.out:
-            atomic_write_json(Path(args.out), out_payload)
+            safe_parent = validate_safe_output_dir(Path(args.out).parent)
+            atomic_write_json(safe_parent / Path(args.out).name, out_payload)
         if args.json:
             _emit_json(out_payload)
         else:

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
+import io
 import json
 import subprocess
 import sys
@@ -10,7 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from harness.cli import EXIT_NEEDS_CONFIRMATION, EXIT_OK, build_parser
+from harness.cli import EXIT_NEEDS_CONFIRMATION, EXIT_OK, build_parser, main
 from harness.evidence import (
     apply_candidate_to_workspace,
     import_continuity_receipt,
@@ -309,6 +311,23 @@ class WorkspaceInitScaffoldTests(unittest.TestCase):
         ])
         self.assertTrue(ns_init.overwrite)
         self.assertEqual(ns_init.harness_id, "H01")
+
+    def test_cli_report_review_and_export_reject_protected_output_dir(self) -> None:
+        cases = [
+            (["report", "--case", "cases/case02_repin.json", "--out-dir", "fixtures/tmp_report", "--json"], ROOT / "fixtures" / "tmp_report"),
+            (["review", "--case", "cases/case02_repin.json", "--report-dir", "fixtures/tmp_report", "--json"], ROOT / "fixtures" / "tmp_report"),
+            (["export-jlceda", "exports/mainA", "--out", "exports/bad_out", "--json"], ROOT / "exports" / "bad_out"),
+        ]
+        for argv, blocked_path in cases:
+            with self.subTest(argv=argv):
+                buf_out, buf_err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(buf_out), contextlib.redirect_stderr(buf_err):
+                    rc = main(argv)
+                self.assertEqual(rc, EXIT_NEEDS_CONFIRMATION)
+                payload = json.loads(buf_out.getvalue())
+                self.assertEqual(payload["verdict"], "NEEDS_CONFIRMATION")
+                self.assertEqual(payload["issues"][0]["code"], "PROTECTED_OUTPUT_DIR")
+                self.assertFalse(blocked_path.exists())
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 
 from ..contracts import SolveResultV2, WorkOrderV2, WorkspaceEvidenceV2
+from ..evidence import validate_safe_output_dir
 from ..io_utils import atomic_write_bytes, atomic_write_json
 from ..reporting import (
     render_compat_matrix_csv,
@@ -77,7 +78,7 @@ def _cmd_matrix(args: argparse.Namespace) -> int:
 
     written: dict[str, str] = {}
     if args.out_dir:
-        out_dir = Path(args.out_dir)
+        out_dir = validate_safe_output_dir(args.out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         written["compat_matrix.md"] = atomic_write_bytes(out_dir / "compat_matrix.md", md_text.encode("utf-8"))
         written["compat_matrix.csv"] = atomic_write_bytes(out_dir / "compat_matrix.csv", csv_text.encode("utf-8"))
@@ -135,6 +136,8 @@ def _parse_pairs(
 
 
 def _cmd_fleet(args: argparse.Namespace) -> int:
+    if args.out:
+        validate_safe_output_dir(Path(args.out).parent)
     workspace, default_order = _load_workspace_source(args)
     h_conn_def, t_conn_def, h_end_def, t_end_def = _default_connector_refs(workspace, default_order)
     h_conn = args.host_conn or h_conn_def

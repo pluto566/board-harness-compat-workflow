@@ -54,7 +54,7 @@ def parse_board_spec(spec: str) -> tuple[str, Path, str | None]:
     return board_id, Path(rest), pcb_name
 
 
-def _validate_out_dir(out_dir: Path | str) -> Path:
+def validate_safe_output_dir(out_dir: Path | str) -> Path:
     raw_str = str(out_dir).strip()
     if not raw_str:
         raise ConfirmationRequiredV2("INVALID_OUT_DIR", "out_dir", "out_dir 不能为空")
@@ -64,18 +64,21 @@ def _validate_out_dir(out_dir: Path | str) -> Path:
     for target in candidates:
         if target == repo_resolved:
             raise ConfirmationRequiredV2(
-                "PROTECTED_OUTPUT_DIR", raw_str, f"写保护拦截：禁止将脚手架直接输出到仓库根目录 ({raw_str})",
+                "PROTECTED_OUTPUT_DIR", raw_str, f"写保护拦截：禁止将输出直接写入仓库根目录 ({raw_str})",
             )
         for name in PROTECTED_DIR_NAMES:
             protected = (REPO_ROOT / name).resolve()
             if target == protected or target.is_relative_to(protected):
                 raise ConfirmationRequiredV2(
-                    "PROTECTED_OUTPUT_DIR", raw_str, f"写保护拦截：禁止将脚手架输出到受保护/冻结目录 {name}/ ({raw_str})",
+                    "PROTECTED_OUTPUT_DIR", raw_str, f"写保护拦截：禁止将输出写入受保护/冻结目录 {name}/ ({raw_str})",
                 )
     primary = candidates[0]
     if primary.exists() and not primary.is_dir():
         raise ConfirmationRequiredV2("INVALID_OUT_DIR", raw_str, f"out_dir 已存在且不是目录: {raw_str}")
     return primary
+
+
+_validate_out_dir = validate_safe_output_dir
 
 
 def _detect_adapter(source_path: Path) -> str:
@@ -372,4 +375,4 @@ def init_workspace_scaffold(
     }
 
 
-__all__ = ["PROTECTED_DIR_NAMES", "init_workspace_scaffold", "parse_board_spec"]
+__all__ = ["PROTECTED_DIR_NAMES", "init_workspace_scaffold", "parse_board_spec", "validate_safe_output_dir"]

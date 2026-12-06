@@ -6,15 +6,17 @@ import argparse
 from pathlib import Path
 
 from ..adapters.jlceda_export import LcedaExportError, export_jlceda_project
+from ..evidence import validate_safe_output_dir
 from .common import EXIT_OK, _emit_error, _emit_json
 
 
 def _cmd_export_jlceda(args: argparse.Namespace) -> int:
     as_json = bool(getattr(args, "json", False))
+    safe_out = validate_safe_output_dir(args.out)
     try:
         result = export_jlceda_project(
             args.project_path,
-            args.out,
+            safe_out,
             board=args.board,
             lceda_exe=args.lceda_exe,
             file_type=args.file_type,

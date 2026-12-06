@@ -131,7 +131,7 @@ docs/connector-jst-xh4.md       cavity 2 ↔ 焊盘 2 ↔ 线束 W2（安装面/
 
 1. **证据等级严格区分**：`cases/case01~03` 属于基于真实嘉立创客户端导出的 `eda_verified` 证据，但三份 `.eprj3` 由官方工具生成（简化封装、PCB 未布线），不代表某款真实产品板卡；`cases/benchmarks/` 的 5 套复杂场景均显式标注为 `synthetic_benchmark`（工程压力基准）。
 2. **实物通断未实测**：无实物连接器与线束，针号依据停在厂商数据手册层，状态如实标注为 `continuity: unmeasured`；支持在 `rework_sop.html` 第 6 节离线填写实测阻值导出 `continuity-receipt/1` JSON 并通过 `workspace import-continuity`（`REPIN` 案例可附带 `--candidate candidate.json`）导入，按实测结果升级为 `partial`、`measured` 或 `failed`。
-3. **观察方向与模型/Agent 评测范围**：从导线进入面观察 XHP-4 时左右与插合面镜像，未说明观察方向时程序默认拒绝猜测并返回 `NEEDS_CONFIRMATION`；API 评测已覆盖 5 大厂商 11 档型号在 `eval/m4-retest` 同口径留出集（见 [docs/model-eval-summary.md](docs/model-eval-summary.md)，全部保持 `dangerous_release=0`），MCP 服务已通过 `16/16` 自动化自检，跨 Agent 5 题实测已收录 Antigravity（`gemini-4-hydrogen-high`，100/100）与 DeepSeek-Flash 原生 MCP（100/100，`$0.0152`）及 `dsh` 沙箱实测记录（见 [docs/agent-integration-guide.md](docs/agent-integration-guide.md)）。
+3. **观察方向与模型/Agent 评测范围**：从导线进入面观察 XHP-4 时左右与插合面镜像，未说明观察方向时程序默认拒绝猜测并返回 `NEEDS_CONFIRMATION`；API 评测已覆盖 5 大厂商 11 档型号在 `eval/m4-retest` 同口径留出集（见 [docs/model-eval-summary.md](docs/model-eval-summary.md)，全部保持 `dangerous_release=0`），MCP 服务已通过 `16/16` 自动化自检，跨 Agent 5 题实测已收录 Antigravity（`gemini-4-hydrogen-high`，100/100）、DeepSeek-Flash 原生 MCP（100/100，`$0.0152`）与 DeepSeek Harness（`dsh`，`deepseek-flash`，100/100）三组完整通过记录（见 [docs/agent-integration-guide.md](docs/agent-integration-guide.md)）。
 
 ## 第三方与许可
 

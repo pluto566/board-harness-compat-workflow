@@ -11,7 +11,7 @@ from typing import Any
 from cases.benchmarks import list_scenarios, load_scenario
 
 from ..contracts import FleetCoverResultV2
-from ..evidence import workspace_continuity_status
+from ..evidence import validate_safe_output_dir, workspace_continuity_status
 from ..legacy_bridge import load_v1_case_order
 from ..order_flow import render_engineering_summary
 from ..recheck import recheck_v2, write_candidate_v2
@@ -51,7 +51,8 @@ def _cmd_review(args: argparse.Namespace) -> int:
             print(checklist.render_markdown() if checklist is not None else "工单信息不完整，需要人工补充确认。")
         return EXIT_NEEDS_CONFIRMATION
 
-    cand_dir = Path(args.candidate_out).parent if getattr(args, "candidate_out", None) else None
+    cand_dir = validate_safe_output_dir(Path(args.candidate_out).parent) if getattr(args, "candidate_out", None) else None
+    report_dir = validate_safe_output_dir(args.report_dir) if getattr(args, "report_dir", None) else None
     solve_result, recheck_proof = solve_and_recheck(
         workspace,
         order,
@@ -72,10 +73,10 @@ def _cmd_review(args: argparse.Namespace) -> int:
         )
 
     bundle_summary: dict[str, Any] | None = None
-    if getattr(args, "report_dir", None):
+    if report_dir is not None:
         matrix_cells = _compute_order_matrix_cells(workspace, order, solve_result)
         bundle_summary = export_review_bundle(
-            args.report_dir,
+            report_dir,
             workspace,
             order,
             solve_result,
@@ -116,7 +117,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
             print(checklist.render_markdown() if checklist else "工单不完整，无法导出审阅包。")
         return EXIT_NEEDS_CONFIRMATION
 
-    out_dir = Path(args.out_dir)
+    out_dir = validate_safe_output_dir(args.out_dir)
     solve_result, recheck_proof = solve_and_recheck(
         workspace,
         order,
@@ -173,7 +174,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
 def _cmd_benchmark(args: argparse.Namespace) -> int:
     entries: list[dict[str, Any]] = []
     all_ok = True
-    out_root = Path(args.out_dir) if args.out_dir else None
+    out_root = validate_safe_output_dir(args.out_dir) if args.out_dir else None
 
     # 1. Real M1 JLCEDA cases (evidence_tier = eda_verified)
     for case_rel, expected_verdict in M1_BENCHMARK_CASES:

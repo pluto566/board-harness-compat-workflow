@@ -6,6 +6,7 @@ import argparse
 from collections.abc import Sequence
 from pathlib import Path
 
+from ..evidence import validate_safe_output_dir
 from ..io_utils import strict_json_loads
 from ..order_flow import (
     DialogSessionV2,
@@ -164,6 +165,9 @@ def _cmd_dialog(args: argparse.Namespace) -> int:
                     return ans in ("y", "yes")
 
                 approve_fn = _interactive_approve
+
+        if args.report_dir:
+            validate_safe_output_dir(args.report_dir)
 
         rev_dir, rec = session.confirm(
             args.order_id,
