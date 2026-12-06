@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "harness-compat"
+version = "2.0.0"
+description = "多版本板卡线束兼容审查工作流（纯 Python 确定性求解、独立认证与跨 Agent MCP 服务器）"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+harness = "harness.cli:main"
+harness-mcp = "harness.mcp_server:main"
+
+[tool.setuptools.packages.find]
+include = ["harness*", "cases*"]

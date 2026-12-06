@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import sys
@@ -17,6 +18,7 @@ from .mcp_tools import (
 )
 
 PROTOCOL_VERSION = "2024-11-05"
+SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = ("2024-11-05", "2025-03-26", "2025-06-18")
 SERVER_NAME = "harness-compatibility-mcp"
 SERVER_VERSION = "2.0.0"
 
@@ -219,16 +221,25 @@ def handle_message(raw_bytes: bytes) -> dict[str, Any] | None:
     if method in ("notifications/initialized", "initialized"):
         return _jsonrpc_result(req_id, {}) if has_id else None
 
+    if method == "notifications/cancelled":
+        return None
+
     if not has_id:
         return None
 
     if method == "initialize":
         if params is not None and not isinstance(params, dict):
             return _jsonrpc_error(req_id, JSONRPC_INVALID_PARAMS, "Invalid params: expected object")
+        requested_ver = params.get("protocolVersion") if isinstance(params, dict) else None
+        negotiated = (
+            requested_ver
+            if isinstance(requested_ver, str) and requested_ver in SUPPORTED_PROTOCOL_VERSIONS
+            else PROTOCOL_VERSION
+        )
         return _jsonrpc_result(
             req_id,
             {
-                "protocolVersion": PROTOCOL_VERSION,
+                "protocolVersion": negotiated,
                 "capabilities": {"tools": {}},
                 "serverInfo": {
                     "name": SERVER_NAME,
@@ -237,8 +248,17 @@ def handle_message(raw_bytes: bytes) -> dict[str, Any] | None:
             },
         )
 
-    if method == "ping":
+    if method in ("ping", "logging/setLevel"):
         return _jsonrpc_result(req_id, {})
+
+    if method == "resources/list":
+        return _jsonrpc_result(req_id, {"resources": []})
+
+    if method == "resources/templates/list":
+        return _jsonrpc_result(req_id, {"resourceTemplates": []})
+
+    if method == "prompts/list":
+        return _jsonrpc_result(req_id, {"prompts": []})
 
     if method == "tools/list":
         return _jsonrpc_result(req_id, {"tools": TOOL_DEFINITIONS})
@@ -301,7 +321,29 @@ def serve_stdio(
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Direct module entry point (`python -B -m harness.mcp_server`)."""
-    _ = argv
+    from .mcp_config import SUPPORTED_CLIENTS, run_mcp_cli_action
+
+    parser = argparse.ArgumentParser(
+        prog="python -B -m harness.mcp_server",
+        description="纯标准库 MCP stdio 服务器及客户端配置/自检诊断工具",
+    )
+    parser.add_argument("--doctor", action="store_true", help="运行进程内 MCP 协议握手与安全能力自检")
+    parser.add_argument(
+        "--print-config",
+        choices=(*SUPPORTED_CLIENTS, "all"),
+        default=None,
+        help="生成指定 Agent 客户端即贴即用 MCP 配置（或 all）",
+    )
+    parser.add_argument("--json", action="store_true", help="以 JSON 格式输出自检或配置")
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    rc = run_mcp_cli_action(
+        doctor=bool(args.doctor),
+        print_config=args.print_config,
+        as_json=bool(args.json),
+    )
+    if rc is not None:
+        return rc
     return serve_stdio()
 
 

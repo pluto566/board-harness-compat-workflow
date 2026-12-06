@@ -334,20 +334,26 @@ _REVIEW_PROPS: dict[str, Any] = {
     "backend": {"type": "string", "default": "stdlib_exact", "description": "求解后端"},
 }
 
-TOOL_DEFINITIONS: list[dict[str, Any]] = [
+_RO_ANN: dict[str, bool] = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
+_RW_ANN: dict[str, bool] = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
+
+_BASE_TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "list_scenarios",
         "description": "列出 3 个 M1 真实嘉立创工程案例（eda_verified）与 5 套复杂合成基准场景（synthetic_benchmark）及其说明。",
+        "annotations": _RO_ANN,
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
         "name": "review_harness",
         "description": "执行确定性线束兼容求解与独立认证复核（recheck_v2），返回 PASS/REPIN/UNSAT/NEEDS_CONFIRMATION 判定与工程摘要。",
+        "annotations": _RO_ANN,
         "inputSchema": {"type": "object", "properties": _REVIEW_PROPS, "additionalProperties": True},
     },
     {
         "name": "check_mating",
         "description": "查询 ConnectorCatalog 校验板端座（header）与线端胶壳（housing）机械、节距、排数与防呆键位对插兼容性。",
+        "annotations": _RO_ANN,
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -362,6 +368,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "resolve_connector_view",
         "description": "按 2D 刚体四视角几何将视觉位置编号换算为物理孔号；对无防呆对称连接器强制拒判（ambiguous_orientation=true）。",
+        "annotations": _RO_ANN,
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -380,6 +387,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "generate_report",
         "description": "校验 out_dir 非冻结/源码目录后，运行确定性求解与独立复核并原子导出 8+1 件离线工程审阅包。",
+        "annotations": _RW_ANN,
         "inputSchema": {
             "type": "object",
             "properties": {"out_dir": {"type": "string", "description": "审阅包输出目录"}, **_REVIEW_PROPS},
@@ -389,13 +397,18 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
 ]
 
-TOOL_HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+_BASE_TOOL_HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "list_scenarios": tool_list_scenarios,
     "review_harness": tool_review_harness,
     "check_mating": tool_check_mating,
     "resolve_connector_view": tool_resolve_connector_view,
     "generate_report": tool_generate_report,
 }
+
+from .mcp_tools_ext import EXT_TOOL_DEFINITIONS, EXT_TOOL_HANDLERS  # noqa: E402
+
+TOOL_DEFINITIONS: list[dict[str, Any]] = [*_BASE_TOOL_DEFINITIONS, *EXT_TOOL_DEFINITIONS]
+TOOL_HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {**_BASE_TOOL_HANDLERS, **EXT_TOOL_HANDLERS}
 
 
 def dispatch_tool(name: str, arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:

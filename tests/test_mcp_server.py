@@ -18,6 +18,7 @@ from harness.mcp_server import (
     JSONRPC_METHOD_NOT_FOUND,
     JSONRPC_PARSE_ERROR,
     PROTOCOL_VERSION,
+    SUPPORTED_PROTOCOL_VERSIONS,
     serve_stdio,
 )
 
@@ -93,23 +94,58 @@ class MCPServerMemoryTests(unittest.TestCase):
         msgs: list[dict[str, object]] = [
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 99}},
             {"jsonrpc": "2.0", "id": 2, "method": "ping"},
             {"jsonrpc": "2.0", "id": 3, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 4, "method": "resources/list"},
+            {"jsonrpc": "2.0", "id": 5, "method": "resources/templates/list"},
+            {"jsonrpc": "2.0", "id": 6, "method": "prompts/list"},
+            {"jsonrpc": "2.0", "id": 7, "method": "logging/setLevel", "params": {"level": "info"}},
+        ]
+        expected_tools = [
+            "list_scenarios",
+            "review_harness",
+            "check_mating",
+            "resolve_connector_view",
+            "generate_report",
+            "compat_matrix",
+            "fleet_cover",
+            "dialog_step",
+            "import_continuity",
+            "export_jlceda",
         ]
         for label, runner in (("ndjson", self._run_ndjson), ("content_length", self._run_cl)):
             with self.subTest(framing=label):
                 resps = runner(msgs)
-                self.assertEqual([r["id"] for r in resps], [1, 2, 3])
+                self.assertEqual([r["id"] for r in resps], [1, 2, 3, 4, 5, 6, 7])
                 init_res = resps[0]["result"]
                 self.assertEqual(init_res["protocolVersion"], PROTOCOL_VERSION)
                 self.assertEqual(init_res["capabilities"], {"tools": {}})
                 self.assertIn("name", init_res["serverInfo"])
                 self.assertEqual(resps[1]["result"], {})
-                tool_names = [t["name"] for t in resps[2]["result"]["tools"]]
-                self.assertEqual(
-                    tool_names,
-                    ["list_scenarios", "review_harness", "check_mating", "resolve_connector_view", "generate_report"],
+                tools = resps[2]["result"]["tools"]
+                self.assertEqual([t["name"] for t in tools], expected_tools)
+                for tool in tools:
+                    ann = tool.get("annotations")
+                    self.assertIsInstance(ann, dict, f"Missing annotations on {tool['name']}")
+                    self.assertTrue({"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"}.issubset(ann))
+                self.assertEqual(resps[3]["result"], {"resources": []})
+                self.assertEqual(resps[4]["result"], {"resourceTemplates": []})
+                self.assertEqual(resps[5]["result"], {"prompts": []})
+                self.assertEqual(resps[6]["result"], {})
+
+    def test_protocol_version_negotiation_and_fallback(self) -> None:
+        for req_ver in SUPPORTED_PROTOCOL_VERSIONS:
+            with self.subTest(protocolVersion=req_ver):
+                resps = self._run_ndjson(
+                    [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": req_ver}}]
                 )
+                self.assertEqual(resps[0]["result"]["protocolVersion"], req_ver)
+
+        fallback = self._run_ndjson(
+            [{"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "1999-01-01"}}]
+        )
+        self.assertEqual(fallback[0]["result"]["protocolVersion"], PROTOCOL_VERSION)
 
     def test_list_scenarios_tool(self) -> None:
         resps = self._run_ndjson(
