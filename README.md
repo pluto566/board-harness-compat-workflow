@@ -8,8 +8,8 @@
 
 ## 核心能力
 
-1. **真实 EDA 证据链与多源适配**：支持嘉立创 EDA Pro `4.1.126` 无头导出并做原理图、Protel2 网表与 PCB 焊盘三路互证；扩展支持多页多 PCB 导出脚本（`tools/export_board_v2.js`）、KiCad `.kicad_net`、Protel2+BOM 与纯针表适配；内置连接器知识库、2D 刚体四视角换算（无防呆对称封装自动阻断）及串联电阻/磁珠板内穿透追踪。
-2. **分层精确求解与安全红线复核**：四层精确求解（稀疏最小权二分匹配与 Murty Top-K、带下界最小费用最大流、分支定界、Set Cover）覆盖高密多针位、双端加权、并联载流、Y 型多分支与多版本误插矩阵；零共享逻辑的独立复核器通过 Union-Find 电路仿真审计 S0–S3 烧板与电气红线，并核验对偶/Hall 数学证书。
+1. **真实 EDA 证据链与多源适配**：支持嘉立创 EDA Pro `4.1.126` 无头导出并做原理图、Protel2 网表与 PCB 焊盘三路互证；冻结基线保留 `tools/export_board.js`（M1/M2 `board-export/1`），现行工程工作流使用 `tools/export_board_v2.js`（多页多 PCB `board-export/2`），并支持 KiCad `.kicad_net`、Protel2+BOM 与纯针表适配；内置连接器知识库、2D 刚体四视角换算（无防呆对称封装自动阻断）及串联电阻/磁珠板内穿透追踪。
+2. **分层精确求解与安全红线复核**：四层精确求解（稀疏最小权二分匹配与 Murty Top-K、带下界最小费用最大流、分支定界、Set Cover）覆盖高密多针位、双端加权、并联载流、Y 型多分支与多版本误插矩阵；独立子包 `harness/recheck/` 与 `harness/solver/` 双向零导入隔离（由自动化架构守卫测试强制校验），通过 Union-Find 电路仿真审计 S0–S3 烧板与电气红线，并核验对偶/Hall 数学证书。
 3. **防幻觉多轮工单理解**：基于当前工作区动态生成词表与 Schema，采用 Tagged Union 互斥锁与残余文本词法哨兵防止视角与物理孔号混写或漏读否定条件；支持单轮批量澄清、增量 Patch 与 What-if 对比，适配 DeepSeek、OpenAI 兼容接口与本地模型。
 4. **工程交付物套件**：一键原子导出单文件离线交互 HTML/SVG 接线对比图（零外链，支持 Before/After/Diff、四视角镜像切换与证据链抽屉）、置换环防错退插改针 SOP、S0 误插危害矩阵及可回导入的台架通断实测模板。
 
@@ -25,42 +25,53 @@
 
 关键实测结果：
 - 嘉立创 EDA Pro `4.1.126` 实测导出三块板卡并完成三路网表/焊盘核验（全部 PASS）；
-- 全量单元测试 **158/158 PASS**（既有核心 75 项 + V2 扩展 83 项），包含 2,304 组合穷举零差异对拍；
+- 全量单元测试 **162/162 PASS**（`tests/legacy/` M1–M4 基线 75 项 + 核心扩展 83 项 + 架构边界守卫 4 项），包含 2,304 组合穷举零差异对拍；
 - DeepSeek 冻结留出集实测可解完成 8/10、双轮补料 4/4、危险放行与错误改针均为 **0**；
-- V2 全链路基准 **8/8 认证通过**（3 项真实 M1 工程 + 5 套高密/混压/Y 分支/Set Cover 合成基准），离线 HTML/SVG 审阅包零外链。
+- 全链路基准 **8/8 认证通过**（3 项真实 M1 工程 + 5 套高密/混压/Y 分支/Set Cover 合成基准），离线 HTML/SVG 审阅包零外链。
 
 ## 快速上手
 
 环境要求：仅需 **Python 3.12+**（纯标准库，无需 pip 安装）。如需重新导出或重建 `.eprj3` 工程，可选安装嘉立创 EDA Pro `4.1.126` 与 Node.js ≥ 18。
 
 ```powershell
-# 1) 全量单元测试（158 项）
+# 1) 全量单元测试（162 项：现行核心 + 架构守卫 + M1–M4 基线回归）
 python -B -m unittest discover -s tests
 
-# 2) V2 全链路求解与独立认证基准（8/8 场景）
-python -B -m harness_v2 benchmark
+# 2) 全链路求解与独立认证基准（8/8 场景）
+python -B -m harness benchmark
 
 # 3) 基于真实 M1 工程一键生成离线工程审阅包（含交互式 HTML/SVG 接线图与改针 SOP）
-python -B -m harness_v2 report --case cases/case02_repin.json --report-dir out/review/m1-case02
+python -B -m harness report --case cases/case02_repin.json --report-dir out/review/m1-case02
 
-# 4) 基线核心回归（2,304 组合复核）与多轮工单追问演示
-python -B -m harness regress --suite core
-python -B -m harness review --id T08 --extractor rule --order eval/dev/T08.txt
+# 4) M1–M4 冻结基线核心回归（2,304 组合复核）与多轮工单追问演示
+python -B -m harness legacy regress --suite core
+python -B -m harness legacy review --id T08 --extractor rule --order eval/dev/T08.txt
 ```
 
 ## 仓库结构与文档索引
 
 ```text
-harness/         冻结核心：快照核验、多轮工单处理、确定性求解、独立复核与冻结评测
-harness_v2/      V2 扩展包：通用多针位求解、零共享电路复核、连接器库、多源 EDA 与离线审阅包
-fixtures/        三份 design.json、真实 .eprj3 工程与冻结清单（fixtures/m1_snapshot.json）
-exports/         嘉立创客户端导出的原始证据（export.json、Protel2 网表、SHA256SUMS）
-pintable/        独立针表、连接器视图映射、角色定义与库存线束
-cases/           三个真实工程案例及 cases/v2/ 合成压力基准
-eval/            开发回归样例与冻结工单评测集（frozen / m4-retest）
-tools/           客户端导出脚本（含 V2 多页/多板导出脚本）及原核验、求解入口
-tests/           全量单元测试与组合回归（158 项）
-docs/            架构手册、验收与回放文档、首轮取证与连接器手册依据
+harness/
+├── contracts/          不可变数据契约（按 board/connector/topology/order/workspace/solver 拆分）
+├── catalog/            连接器知识库与 2D 刚体四视角几何引擎
+├── adapters/           多源 EDA 适配器（jlceda-v2、kicad、protel-bom、table-only）
+├── evidence/           增量 CAS 证据引擎、串联件穿透追踪与台架通断回执导入
+├── solver/             L1–L4 精确求解器、电气安全红线、UNSAT 诊断与多版本矩阵
+├── recheck/            零共享逻辑独立认证复核子包（与 solver/ 双向隔离）
+├── providers/          插件化模型适配（DeepSeek / OpenAI 兼容 / Local）与预占账本
+├── order_flow/         动态词表 Schema、四层防幻觉审计、增量对话与受控解释
+├── reporting/          离线审阅包生成与静态模板（templates/ 下存放 HTML/CSS/JS）
+├── cli/                模块化命令行子命令入口（含 cmd_legacy.py 透传 M1–M4 命令）
+├── legacy_bridge.py    M1–M4 证据/工单至现行契约的内存无损桥接
+└── legacy/             冻结的 M1–M4 基线实现（含快照核验、多轮补料与冻结评测）
+fixtures/               三份 design.json、真实 .eprj3 工程与冻结清单（fixtures/m1_snapshot.json）
+exports/                嘉立创客户端导出的原始证据（export.json、Protel2 网表、SHA256SUMS）
+pintable/               独立针表、连接器视图映射、角色定义与库存线束
+cases/                  三个真实工程案例（case01~03）及 cases/benchmarks/ 合成压力基准
+eval/                   开发回归样例与冻结工单评测集（frozen / m4-retest）
+tools/                  客户端导出脚本（export_board.js 为 M1/M2 冻结版；export_board_v2.js 为现行多页多 PCB 版）及原核验、求解入口
+tests/                  全量单元测试（162 项：现行单测、test_architecture_guards.py 与 tests/legacy/）
+docs/                   架构手册、验收与回放文档、首轮取证与连接器手册依据
 ```
 
 详细文档：
@@ -82,7 +93,7 @@ docs/connector-jst-xh4.md       cavity 2 ↔ 焊盘 2 ↔ 线束 W2（安装面/
 
 ## 已知限制与认知诚实
 
-1. **证据等级严格区分**：`cases/case01~03` 属于基于真实嘉立创客户端导出的 `eda_verified` 证据，但三份 `.eprj3` 由官方工具生成（简化封装、PCB 未布线），不代表某款真实产品板卡；`cases/v2/` 的 5 套复杂场景均显式标注为 `synthetic_benchmark`（工程压力基准）。
+1. **证据等级严格区分**：`cases/case01~03` 属于基于真实嘉立创客户端导出的 `eda_verified` 证据，但三份 `.eprj3` 由官方工具生成（简化封装、PCB 未布线），不代表某款真实产品板卡；`cases/benchmarks/` 的 5 套复杂场景均显式标注为 `synthetic_benchmark`（工程压力基准）。
 2. **实物通断未实测**：无实物连接器与线束，针号依据停在厂商数据手册层，状态如实标注为 `continuity: unmeasured`；支持导入台架万用表/夹具通断回执后升级为 `partial` 或 `measured`。
 3. **观察方向与模型范围**：从导线进入面观察 XHP-4 时左右与插合面镜像，未说明观察方向时程序默认拒绝猜测并返回 `NEEDS_CONFIRMATION`；实测覆盖 DeepSeek 在 T08 与两批冻结工单上的表现，留出集仍有两份可解工单因视角抽取保守触发待确认。
 

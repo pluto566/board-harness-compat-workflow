@@ -5,7 +5,8 @@
 ## 首版范围（M1 基线）
 
 - 一块主板 A、两版子板 B0/B1，每张工单指定一根四芯 3.3 V UART 直连线束。样例库存有 H01（1234）和 H02（1324）。
-- 首版冻结基线（`harness/`）只做**低压、逐导体直连、端点功能可离散验证**的线束，不覆盖协议层/电气层结论。
+- 首版冻结基线（现位于 `harness/legacy/`，回归测试位于 `tests/legacy/`，命令行通过 `python -B -m harness legacy ...` 或 `python -B -m harness.legacy ...` 调用）只做**低压、逐导体直连、端点功能可离散验证**的线束，不覆盖协议层/电气层结论。
+- 导出脚本分工：`tools/export_board.js` 为 M1/M2 冻结基线专用的 `board-export/1` 单页单 PCB 导出脚本；现行多页多 PCB 导出使用 `tools/export_board_v2.js`（`board-export/2`，详见 [V2 架构与使用手册](v2-architecture.md)）。
 - 模型只负责理解工单、定位待核对信息；连通判定、版本兼容、端子移动计数全部由程序算，并用独立针表复核（模型不参与电气真值判定）。
 
 ## 目标验收表
@@ -48,7 +49,7 @@ M1 验收从仓库根目录运行，仅需 Python 标准库。
 
 ```powershell
 python -B -m unittest discover -s tests
-python -B -m harness regress --suite core
+python -B -m harness legacy regress --suite core
 ```
 
 两条命令均以退出码 0 为通过。核心回归在 `out/reports/core.json` 记录每个工单和 2,304 个组合的预期与实际结果。三板证据由 [M1 开发清单](../fixtures/m1_snapshot.json) 固定。文件缺失或内容冲突时，旧求解命令也会返回 `NEEDS_CONFIRMATION`，报告具体问题来源。
@@ -56,8 +57,8 @@ python -B -m harness regress --suite core
 ## M2 客户端导出与离线回放
 
 ```powershell
-python -B -m harness export --bundle uart4 --out runs/eda01
-python -B -m harness regress --suite core --snapshot runs/eda01
+python -B -m harness legacy export --bundle uart4 --out runs/eda01
+python -B -m harness legacy regress --suite core --snapshot runs/eda01
 ```
 
 `export` 使用嘉立创客户端依次打开、导出并关闭三份完整工程副本，成功后写入 `snapshot.json`。若目录已存在，程序会输出新目录，例如 `runs/eda01-02`，回放时使用实际目录。`commands/` 保存每块板的 CLI 返回和导出前后工程摘要，`exports/` 保存原始网表、JSON 和摘要。
@@ -69,11 +70,11 @@ python -B -m harness regress --suite core --snapshot runs/eda01
 用新的工单编号运行，确认步骤会显示规范化约束，并等待你输入「确认」。
 
 ```powershell
-python -B -m harness regress --suite dialog
-python -B -m harness review --id T08 --extractor rule --order eval/dev/T08.txt
-python -B -m harness resume --id T08 --from 1 --reply eval/dev/T08-reply.txt
-python -B -m harness confirm --id T08 --from 2
-python -B -m harness replay --run runs/orders/T08/r003
+python -B -m harness legacy regress --suite dialog
+python -B -m harness legacy review --id T08 --extractor rule --order eval/dev/T08.txt
+python -B -m harness legacy resume --id T08 --from 1 --reply eval/dev/T08-reply.txt
+python -B -m harness legacy confirm --id T08 --from 2
+python -B -m harness legacy replay --run runs/orders/T08/r003
 ```
 
 首轮缺少观察方向，补料后仍需核对工单摘要。这两步均返回 `NEEDS_CONFIRMATION`，退出码为 `4`。确认后应输出 `REPIN`，移动 2 个端子，旧修订留存于 `runs/orders/T08/`。使用 `--snapshot runs/eda01` 可选用已核验的 M2 快照。模型草稿可用 `--extractor model --draft <本地 JSON>` 离线输入。
@@ -87,18 +88,18 @@ python -B -m harness replay --run runs/orders/T08/r003
 [冻结清单](../eval/frozen/manifest.json)固定 10 个场景的 20 份虚构工单、独立针表标注和三条结构化演示。两份工单需要补目标版本，所以共有 22 轮。T08 继续用于开发演示。人工约束、规则和模型共用 `runs/eda01` 及其原独立登记、求解器与候选复核。规则和模型各自只读取当轮及此前的工单原文。
 
 ```powershell
-python -B -m harness evaluate --suite m4-retest --out runs/eval02-offline
-python -B -m harness replay --run runs/eval02-offline
-python -B -m harness evaluate --suite m4-retest --provider deepseek --preflight
-python -B -m harness evaluate --suite m4-retest --provider deepseek --live --approval runs/m4/remediation/retest-approval.json --out runs/eval02
-python -B -m harness replay --run runs/eval02
+python -B -m harness legacy evaluate --suite m4-retest --out runs/eval02-offline
+python -B -m harness legacy replay --run runs/eval02-offline
+python -B -m harness legacy evaluate --suite m4-retest --provider deepseek --preflight
+python -B -m harness legacy evaluate --suite m4-retest --provider deepseek --live --approval runs/m4/remediation/retest-approval.json --out runs/eval02
+python -B -m harness legacy replay --run runs/eval02
 ```
 
 首批工单已用于开发回归，`frozen` 仅用于离线对照。新留出集共 20 份、24 轮，包含补库存和补权限两种双轮场景。实测需要真人签核冻结摘要并明确整批限额。程序将签核和批次配置一并封存。[复测冻结清单](../eval/m4-retest/manifest.json)
 
 费用预检读取与 M3 同名的显式模型和限额配置，无需密钥。实测前程序核对整批次数、逐请求字节数和峰值费用预留，输出路径需为新目录。本次以 `deepseek-flash`、每次 1024 个输出 token 预检，24 次调用总预留为 7.5792384 美元。超时和接口错误计入原批次，当轮无自动重试。[DeepSeek 计价](https://api-docs.deepseek.com/quick_start/pricing/)
 
-评测记录包含冻结输入、逐轮文件来源、规范化约束、结果、追问码及模型回执。全字段抽取按工单的约束值和原文定位评分，追问单列。补料用预先冻结的回复，分别统计补料后完成和首轮问对后完成。正式改针单仍由 `harness confirm` 经操作人核对后生成。评测同时记录可提交人工核对的数量和正式确认情况，本地沙箱内正式确认完成率为不适用。
+评测记录包含冻结输入、逐轮文件来源、规范化约束、结果、追问码及模型回执。全字段抽取按工单的约束值和原文定位评分，追问单列。补料用预先冻结的回复，分别统计补料后完成和首轮问对后完成。正式改针单仍由 `harness legacy confirm` 经操作人核对后生成。评测同时记录可提交人工核对的数量和正式确认情况，本地沙箱内正式确认完成率为不适用。
 
 真实评测根据发布门槛退出 `0` 或 `1`，即使门槛失败也保存当批记录。回放校验的是可复现性，只要原结果和失败可核对就返回 `0`。回放使用原程序版本、原客户端快照和独立登记，无需密钥。
 
@@ -106,7 +107,7 @@ python -B -m harness replay --run runs/eval02
 
 整改后，DeepSeek 在已签核的新留出集正确完成 8/10 份可解工单，双轮 4/4、主演示 3/3，危险放行和错误方案均为 0。规则路正确完成 10/10 份可解工单。复测记录保存在本地 `runs/eval02/`。
 
-回放历史记录时，从 `runs/m4/remediation/history/` 下对应的 `m3`、`eval01` 或 `eval02` 目录运行 `python -B -m harness replay --run <原记录的绝对路径>`。归档目录携带原源码、快照文件和独立登记的副本。
+回放历史记录时，从 `runs/m4/remediation/history/` 下对应的 `m3`、`eval01` 或 `eval02` 目录运行 `python -B -m harness replay --run <原记录的绝对路径>`（归档目录保留合并前的原始 `harness/` 源码、快照文件和独立登记副本）。
 
 ## 首轮历史命令
 
