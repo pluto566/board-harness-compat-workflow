@@ -101,4 +101,4 @@ docs/connector-jst-xh4.md       cavity 2 ↔ 焊盘 2 ↔ 线束 W2（安装面/
 
 - `easyeda/easyeda-eprj3-skill`（MIT）：仅作为生成 `.eprj3` 的工具，运行时克隆至 `runs/vendor/`，不随仓库分发。
 - JST XH 数据手册图（p.2/p.4/p.5）© JST，仅作针号核对的引用证据，来源见 [docs/connector-jst-xh4.md](docs/connector-jst-xh4.md)。
-- 本仓库代码与文档：比赛期间原创，第三方内容已注明来源。
+- 本仓库原创代码与文档采用 [MIT License](LICENSE) 开源（上述第三方数据手册附图除外，归原版权方所有）。
