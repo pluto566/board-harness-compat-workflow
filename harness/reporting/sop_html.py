@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -20,9 +21,14 @@ from .sop_planner import ReworkStep, _build_sop_context, cavity_sort_key
 _TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
 
-@lru_cache(maxsize=1)
-def _load_rework_sop_css() -> str:
-    return (_TEMPLATES_DIR / "rework_sop.css").read_text(encoding="utf-8")
+@lru_cache(maxsize=4)
+def _load_template(filename: str) -> str:
+    return (_TEMPLATES_DIR / filename).read_text(encoding="utf-8")
+
+
+def _safe_embedded_json(data: dict[str, Any]) -> str:
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    return raw.replace("</", "<\\/").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
 def _render_mini_view_svg(grid: list[list[str]], title: str, key_feature: str, mirrored: bool) -> str:
@@ -238,7 +244,8 @@ def render_rework_sop_html(
     }
     if steps:
         step_trs = "".join(
-            f"<tr class='phase-{esc(st.phase)}'><td><strong>{st.step_no}</strong></td><td class='chk'>&#9744;</td>"
+            f"<tr class='phase-{esc(st.phase)}' data-step-row='{st.step_no}'><td><strong>{st.step_no}</strong></td>"
+            f"<td class='chk'><input type='checkbox' class='sop-check step-check' data-step='{st.step_no}' aria-label='完成步序 {st.step_no}'></td>"
             f"<td><code>{esc(st.end_id)}</code></td><td><code>{esc(st.cycle_group)}</code></td>"
             f"<td>{esc(phase_cn.get(st.phase, st.phase))}</td>"
             f"<td><code>{esc(st.conductor_id)}</code>" + (f" ({esc(st.wire_color)})" if st.wire_color else "") + "</td>"
@@ -256,19 +263,28 @@ def render_rework_sop_html(
     else:
         steps_html = "<p class='muted'>当前无可执行改针步序。</p>"
 
-    # Continuity checklist
+    # Continuity checklist (iterate receipt["pairs"] to cover all unordered pairs incl. Y-splices)
+    branch_cids = {c["conductor_id"] for c in receipt.get("expected_checks", ()) if c.get("is_branch_splice")}
     cont_trs = "".join(
-        f"<tr><td>{idx}</td><td><code>{esc(c['conductor_id'])}</code>"
-        + (" <span class='tag'>Y分支</span>" if c["is_branch_splice"] else "")
-        + f"</td><td>{esc(c['wire_color'] or '-')}</td>"
-        f"<td><code>{esc(c['end_a'])}:{esc(c['cavity_a'])}</code></td>"
-        f"<td><code>{esc(c['end_b'])}:{esc(c['cavity_b'])}</code></td>"
-        f"<td>{esc(c['signal_hint'] or '-')}</td><td class='blank'>_____ m&Omega;</td>"
-        f"<td class='chk'>&#9744; PASS &nbsp; &#9744; FAIL</td></tr>"
-        for idx, c in enumerate(receipt["expected_checks"], start=1)
-    )
+        f"<tr data-pair-idx='{idx}'><td>{idx + 1}</td><td><code>{esc(p['conductor_id'])}</code>"
+        + (" <span class='tag'>Y分支</span>" if p["conductor_id"] in branch_cids else "")
+        + f"</td><td>{esc(p['wire_color'] or '-')}</td>"
+        f"<td><code>{esc(p['end_a'])}:{esc(p['cavity_a'])}</code></td>"
+        f"<td><code>{esc(p['end_b'])}:{esc(p['cavity_b'])}</code></td>"
+        f"<td>{esc(p['signal_hint'] or '-')}</td>"
+        f"<td class='res-td'><div class='res-wrap'>"
+        f"<input type='text' inputmode='numeric' class='pair-res' data-pair-idx='{idx}' placeholder='整数 mΩ' aria-label='实测阻值 {esc(p['conductor_id'])} {esc(p['end_a'])}:{esc(p['cavity_a'])}'>"
+        f"<span class='res-unit'>m&Omega;</span></div><div class='field-err no-print' data-pair-err='{idx}'></div></td>"
+        f"<td class='chk judge-td'>"
+        f"<label class='judge-pill judge-pass'><input type='radio' name='pair-judge-{idx}' value='pass' class='pair-judge' data-pair-idx='{idx}'> PASS</label> "
+        f"<label class='judge-pill judge-fail'><input type='radio' name='pair-judge-{idx}' value='fail' class='pair-judge' data-pair-idx='{idx}'> FAIL</label>"
+        f"</td></tr>"
+        for idx, p in enumerate(receipt["pairs"])
+    ) or "<tr><td colspan='8' class='muted'>无可测端子对。</td></tr>"
 
-    css_text = _load_rework_sop_css().strip()
+    css_text = _load_template("rework_sop.css").strip()
+    js_text = _load_template("rework_sop.js").strip()
+    receipt_json = _safe_embedded_json(receipt)
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -319,20 +335,64 @@ def render_rework_sop_html(
   {lock_box}
 
   <section class="card">
-    <h2>5. 防错退插作业步序（置换环自动分解为“先退暂存→依次回插”）</h2>
+    <div class="section-head-row">
+      <h2>5. 防错退插作业步序（置换环自动分解为“先退暂存→依次回插”）</h2>
+      <span class="step-progress no-print" id="step-progress"></span>
+    </div>
     {steps_html}
   </section>
 
-  <section class="card">
-    <h2>6. 台架断电通断实测点检表（配套回执模板 <code>continuity_receipt_template.json</code>）</h2>
+  <section class="card" id="continuity-section">
+    <div class="section-head-row">
+      <h2>6. 台架断电通断实测点检表（配套回执模板 <code>continuity_receipt_template.json</code>）</h2>
+      <span class="badge badge-warn no-print" id="rc-summary-badge">PASS: 0 / {len(receipt['pairs'])}</span>
+    </div>
+    <div class="receipt-meta-grid">
+      <label class="rc-field"><span>实测编号 (measurement_id)</span><input type="text" id="rc-measurement-id" class="rc-input" value="{esc(receipt['measurement_id'])}"></label>
+      <label class="rc-field"><span>测量时间 UTC (measured_at)</span><div class="rc-field-inline"><input type="text" id="rc-measured-at" class="rc-input" value="{esc(receipt['measured_at'])}" placeholder="YYYY-MM-DDTHH:MM:SSZ"><button type="button" class="btn-mini no-print" id="btn-utc-now">当前UTC</button></div></label>
+      <label class="rc-field"><span>操作员 (operator)</span><input type="text" id="rc-operator" class="rc-input" value="{esc(receipt['operator'])}" placeholder="必填：姓名/工号"></label>
+      <label class="rc-field"><span>万用表/夹具 (instrument)</span><input type="text" id="rc-instrument" class="rc-input" value="{esc(receipt['instrument'])}" placeholder="必填：仪表型号/编号"></label>
+      <label class="rc-field"><span>最大导通阈值 (m&Omega;)</span><input type="text" inputmode="numeric" id="rc-max-res" class="rc-input" value="{esc(str(receipt['max_resistance_mohm']))}"><span class="field-err no-print" id="rc-max-res-err"></span></label>
+    </div>
     <table>
       <thead><tr><th>#</th><th>导线</th><th>线色</th><th>A 端孔位</th><th>B/分支端孔位</th><th>信号提示</th><th>实测阻值</th><th>判定</th></tr></thead>
       <tbody>{cont_trs}</tbody>
     </table>
-    <ul>
-      <li>&#9744; 全部 PWR 对 GND 绝缘阻值 &gt; 1 M&Omega;（严防短路）</li>
-      <li>&#9744; 全部锁定空孔目视为空且无异物</li>
-      <li>&#9744; 相邻孔位间无串丝短路，并将实测结果写入 <code>continuity_receipt_template.json</code> 回导入系统</li>
+    <div class="fault-panel">
+      <div class="fault-summary-row">
+        <div><strong>自动汇总断路/超阻值 (open_faults)：</strong><span id="rc-auto-open-list" class="muted">无</span></div>
+      </div>
+      <div class="fault-inputs-grid no-print">
+        <label class="rc-field"><span>补充开路故障记录 (open_faults，每行一条)</span><textarea id="rc-extra-open-faults" class="rc-textarea" rows="2" placeholder="可选：补充额外开路/接触不良记录"></textarea></label>
+        <label class="rc-field"><span>短路故障记录 (short_faults，每行一条)</span><textarea id="rc-short-faults" class="rc-textarea" rows="2" placeholder="可选：记录未声明短路或异常导通"></textarea></label>
+      </div>
+      <div class="short-adder no-print">
+        <span>异常短路端子对：</span>
+        <input type="text" id="short-pair-end-a" class="rc-input" placeholder="端A (如A)">
+        <input type="text" id="short-pair-cav-a" class="rc-input" placeholder="孔A (如1)">
+        <span>&harr;</span>
+        <input type="text" id="short-pair-end-b" class="rc-input" placeholder="端B (如B)">
+        <input type="text" id="short-pair-cav-b" class="rc-input" placeholder="孔B (如2)">
+        <input type="text" inputmode="numeric" id="short-pair-res" class="rc-input" placeholder="阻值mΩ">
+        <button type="button" class="btn-mini" id="btn-add-short-pair">+ 添加短路端子对</button>
+      </div>
+      <ul id="short-pairs-list" class="short-pairs-list"></ul>
+    </div>
+    <div class="receipt-actions no-print">
+      <button type="button" class="btn btn-secondary" id="btn-mark-all-pass">全部标为 PASS</button>
+      <button type="button" class="btn btn-primary" id="btn-export-receipt">一键导出导通回执 JSON (continuity-receipt/1)</button>
+      <button type="button" class="btn btn-secondary" id="btn-copy-receipt">复制 JSON</button>
+    </div>
+    <div id="rc-feedback" class="rc-feedback no-print" role="status" aria-live="polite"></div>
+    <details id="rc-preview-details" class="rc-preview no-print">
+      <summary>查看生成的 continuity-receipt/1 JSON 与回导命令</summary>
+      <p class="muted">回导命令：<code>python -B -m harness workspace import-continuity &lt;导出的json路径&gt;</code></p>
+      <textarea id="rc-json-preview" readonly rows="8"></textarea>
+    </details>
+    <ul class="post-check-list">
+      <li><label class="post-chk-item"><input type="checkbox" class="post-check" data-post-idx="0"> <span>全部 PWR 对 GND 绝缘阻值 &gt; 1 M&Omega;（严防短路）</span></label></li>
+      <li><label class="post-chk-item"><input type="checkbox" class="post-check" data-post-idx="1"> <span>全部锁定空孔目视为空且无异物</span></label></li>
+      <li><label class="post-chk-item"><input type="checkbox" class="post-check" data-post-idx="2"> <span>相邻孔位间无串丝短路，并将实测结果导出为 <code>continuity-receipt/1</code> 回执 JSON 回导入系统</span></label></li>
     </ul>
   </section>
 
@@ -343,6 +403,10 @@ def render_rework_sop_html(
     <div>日期：____-__-__</div>
   </footer>
 </div>
+<script type="application/json" id="continuity-receipt-template">{receipt_json}</script>
+<script>
+{js_text}
+</script>
 </body>
 </html>
 """
