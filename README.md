@@ -24,8 +24,8 @@
 
 1. **真实 EDA 证据链与多源适配**：支持通过 `python -B -m harness export-jlceda` 对 `.epro2`（自动隔离环回导入转 `.eprj3`）与 `.eprj`/`.eprj2`/`.eprj3` 执行嘉立创 EDA Pro `4.1.126` 一键无头导出（生成 `export.json`、`*.net` 与 `SHA256SUMS` 并直接由 `JlcedaV2Adapter` 读入），完成原理图、Protel2 网表与 PCB 焊盘三路互证；冻结基线保留 `tools/export_board.js`（M1/M2 `board-export/1`），现行工程工作流使用 `tools/export_board_v2.js`（多页多 PCB `board-export/2`），并支持 KiCad `.kicad_net`、Protel2+BOM 与纯针表适配；内置连接器知识库、2D 刚体四视角换算（无防呆对称封装自动阻断）及串联电阻/磁珠板内穿透追踪。
 2. **分层精确求解与安全红线复核**：四层精确求解（稀疏最小权二分匹配与 Murty Top-K、带下界最小费用最大流、分支定界、Set Cover）覆盖高密多针位、双端加权、并联载流、Y 型多分支与多版本误插矩阵；独立子包 `harness/recheck/` 与 `harness/solver/` 双向零导入隔离（由自动化架构守卫测试强制校验），通过 Union-Find 电路仿真审计 S0–S3 烧板与电气红线，并核验对偶/Hall 数学证书。
-3. **防幻觉多轮工单理解与 MCP/Skill 集成**：基于当前工作区动态生成词表与 Schema，采用 Tagged Union 互斥锁与残余文本词法哨兵防止视角与物理孔号混写或漏读否定条件；内置可控 **1 轮结构自修复**（`harness/order_flow/repair.py`，硬上限 1 轮，仅针对 `DRAFT_SCHEMA` / `QUOTE_NOT_FOUND` 做脱敏修复并受 `ReservationLedger` 预算闸门降级保护；遇 `VIEW_UNRESOLVED` 或安全越权拦截绝不触发修复）；支持单轮批量澄清、增量 Patch 与 What-if 对比，适配 DeepSeek、OpenAI 兼容接口与本地模型，并提供标准化 MCP stdio 服务（`python -B -m harness mcp`）与 Agent 技能规范 [SKILL.md](SKILL.md)。
-4. **工程交付物套件与导通闭环**：一键原子导出单文件离线交互 HTML/SVG 接线对比图（零外链，支持 Before/After/Diff、四视角镜像切换与证据链抽屉）、置换环防错退插改针 SOP（`rework_sop.html` 第 6 节支持逐对录入实测 mΩ 阻值并离线导出 `continuity-receipt/1` JSON，配合 `python -B -m harness workspace import-continuity` 完成 `unmeasured → measured / failed` 闭环）、S0 误插危害矩阵及可回导入的台架通断实测模板。
+3. **防幻觉多轮工单理解与跨 Agent MCP/Skill 集成**：基于当前工作区动态生成词表与 Schema，采用 Tagged Union 互斥锁与残余文本词法哨兵防止视角与物理孔号混写或漏读否定条件；内置可控 **1 轮结构自修复**（`harness/order_flow/repair.py`，硬上限 1 轮，仅针对 `DRAFT_SCHEMA` / `QUOTE_NOT_FOUND` 做脱敏修复并受 `ReservationLedger` 预算闸门降级保护；遇 `VIEW_UNRESOLVED` 或安全越权拦截绝不触发修复）；提供纯标准库 3 档协议协商 MCP stdio 服务（`python -B -m harness mcp`，兼容 `2024-11-05` / `2025-03-26` / `2025-06-18`，暴露 **10 个**带 `annotations` 的核心工具，支持 `--doctor` 16 项自检与 `--print-config` 7 类客户端配置生成）、`pyproject.toml` 全局命令注册（`harness` / `harness-mcp`）以及 [SKILL.md](SKILL.md) 与 [多 Agent 接入与横向评测指南](docs/agent-integration-guide.md)。
+4. **工程交付物套件与导通闭环**：一键原子导出单文件离线交互 HTML/SVG 接线对比图（零外链，支持 Before/After/Diff、四视角镜像切换、点击 `.is-selected` 选中高亮与 `Escape` 取消、以及证据链抽屉）、置换环防错退插改针 SOP（`rework_sop.html` 双视角迷你 SVG 放宽至 `>=360px`，第 6 节支持逐对录入实测 mΩ 阻值、按 `REPIN` 自动提示 `--candidate candidate.json` 并离线导出 `continuity-receipt/1` JSON，配合 `python -B -m harness workspace import-continuity` 完成 `unmeasured → measured / failed` 闭环）、`workspace init` 自建工程脚手架、S0 误插危害矩阵及台架通断实测模板。
 
 ## 典型案例与验证概览
 
@@ -63,10 +63,13 @@ python -B -m harness report --case cases/case02_repin.json --report-dir out/revi
 # 4) 嘉立创 .epro2 / .eprj3 工程一键无头导出（需本机嘉立创 EDA Pro 4.1.126；输出到仓库外或 out/）
 python -B -m harness export-jlceda <project_path> --out out/eda-export --json
 
-# 5) 导入 rework_sop.html 第 6 节导出的台架导通回执（continuity-receipt/1），升级工作区通断状态
-python -B -m harness workspace import-continuity <receipt.json> --case cases/case02_repin.json --out out/review/m1-case02/workspace_measured.json --json
+# 5) 从嘉立创 / KiCad 导出自动生成自建工作区与针表脚手架，并导入 REPIN 导通回执升级通断状态
+python -B -m harness workspace init --out-dir out/my_ws --host main=exports/mainA --target sub=exports/subB0 --harness-id H01 --json
+python -B -m harness workspace import-continuity <receipt.json> --case cases/case02_repin.json --candidate out/review/m1-case02/candidate.json --out out/review/m1-case02/workspace_measured.json --json
 
-# 6) 启动标准 MCP stdio 服务（供 IDE / Agent 客户端接入）
+# 6) MCP 服务体检、生成 7 类 Agent 客户端配置与启动 stdio 服务
+python -B -m harness mcp --doctor
+python -B -m harness mcp --print-config claude-code
 python -B -m harness mcp
 
 # 7) M1–M4 冻结基线核心回归（2,304 组合复核）与多轮工单追问演示
@@ -98,11 +101,13 @@ evidence/               MIT 开源真实板卡复现证据与端到端案例（s
 eval/                   开发回归样例与冻结工单评测集（frozen / m4-retest）
 tools/                  客户端导出脚本（export_board.js 为 M1/M2 冻结版；export_board_v2.js 为现行多页多 PCB 版）及原核验、求解入口
 tests/                  全量单元测试（现行核心单测、test_architecture_guards.py 与 tests/legacy/）
-docs/                   架构手册、真实板卡验证、模型评测汇总、首轮取证与连接器手册依据
+docs/                   架构手册、多 Agent 接入与评测指南、真实板卡验证、模型评测汇总与连接器手册依据
+pyproject.toml          纯标准库 PEP 621 包配置（注册 harness 与 harness-mcp 命令）
 SKILL.md                Agent 技能工作流说明（配合 python -B -m harness mcp 使用）
 ```
 
 详细文档：
+- [多 Agent 接入指南与跨 Agent 横向评测卷](docs/agent-integration-guide.md)（7 类主流 Agent 客户端接入、`mcp --doctor`/`--print-config`、10 工具清单与统一 5 题横向测试卷）
 - [参赛交付核对清单、演示脚本与投稿文案](docs/contest-submission-kit.md)（官方参赛要求逐条核对、1~2 分钟演示分镜脚本与平台提交文案草稿）
 - [V2 架构与使用手册](docs/v2-architecture.md)（架构分层、L1–L4 算法、多源 EDA、CLI 与交付物说明）
 - [真实板卡验证报告](docs/real-board-validation.md)（公开真实板卡工程导出、核验与证据链实测）
@@ -126,7 +131,7 @@ docs/connector-jst-xh4.md       cavity 2 ↔ 焊盘 2 ↔ 线束 W2（安装面/
 ## 已知限制与认知诚实
 
 1. **证据等级严格区分**：`cases/case01~03` 属于基于真实嘉立创客户端导出的 `eda_verified` 证据，但三份 `.eprj3` 由官方工具生成（简化封装、PCB 未布线），不代表某款真实产品板卡；`cases/benchmarks/` 的 5 套复杂场景均显式标注为 `synthetic_benchmark`（工程压力基准）。
-2. **实物通断未实测**：无实物连接器与线束，针号依据停在厂商数据手册层，状态如实标注为 `continuity: unmeasured`；支持在 `rework_sop.html` 第 6 节离线填写实测阻值导出 `continuity-receipt/1` JSON 并通过 `workspace import-continuity` 导入，按实测结果升级为 `partial`、`measured` 或 `failed`。
+2. **实物通断未实测**：无实物连接器与线束，针号依据停在厂商数据手册层，状态如实标注为 `continuity: unmeasured`；支持在 `rework_sop.html` 第 6 节离线填写实测阻值导出 `continuity-receipt/1` JSON 并通过 `workspace import-continuity`（`REPIN` 案例可附带 `--candidate candidate.json`）导入，按实测结果升级为 `partial`、`measured` 或 `failed`。
 3. **观察方向与模型范围**：从导线进入面观察 XHP-4 时左右与插合面镜像，未说明观察方向时程序默认拒绝猜测并返回 `NEEDS_CONFIRMATION`；实测覆盖 DeepSeek 在 T08 与两批冻结工单上的表现，留出集仍有两份可解工单因视角抽取保守触发待确认。
 
 ## 第三方与许可
