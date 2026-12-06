@@ -1,0 +1,3288 @@
+PROTEL NETLIST 2.0
+[
+DESIGNATOR
+SCT1
+FOOTPRINT
+SOLDER_CONNECTION_TRIPPLE
+PARTTYPE
+solder_connection_tripple
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Device
+solder_connection_tripple
+PCB Layer
+Default
+Symbol
+solder_connection_tripple
+Designator
+SCT1
+Origin Footprint
+SOLDER_CONNECTION_TRIPPLE
+Unique ID
+ggea0329160b36d0b0d
+Name
+solder_connection_tripple
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+SCT2
+FOOTPRINT
+SOLDER_CONNECTION_TRIPPLE
+PARTTYPE
+solder_connection_tripple
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Device
+solder_connection_tripple
+PCB Layer
+Default
+Symbol
+solder_connection_tripple
+Designator
+SCT2
+Origin Footprint
+SOLDER_CONNECTION_TRIPPLE
+Unique ID
+gge7651fa14810a95e4
+Name
+solder_connection_tripple
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+SCT4
+FOOTPRINT
+SOLDER_CONNECTION_TRIPPLE
+PARTTYPE
+solder_connection_tripple
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Device
+solder_connection_tripple
+PCB Layer
+Default
+Symbol
+solder_connection_tripple
+Designator
+SCT4
+Origin Footprint
+SOLDER_CONNECTION_TRIPPLE
+Unique ID
+ggefebb0a6041de3155
+Name
+solder_connection_tripple
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+SCTB
+FOOTPRINT
+SOLDER_CONNECTION_TRIPPLE
+PARTTYPE
+solder_connection_tripple
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Device
+solder_connection_tripple
+PCB Layer
+Default
+Symbol
+solder_connection_tripple
+Designator
+SCTB
+Origin Footprint
+SOLDER_CONNECTION_TRIPPLE
+Unique ID
+gge646d1edeb265b7c2
+Name
+solder_connection_tripple
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+SCFA
+FOOTPRINT
+SOLDER_CONNECTION_FOUR
+PARTTYPE
+solder_connection_four
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Device
+solder_connection_four
+PCB Layer
+Default
+Symbol
+solder_connection_four
+Designator
+SCFA
+Origin Footprint
+SOLDER_CONNECTION_FOUR
+Unique ID
+ggeab7a05b3608c6a13
+Name
+solder_connection_four
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+SCFA3
+FOOTPRINT
+SOLDER_CONNECTION_FOUR
+PARTTYPE
+solder_connection_four
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Device
+solder_connection_four
+PCB Layer
+Default
+Symbol
+solder_connection_four
+Designator
+SCFA3
+Origin Footprint
+SOLDER_CONNECTION_FOUR
+Unique ID
+gge06b2b2298c17d895
+Name
+solder_connection_four
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+SCTC1
+FOOTPRINT
+SOLDER_CONNECTION_TRIPPLE
+PARTTYPE
+solder_connection_tripple
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Device
+solder_connection_tripple
+PCB Layer
+Default
+Symbol
+solder_connection_tripple
+Designator
+SCTC1
+Origin Footprint
+SOLDER_CONNECTION_TRIPPLE
+Unique ID
+ggecbcca6c3875a5bf1
+Name
+solder_connection_tripple
+Package Display
+No
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+SCTC2
+FOOTPRINT
+SOLDER_CONNECTION_TRIPPLE
+PARTTYPE
+solder_connection_tripple
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Device
+solder_connection_tripple
+PCB Layer
+Default
+Symbol
+solder_connection_tripple
+Designator
+SCTC2
+Origin Footprint
+SOLDER_CONNECTION_TRIPPLE
+Unique ID
+gge9d898908a17af383
+Name
+solder_connection_tripple
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+SCFI
+FOOTPRINT
+SOLDER_CONNECTION_FOUR
+PARTTYPE
+solder_connection_four
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Device
+solder_connection_four
+PCB Layer
+Default
+Symbol
+solder_connection_four
+Designator
+SCFI
+Origin Footprint
+SOLDER_CONNECTION_FOUR
+Unique ID
+gge52eca1edd57e6393
+Name
+solder_connection_four
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+SC10
+FOOTPRINT
+SOLDER_CONNECTION
+PARTTYPE
+solder_connection
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Device
+solder_connection
+PCB Layer
+Default
+Symbol
+solder_connection
+Designator
+SC10
+Origin Footprint
+SOLDER_CONNECTION
+Unique ID
+gge6238e38ce5e6bb92
+Name
+solder_connection
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+L1
+FOOTPRINT
+TO-252-2_L6.6-W6.1-P4.57-LS9.9-TL-CW
+PARTTYPE
+L78M08CDT-TR
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+L78M08CDT-TR
+PCB Layer
+Default
+Symbol
+L78M08CDT-TR
+Designator
+L1
+Origin Footprint
+TO-252-2_L6.6-W6.1-P4.57-LS9.9-TL-CW
+Unique ID
+gge95cbebecd47958f6
+Name
+L78M08CDT-TR
+Supplier
+LCSC
+Manufacturer
+STMicroelectronics
+Manufacturer Part
+L78M08CDT-TR
+Contributor
+LCSC
+Supplier Part
+C158076
+JLCPCB Part Class
+Extended Part
+spicePre
+U
+spiceSymbolName
+L78M08CDT-TR
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+CL1
+FOOTPRINT
+C0603
+PARTTYPE
+0.1u
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+0.1u
+PCB Layer
+Default
+Symbol
+0.1u
+Designator
+CL1
+Origin Footprint
+C0603
+Unique ID
+gge61e50dd7c8ce183a
+Name
+0.1u
+nameAlias
+Value(F)
+Supplier Part
+
+Supplier
+
+Contributor
+LCEDA_Lib
+spicePre
+C
+spiceSymbolName
+C_0603_US
+Manufacturer Part
+
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+SCTC3
+FOOTPRINT
+SOLDER_CONNECTION_TRIPPLE
+PARTTYPE
+solder_connection_tripple
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Device
+solder_connection_tripple
+PCB Layer
+Default
+Symbol
+solder_connection_tripple
+Designator
+SCTC3
+Origin Footprint
+SOLDER_CONNECTION_TRIPPLE
+Unique ID
+gge8269c38238080864
+Name
+solder_connection_tripple
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+SCFI1
+FOOTPRINT
+SOLDER_CONNECTION_FOUR
+PARTTYPE
+solder_connection_four
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Device
+solder_connection_four
+PCB Layer
+Default
+Symbol
+solder_connection_four
+Designator
+SCFI1
+Origin Footprint
+SOLDER_CONNECTION_FOUR
+Unique ID
+ggea3dca916488bfc23
+Name
+solder_connection_four
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+SCTI1
+FOOTPRINT
+SOLDER_CONNECTION_TRIPPLE
+PARTTYPE
+3.3 or 5 v
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Device
+3.3 or 5 v
+PCB Layer
+Default
+Symbol
+3.3 or 5 v
+Designator
+SCTI1
+Origin Footprint
+SOLDER_CONNECTION_TRIPPLE
+Unique ID
+gge2d07ecb498156703
+Name
+3.3 or 5 v
+Package Display
+No
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+U1
+FOOTPRINT
+TSSOP-8_L4.4-W3.0-P0.65-LS6.4-BL
+PARTTYPE
+INA240A2PWR
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+INA240A2PWR
+PCB Layer
+Default
+Symbol
+INA240A2PWR
+Designator
+U1
+Origin Footprint
+TSSOP-8_L4.4-W3.0-P0.65-LS6.4-BL
+Unique ID
+gge500068e1464e2485
+Name
+INA240A2PWR
+Contributor
+LCSC
+subpart_no
+1
+Supplier
+LCSC
+Manufacturer
+TI(德州仪器)
+Manufacturer Part
+INA240A2PWR
+Supplier Part
+C129949
+JLCPCB Part Class
+Extended Part
+spicePre
+U
+spiceSymbolName
+INA240A2PWR
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+U2
+FOOTPRINT
+TSSOP-8_L4.4-W3.0-P0.65-LS6.4-BL
+PARTTYPE
+INA240A2PWR
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+INA240A2PWR
+PCB Layer
+Default
+Symbol
+INA240A2PWR
+Designator
+U2
+Origin Footprint
+TSSOP-8_L4.4-W3.0-P0.65-LS6.4-BL
+Unique ID
+ggedd37ea6a8068de0d
+Name
+INA240A2PWR
+Contributor
+LCSC
+subpart_no
+1
+Supplier
+LCSC
+Manufacturer
+TI(德州仪器)
+Manufacturer Part
+INA240A2PWR
+Supplier Part
+C129949
+JLCPCB Part Class
+Extended Part
+spicePre
+U
+spiceSymbolName
+INA240A2PWR
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+CN1
+FOOTPRINT
+CONN-SMD_SM06B-SRSS-TB-LF-SN
+PARTTYPE
+SM06B-SRSS-TB(LF)(SN)
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+SM06B-SRSS-TB(LF)(SN)
+PCB Layer
+Default
+Symbol
+SM06B-SRSS-TB(LF)(SN)
+Designator
+CN1
+Origin Footprint
+CONN-SMD_SM06B-SRSS-TB-LF-SN
+Unique ID
+gge3cd879902e11fb5d
+Name
+SM06B-SRSS-TB(LF)(SN)
+Contributor
+LCSC
+Supplier
+LCSC
+Supplier Part
+C160405
+Manufacturer
+JST
+Manufacturer Part
+SM06B-SRSS-TB(LF)(SN)
+JLCPCB Part Class
+Extended Part
+spicePre
+U
+spiceSymbolName
+SM06B-SRSS-TB(LF)(SN)
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+CN2
+FOOTPRINT
+CONN-SMD_4P-P1.00_SM04B-SRSS-TB-LF-SN
+PARTTYPE
+SM04B-SRSS-TB(LF)(SN)(P)
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+SM04B-SRSS-TB(LF)(SN)(P)
+PCB Layer
+Default
+Symbol
+SM04B-SRSS-TB(LF)(SN)(P)
+Designator
+CN2
+Origin Footprint
+CONN-SMD_4P-P1.00_SM04B-SRSS-TB-LF-SN
+Unique ID
+gge5b382032fbe1dab3
+Name
+SM04B-SRSS-TB(LF)(SN)(P)
+Supplier
+LCSC
+Supplier Part
+C28867426
+Manufacturer
+JST
+Manufacturer Part
+SM04B-SRSS-TB(LF)(SN)(P)
+Contributor
+lcsc
+JLCPCB Part Class
+Extended Part
+spicePre
+U
+spiceSymbolName
+SM04B-SRSS-TB(LF)(SN)(P)
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+R4
+FOOTPRINT
+R0603
+PARTTYPE
+1kΩ
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+1kΩ
+PCB Layer
+Default
+Symbol
+1kΩ
+Designator
+R4
+Origin Footprint
+R0603
+Unique ID
+gge02b703b806d64b1c
+Name
+1kΩ
+Supplier
+
+Manufacturer
+
+Manufacturer Part
+
+nameAlias
+Resistance
+Supplier Part
+
+JLCPCB Part Class
+Basic Part
+spicePre
+R
+spiceSymbolName
+0603WAF4701T5E
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Resistance
+330
+Description
+
+
+*
+]
+[
+DESIGNATOR
+C6
+FOOTPRINT
+CAP-SMD_BD6.3-L6.6-W6.6-FD
+PARTTYPE
+100uF
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+100uF
+PCB Layer
+Default
+Symbol
+100uF
+Designator
+C6
+Origin Footprint
+CAP-SMD_BD6.3-L6.6-W6.6-FD
+Unique ID
+gge5ae6fc5c0247e226
+Name
+100uF
+Supplier
+LCSC
+Supplier Part
+C294520
+Manufacturer
+Vertical Technology
+Manufacturer Part
+VT1V101M-CRE77
+nameAlias
+Capacitance
+Contributor
+LCSC
+spicePre
+C
+spiceSymbolName
+VT1V101M-CRE77
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+SCT3
+FOOTPRINT
+SOLDER_CONNECTION_TRIPPLE
+PARTTYPE
+solder_connection_tripple
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Device
+solder_connection_tripple
+PCB Layer
+Default
+Symbol
+solder_connection_tripple
+Designator
+SCT3
+Origin Footprint
+SOLDER_CONNECTION_TRIPPLE
+Unique ID
+gge237530140644dc2f
+Name
+solder_connection_tripple
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+P2
+FOOTPRINT
+HDR-TH_10P-P2.54-V-F
+PARTTYPE
+Header-Female-2.54_1x10
+DESCRIPTION
+间距:2.54mm;总孔位数:10;排数:1;插孔结构:1x10P;行距:-;安装类型:直插;塑高:-;触头材质:-;触头镀层:-;
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Designator
+P2
+Device
+Header-Female-2.54_1x10
+PCB Layer
+Default
+Symbol
+Header-Female-2.54_1x10
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Name
+
+Unique ID
+gge3
+LCSC Part Name
+2.54mm 镀金
+Supplier Part
+C35445
+Manufacturer
+BOOMELE(博穆精密)
+Manufacturer Part
+2.54-1*10P母
+Supplier Footprint
+插件,P=2.54mm
+JLCPCB Part Class
+Extended Part
+Datasheet
+https://atta.szlcsc.com/upload/public/pdf/source/20200813/C35445_A4147CED0A1C9075722E373C7771E928.pdf
+Supplier
+LCSC
+3D Model Title
+HDR-TH_10P-P2.54-F-LI-1X10P
+Pitch
+2.54mm
+Number of Holes
+10
+Number of Rows
+1
+Holes Structure
+1x10P
+Row Spacing
+-
+Mounting Type
+直插
+Insulation Height
+-
+Contact Material
+-
+Contact Plating
+-
+Description
+间距:2.54mm;总孔位数:10;排数:1;插孔结构:1x10P;行距:-;安装类型:直插;塑高:-;触头材质:-;触头镀层:-;
+
+*
+]
+[
+DESIGNATOR
+P3
+FOOTPRINT
+HDR-6X1/2.54
+PARTTYPE
+Header-Female-2.54_1x6
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Designator
+P3
+Device
+Header-Female-2.54_1x6
+PCB Layer
+Default
+Symbol
+Header-Female-2.54_1x6
+Name
+Header-Female-2.54_1x6
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge4
+Supplier
+LCSC
+Manufacturer
+BOOMELE
+Manufacturer Part
+Female header 1*6p
+Supplier Part
+C40877
+Description
+
+
+*
+]
+[
+DESIGNATOR
+P_ENC
+FOOTPRINT
+DIP-1X5P-2.54MM-M
+PARTTYPE
+Header-Male-2.54_1x5
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Designator
+P_ENC
+Device
+Header-Male-2.54_1x5
+PCB Layer
+Default
+Symbol
+Header-Male-2.54_1x5
+Name
+Header-Male-2.54_1x5
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge5
+Description
+
+
+*
+]
+[
+DESIGNATOR
+P4
+FOOTPRINT
+HDR-TH_8P-P2.54-V-F-1
+PARTTYPE
+Header-Female-2.54_1x8
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Designator
+P4
+Device
+Header-Female-2.54_1x8
+PCB Layer
+Default
+Symbol
+Header-Female-2.54_1x8
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Name
+
+Unique ID
+gge7
+Supplier Footprint
+Through
+3D Model Title
+HDR-F-2.54_1x8_1
+Description
+
+
+*
+]
+[
+DESIGNATOR
+P1
+FOOTPRINT
+HDR-TH_8P-P2.54-V-F-1
+PARTTYPE
+Header-Female-2.54_1x8
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+no
+Convert to PCB
+yes
+Designator
+P1
+Device
+Header-Female-2.54_1x8
+PCB Layer
+Default
+Symbol
+Header-Female-2.54_1x8
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Name
+
+Unique ID
+gge7_1
+Supplier Footprint
+Through
+3D Model Title
+HDR-F-2.54_1x8_1
+Description
+
+
+*
+]
+[
+DESIGNATOR
+U3
+FOOTPRINT
+VQFN-40_L7.0-W5.0-P0.50-TL-EP5.7
+PARTTYPE
+DRV8316CTRGFR
+DESCRIPTION
+Output Current:8A Output Current:8A Peak Current:8A Voltage - Supply:- Voltage - Supply:- RDS(on):95mΩ Operating Temperature:-40℃~+125℃ Operating Temperature:-40℃~+125℃
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+DRV8316CTRGFR
+PCB Layer
+Default
+Symbol
+DRV8316CTRGFR
+Designator
+U3
+Name
+DRV8316CTRGFR
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge8
+LCSC Part Name
+DRV8316C 三相集成FET电机驱动器
+Supplier Part
+C6602057
+Manufacturer
+TI(德州仪器)
+Manufacturer Part
+DRV8316CTRGFR
+Supplier Footprint
+VQFN-40(5x7)
+JLCPCB Part Class
+
+Datasheet
+https://item.szlcsc.com/datasheet/DRV8316CTRGFR/7556994.html
+Supplier
+LCSC
+Output Current
+8A
+Peak Current
+8A
+Voltage - Supply
+-
+RDS(on)
+95mΩ
+Operating Temperature
+-40℃~+125℃
+3D Model Title
+RGF0040E
+Description
+Output Current:8A Output Current:8A Peak Current:8A Voltage - Supply:- Voltage - Supply:- RDS(on):95mΩ Operating Temperature:-40℃~+125℃ Operating Temperature:-40℃~+125℃
+
+*
+]
+[
+DESIGNATOR
+RCS1
+FOOTPRINT
+R1206
+PARTTYPE
+FMF06FTHR005-LH
+DESCRIPTION
+Resistance: Tolerance:±1% Tolerance:±1% Power(Watts): Temperature Coefficient:±70ppm/℃ Temperature Coefficient:±70ppm/℃
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Designator
+RCS1
+Device
+FMF06FTHR005-LH
+PCB Layer
+Default
+Symbol
+FMF06FTHR005-LH
+Name
+5mΩ
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge9
+LCSC Part Name
+5mΩ ±1% 1W
+Supplier Part
+C464975
+Manufacturer
+PSA(信昌电陶)
+Manufacturer Part
+FMF06FTHR005-LH
+Supplier Footprint
+1206
+JLCPCB Part Class
+Extended Part
+Datasheet
+https://atta.szlcsc.com/upload/public/pdf/source/20191129/C464975_5F7F8E27A15B862FFEA0BACE05AA9473.pdf
+Supplier
+LCSC
+3D Model Title
+R1206_L3.2-W1.6-H0.6
+Value
+5mΩ
+Tolerance
+±1%
+Power(Watts)
+
+Temperature Coefficient
+±70ppm/℃
+Description
+Resistance: Tolerance:±1% Tolerance:±1% Power(Watts): Temperature Coefficient:±70ppm/℃ Temperature Coefficient:±70ppm/℃
+
+*
+]
+[
+DESIGNATOR
+RCS2
+FOOTPRINT
+R1206
+PARTTYPE
+FMF06FTHR005-LH
+DESCRIPTION
+Resistance: Tolerance:±1% Tolerance:±1% Power(Watts): Temperature Coefficient:±70ppm/℃ Temperature Coefficient:±70ppm/℃
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Designator
+RCS2
+Device
+FMF06FTHR005-LH
+PCB Layer
+Default
+Symbol
+FMF06FTHR005-LH
+Name
+5mΩ
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge10
+LCSC Part Name
+5mΩ ±1% 1W
+Supplier Part
+C464975
+Manufacturer
+PSA(信昌电陶)
+Manufacturer Part
+FMF06FTHR005-LH
+Supplier Footprint
+1206
+JLCPCB Part Class
+Extended Part
+Datasheet
+https://atta.szlcsc.com/upload/public/pdf/source/20191129/C464975_5F7F8E27A15B862FFEA0BACE05AA9473.pdf
+Supplier
+LCSC
+3D Model Title
+R1206_L3.2-W1.6-H0.6
+Value
+5mΩ
+Tolerance
+±1%
+Power(Watts)
+
+Temperature Coefficient
+±70ppm/℃
+Description
+Resistance: Tolerance:±1% Tolerance:±1% Power(Watts): Temperature Coefficient:±70ppm/℃ Temperature Coefficient:±70ppm/℃
+
+*
+]
+[
+DESIGNATOR
+PULL_A
+FOOTPRINT
+R0603
+PARTTYPE
+0603WAF3301T5E
+DESCRIPTION
+100mW Thick Film Resistors 75V ±100ppm/℃ ±1% 3.3kΩ 0603 Chip Resistor
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Designator
+PULL_A
+Device
+0603WAF3301T5E
+PCB Layer
+Default
+Symbol
+RESISTOR
+Name
+3.3kΩ
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge11
+3D Model Title
+R0603
+Value
+3.3kΩ
+Manufacturer
+UNI-ROYAL(厚声)
+Manufacturer Part
+0603WAF3301T5E
+Supplier
+LCSC
+Supplier Part
+C22978
+LCSC Part Name
+3.3kΩ ±1% 100mW 厚膜电阻
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://atta.szlcsc.com/upload/public/pdf/source/20200306/C422600_1E6D84923E4A46A82E41ADD87F860B5C.pdf
+Type
+Thick Film Resistors
+Tolerance
+±1%
+Power(Watts)
+
+Overload Voltage (Max)
+75V
+Temperature Coefficient
+±100ppm/℃
+Operating Temperature Range
+-55℃~+155℃
+Description
+100mW Thick Film Resistors 75V ±100ppm/℃ ±1% 3.3kΩ 0603 Chip Resistor
+
+*
+]
+[
+DESIGNATOR
+PULL_I
+FOOTPRINT
+R0603
+PARTTYPE
+0603WAF3301T5E
+DESCRIPTION
+100mW Thick Film Resistors 75V ±100ppm/℃ ±1% 3.3kΩ 0603 Chip Resistor
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Designator
+PULL_I
+Device
+0603WAF3301T5E
+PCB Layer
+Default
+Symbol
+RESISTOR
+Name
+3.3kΩ
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge12
+3D Model Title
+R0603
+Value
+3.3kΩ
+Manufacturer
+UNI-ROYAL(厚声)
+Manufacturer Part
+0603WAF3301T5E
+Supplier
+LCSC
+Supplier Part
+C22978
+LCSC Part Name
+3.3kΩ ±1% 100mW 厚膜电阻
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://atta.szlcsc.com/upload/public/pdf/source/20200306/C422600_1E6D84923E4A46A82E41ADD87F860B5C.pdf
+Type
+Thick Film Resistors
+Tolerance
+±1%
+Power(Watts)
+
+Overload Voltage (Max)
+75V
+Temperature Coefficient
+±100ppm/℃
+Operating Temperature Range
+-55℃~+155℃
+Description
+100mW Thick Film Resistors 75V ±100ppm/℃ ±1% 3.3kΩ 0603 Chip Resistor
+
+*
+]
+[
+DESIGNATOR
+PULL_B
+FOOTPRINT
+R0603
+PARTTYPE
+0603WAF3301T5E
+DESCRIPTION
+100mW Thick Film Resistors 75V ±100ppm/℃ ±1% 3.3kΩ 0603 Chip Resistor
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Designator
+PULL_B
+Device
+0603WAF3301T5E
+PCB Layer
+Default
+Symbol
+RESISTOR
+Name
+3.3kΩ
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge13
+3D Model Title
+R0603
+Value
+3.3kΩ
+Manufacturer
+UNI-ROYAL(厚声)
+Manufacturer Part
+0603WAF3301T5E
+Supplier
+LCSC
+Supplier Part
+C22978
+LCSC Part Name
+3.3kΩ ±1% 100mW 厚膜电阻
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://atta.szlcsc.com/upload/public/pdf/source/20200306/C422600_1E6D84923E4A46A82E41ADD87F860B5C.pdf
+Type
+Thick Film Resistors
+Tolerance
+±1%
+Power(Watts)
+
+Overload Voltage (Max)
+75V
+Temperature Coefficient
+±100ppm/℃
+Operating Temperature Range
+-55℃~+155℃
+Description
+100mW Thick Film Resistors 75V ±100ppm/℃ ±1% 3.3kΩ 0603 Chip Resistor
+
+*
+]
+[
+DESIGNATOR
+PULL_SDA
+FOOTPRINT
+R0603
+PARTTYPE
+06034.7k
+DESCRIPTION
+Type:Thick Film Resistor Resistance:4.7kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+06034.7k
+PCB Layer
+Default
+Symbol
+06034.7k
+Designator
+PULL_SDA
+Name
+4.7kΩ
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge14
+LCSC Part Name
+4.7kΩ ±1% 100mW 厚膜电阻
+Supplier Part
+C23162
+Manufacturer
+UNI-ROYAL(厚声)
+Manufacturer Part
+0603WAF4701T5E
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/0603WAF4701T5E/23889.html
+Supplier
+LCSC
+3D Model Title
+R0603
+Type
+Thick Film Resistor
+Value
+4.7kΩ
+Tolerance
+±1%
+Power(Watts)
+100mW
+Voltage-Supply(Max)
+75V
+Temperature Coefficient
+±100ppm/℃
+Operating Temperature
+-55℃~+155℃
+Description
+Type:Thick Film Resistor Resistance:4.7kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+
+*
+]
+[
+DESIGNATOR
+PULL_SCL
+FOOTPRINT
+R0603
+PARTTYPE
+06034.7k
+DESCRIPTION
+Type:Thick Film Resistor Resistance:4.7kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+06034.7k
+PCB Layer
+Default
+Symbol
+06034.7k
+Designator
+PULL_SCL
+Name
+4.7kΩ
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge15
+LCSC Part Name
+4.7kΩ ±1% 100mW 厚膜电阻
+Supplier Part
+C23162
+Manufacturer
+UNI-ROYAL(厚声)
+Manufacturer Part
+0603WAF4701T5E
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/0603WAF4701T5E/23889.html
+Supplier
+LCSC
+3D Model Title
+R0603
+Type
+Thick Film Resistor
+Value
+4.7kΩ
+Tolerance
+±1%
+Power(Watts)
+100mW
+Voltage-Supply(Max)
+75V
+Temperature Coefficient
+±100ppm/℃
+Operating Temperature
+-55℃~+155℃
+Description
+Type:Thick Film Resistor Resistance:4.7kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+
+*
+]
+[
+DESIGNATOR
+R_DV2
+FOOTPRINT
+R0603
+PARTTYPE
+06034.7k
+DESCRIPTION
+Type:Thick Film Resistor Resistance:4.7kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+06034.7k
+PCB Layer
+Default
+Symbol
+06034.7k
+Designator
+R_DV2
+Name
+4.7kΩ
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge14_1
+LCSC Part Name
+4.7kΩ ±1% 100mW 厚膜电阻
+Supplier Part
+C23162
+Manufacturer
+UNI-ROYAL(厚声)
+Manufacturer Part
+0603WAF4701T5E
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/0603WAF4701T5E/23889.html
+Supplier
+LCSC
+3D Model Title
+R0603
+Type
+Thick Film Resistor
+Value
+4.7kΩ
+Tolerance
+±1%
+Power(Watts)
+100mW
+Voltage-Supply(Max)
+75V
+Temperature Coefficient
+±100ppm/℃
+Operating Temperature
+-55℃~+155℃
+Description
+Type:Thick Film Resistor Resistance:4.7kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+
+*
+]
+[
+DESIGNATOR
+R_DV1
+FOOTPRINT
+R0603
+PARTTYPE
+47kΩ_R0603WAF4702T5E
+DESCRIPTION
+Type:Thick Film Resistor Resistance:47kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Designator
+R_DV1
+Device
+47kΩ_R0603WAF4702T5E
+PCB Layer
+Default
+Symbol
+47kΩ_R0603WAF4702T5E
+Name
+47kΩ
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge16
+LCSC Part Name
+47kΩ ±1% 100mW 厚膜电阻
+Supplier Part
+C25819
+Manufacturer
+UNI-ROYAL(厚声)
+Manufacturer Part
+0603WAF4702T5E
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/0603WAF4702T5E/26562.html
+Supplier
+LCSC
+3D Model Title
+R0603
+Type
+Thick Film Resistor
+Value
+47kΩ
+Tolerance
+±1%
+Power(Watts)
+100mW
+Voltage-Supply(Max)
+75V
+Temperature Coefficient
+±100ppm/℃
+Operating Temperature
+-55℃~+155℃
+Description
+Type:Thick Film Resistor Resistance:47kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+
+*
+]
+[
+DESIGNATOR
+CBYP2
+FOOTPRINT
+C0603
+PARTTYPE
+CL10A105KB8NNNC
+DESCRIPTION
+Capacitance:1uF Tolerance:±10% Tolerance:±10% Voltage Rating:50V Temperature Coefficient:X5R
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+CL10A105KB8NNNC
+PCB Layer
+Default
+Symbol
+CL10A105KB8NNNC
+Designator
+CBYP2
+Name
+1uF
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge18
+LCSC Part Name
+1uF ±10% 50V
+Supplier Part
+C15849
+Manufacturer
+SAMSUNG(三星)
+Manufacturer Part
+CL10A105KB8NNNC
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/CL10A105KB8NNNC/16531.html
+Supplier
+LCSC
+3D Model Title
+C0603_L1.6-W0.8-H0.8
+Value
+1uF
+Tolerance
+±10%
+Voltage Rating
+50V
+Temperature Coefficient
+X5R
+Description
+Capacitance:1uF Tolerance:±10% Tolerance:±10% Voltage Rating:50V Temperature Coefficient:X5R
+
+*
+]
+[
+DESIGNATOR
+C_AVDD2
+FOOTPRINT
+C0603
+PARTTYPE
+CL10A105KB8NNNC
+DESCRIPTION
+Capacitance:1uF Tolerance:±10% Tolerance:±10% Voltage Rating:50V Temperature Coefficient:X5R
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+CL10A105KB8NNNC
+PCB Layer
+Default
+Symbol
+CL10A105KB8NNNC
+Designator
+C_AVDD2
+Name
+1uF
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge19
+LCSC Part Name
+1uF ±10% 50V
+Supplier Part
+C15849
+Manufacturer
+SAMSUNG(三星)
+Manufacturer Part
+CL10A105KB8NNNC
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/CL10A105KB8NNNC/16531.html
+Supplier
+LCSC
+3D Model Title
+C0603_L1.6-W0.8-H0.8
+Value
+1uF
+Tolerance
+±10%
+Voltage Rating
+50V
+Temperature Coefficient
+X5R
+Description
+Capacitance:1uF Tolerance:±10% Tolerance:±10% Voltage Rating:50V Temperature Coefficient:X5R
+
+*
+]
+[
+DESIGNATOR
+C_CP1
+FOOTPRINT
+C0603
+PARTTYPE
+CL10A105KB8NNNC
+DESCRIPTION
+Capacitance:1uF Tolerance:±10% Tolerance:±10% Voltage Rating:50V Temperature Coefficient:X5R
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+CL10A105KB8NNNC
+PCB Layer
+Default
+Symbol
+CL10A105KB8NNNC
+Designator
+C_CP1
+Name
+1uF
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge20
+LCSC Part Name
+1uF ±10% 50V
+Supplier Part
+C15849
+Manufacturer
+SAMSUNG(三星)
+Manufacturer Part
+CL10A105KB8NNNC
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/CL10A105KB8NNNC/16531.html
+Supplier
+LCSC
+3D Model Title
+C0603_L1.6-W0.8-H0.8
+Value
+1uF
+Tolerance
+±10%
+Voltage Rating
+50V
+Temperature Coefficient
+X5R
+Description
+Capacitance:1uF Tolerance:±10% Tolerance:±10% Voltage Rating:50V Temperature Coefficient:X5R
+
+*
+]
+[
+DESIGNATOR
+CBYP1
+FOOTPRINT
+C0603
+PARTTYPE
+CL10A105KB8NNNC
+DESCRIPTION
+Capacitance:1uF Tolerance:±10% Tolerance:±10% Voltage Rating:50V Temperature Coefficient:X5R
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+CL10A105KB8NNNC
+PCB Layer
+Default
+Symbol
+CL10A105KB8NNNC
+Designator
+CBYP1
+Name
+1uF
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge21
+LCSC Part Name
+1uF ±10% 50V
+Supplier Part
+C15849
+Manufacturer
+SAMSUNG(三星)
+Manufacturer Part
+CL10A105KB8NNNC
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/CL10A105KB8NNNC/16531.html
+Supplier
+LCSC
+3D Model Title
+C0603_L1.6-W0.8-H0.8
+Value
+1uF
+Tolerance
+±10%
+Voltage Rating
+50V
+Temperature Coefficient
+X5R
+Description
+Capacitance:1uF Tolerance:±10% Tolerance:±10% Voltage Rating:50V Temperature Coefficient:X5R
+
+*
+]
+[
+DESIGNATOR
+R1
+FOOTPRINT
+R0603
+PARTTYPE
+0603WAF4701T5E
+DESCRIPTION
+Type:Thick Film Resistor Resistance:4.7kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+0603WAF4701T5E
+PCB Layer
+Default
+Symbol
+0603WAF4701T5E
+Designator
+R1
+Name
+4.7kΩ
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge22
+LCSC Part Name
+4.7kΩ ±1% 100mW 厚膜电阻
+Supplier Part
+C23162
+Manufacturer
+UNI-ROYAL(厚声)
+Manufacturer Part
+0603WAF4701T5E
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/0603WAF4701T5E/23889.html
+Supplier
+LCSC
+3D Model Title
+R0603
+Type
+Thick Film Resistor
+Value
+4.7kΩ
+Tolerance
+±1%
+Power(Watts)
+100mW
+Voltage-Supply(Max)
+75V
+Temperature Coefficient
+±100ppm/℃
+Operating Temperature
+-55℃~+155℃
+Description
+Type:Thick Film Resistor Resistance:4.7kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+
+*
+]
+[
+DESIGNATOR
+R_FLT1
+FOOTPRINT
+R0603
+PARTTYPE
+0603WAF4701T5E
+DESCRIPTION
+Type:Thick Film Resistor Resistance:4.7kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+0603WAF4701T5E
+PCB Layer
+Default
+Symbol
+0603WAF4701T5E
+Designator
+R_FLT1
+Name
+4.7kΩ
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge23
+LCSC Part Name
+4.7kΩ ±1% 100mW 厚膜电阻
+Supplier Part
+C23162
+Manufacturer
+UNI-ROYAL(厚声)
+Manufacturer Part
+0603WAF4701T5E
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/0603WAF4701T5E/23889.html
+Supplier
+LCSC
+3D Model Title
+R0603
+Type
+Thick Film Resistor
+Value
+4.7kΩ
+Tolerance
+±1%
+Power(Watts)
+100mW
+Voltage-Supply(Max)
+75V
+Temperature Coefficient
+±100ppm/℃
+Operating Temperature
+-55℃~+155℃
+Description
+Type:Thick Film Resistor Resistance:4.7kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+
+*
+]
+[
+DESIGNATOR
+R_MODE1
+FOOTPRINT
+R0603
+PARTTYPE
+0603WAF4701T5E
+DESCRIPTION
+Type:Thick Film Resistor Resistance:4.7kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+0603WAF4701T5E
+PCB Layer
+Default
+Symbol
+0603WAF4701T5E
+Designator
+R_MODE1
+Name
+47kΩ
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge25
+Value
+47kΩ
+Supplier Part
+
+Manufacturer Part
+
+Manufacturer
+
+LCSC Part Name
+4.7kΩ ±1% 100mW 厚膜电阻
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/0603WAF4701T5E/23889.html
+Supplier
+LCSC
+3D Model Title
+R0603
+Type
+Thick Film Resistor
+Tolerance
+±1%
+Power(Watts)
+100mW
+Voltage-Supply(Max)
+75V
+Temperature Coefficient
+±100ppm/℃
+Operating Temperature
+-55℃~+155℃
+Description
+Type:Thick Film Resistor Resistance:4.7kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+
+*
+]
+[
+DESIGNATOR
+R_DRVOFF1
+FOOTPRINT
+R0603
+PARTTYPE
+0603WAF4701T5E
+DESCRIPTION
+Type:Thick Film Resistor Resistance:4.7kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+0603WAF4701T5E
+PCB Layer
+Default
+Symbol
+0603WAF4701T5E
+Designator
+R_DRVOFF1
+Name
+4.7kΩ
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge27
+LCSC Part Name
+4.7kΩ ±1% 100mW 厚膜电阻
+Supplier Part
+C23162
+Manufacturer
+UNI-ROYAL(厚声)
+Manufacturer Part
+0603WAF4701T5E
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/0603WAF4701T5E/23889.html
+Supplier
+LCSC
+3D Model Title
+R0603
+Type
+Thick Film Resistor
+Value
+4.7kΩ
+Tolerance
+±1%
+Power(Watts)
+100mW
+Voltage-Supply(Max)
+75V
+Temperature Coefficient
+±100ppm/℃
+Operating Temperature
+-55℃~+155℃
+Description
+Type:Thick Film Resistor Resistance:4.7kΩ Tolerance:±1% Tolerance:±1% Power(Watts):100mW Voltage-Supply(Max):75V Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature:-55℃~+155℃ Operating Temperature:-55℃~+155℃
+
+*
+]
+[
+DESIGNATOR
+R_BK1
+FOOTPRINT
+R0603
+PARTTYPE
+0603WAF220JT5E
+DESCRIPTION
+Type:Thick Film Resistors Resistance:22Ω Tolerance:±1% Tolerance:±1% Power(Watts): Overload Voltage (Max): Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature Range:-55℃~+155℃ Operating Temperature Range:-55℃~+155℃
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+0603WAF220JT5E
+PCB Layer
+Default
+Symbol
+0603WAF220JT5E
+Designator
+R_BK1
+Name
+22Ω
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge28
+LCSC Part Name
+22Ω ±1% 100mW 厚膜电阻
+Supplier Part
+C23345
+Manufacturer
+UNI-ROYAL(厚声)
+Manufacturer Part
+0603WAF220JT5E
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://atta.szlcsc.com/upload/public/pdf/source/20200306/C422600_1E6D84923E4A46A82E41ADD87F860B5C.pdf
+Supplier
+LCSC
+3D Model Title
+R0603
+Type
+Thick Film Resistors
+Value
+22Ω
+Tolerance
+±1%
+Power(Watts)
+
+Overload Voltage (Max)
+
+Temperature Coefficient
+±100ppm/℃
+Operating Temperature Range
+-55℃~+155℃
+Description
+Type:Thick Film Resistors Resistance:22Ω Tolerance:±1% Tolerance:±1% Power(Watts): Overload Voltage (Max): Temperature Coefficient:±100ppm/℃ Temperature Coefficient:±100ppm/℃ Operating Temperature Range:-55℃~+155℃ Operating Temperature Range:-55℃~+155℃
+
+*
+]
+[
+DESIGNATOR
+C_VREF1
+FOOTPRINT
+C0603
+PARTTYPE
+CC0603KRX7R9BB104
+DESCRIPTION
+Capacitance:100nF Tolerance:±10% Tolerance:±10% Voltage Rating:50V Temperature Coefficient:X7R
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+CC0603KRX7R9BB104
+PCB Layer
+Default
+Symbol
+CC0603KRX7R9BB104
+Designator
+C_VREF1
+Name
+100nF
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge29
+LCSC Part Name
+100nF ±10% 50V
+Supplier Part
+C14663
+Manufacturer
+YAGEO(国巨)
+Manufacturer Part
+CC0603KRX7R9BB104
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/CC0603KRX7R9BB104/15331.html
+Supplier
+LCSC
+3D Model Title
+C0603_L1.6-W0.8-H0.8
+Value
+100nF
+Tolerance
+±10%
+Voltage Rating
+50V
+Temperature Coefficient
+X7R
+Description
+Capacitance:100nF Tolerance:±10% Tolerance:±10% Voltage Rating:50V Temperature Coefficient:X7R
+
+*
+]
+[
+DESIGNATOR
+C_AVDD1
+FOOTPRINT
+C0603
+PARTTYPE
+CL10B223KB8NNNC
+DESCRIPTION
+Capacitance:22nF Tolerance:±10% Tolerance:±10% Voltage Rating:50V Temperature Coefficient:X7R
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+CL10B223KB8NNNC
+PCB Layer
+Default
+Symbol
+CL10B223KB8NNNC
+Designator
+C_AVDD1
+Supplier
+
+Manufacturer Part
+
+Manufacturer
+SAMSUNG(三星)
+Value
+22uF
+Supplier Part
+
+JLCPCB Part Class
+Basic Part
+Name
+22uF
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge30
+LCSC Part Name
+22nF ±10% 50V
+Supplier Footprint
+0603
+Datasheet
+https://item.szlcsc.com/datasheet/CL10B223KB8NNNC/21834.html
+3D Model Title
+C0603_L1.6-W0.8-H0.8
+Tolerance
+±10%
+Voltage Rating
+50V
+Temperature Coefficient
+X7R
+Description
+Capacitance:22nF Tolerance:±10% Tolerance:±10% Voltage Rating:50V Temperature Coefficient:X7R
+
+*
+]
+[
+DESIGNATOR
+C_FLY1
+FOOTPRINT
+C0603
+PARTTYPE
+CL10B473KB8NNNC
+DESCRIPTION
+Capacitance:47nF Tolerance:±10% Tolerance:±10% Voltage Rating:50V Temperature Coefficient:X7R
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+CL10B473KB8NNNC
+PCB Layer
+Default
+Symbol
+CL10B473KB8NNNC
+Designator
+C_FLY1
+Name
+47nF
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge31
+LCSC Part Name
+47nF ±10% 50V
+Supplier Part
+C1622
+Manufacturer
+SAMSUNG(三星)
+Manufacturer Part
+CL10B473KB8NNNC
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/CL10B473KB8NNNC/1974.html
+Supplier
+LCSC
+3D Model Title
+C0603_L1.6-W0.8-H0.8
+Value
+47nF
+Tolerance
+±10%
+Voltage Rating
+50V
+Temperature Coefficient
+X7R
+Description
+Capacitance:47nF Tolerance:±10% Tolerance:±10% Voltage Rating:50V Temperature Coefficient:X7R
+
+*
+]
+[
+DESIGNATOR
+D3
+FOOTPRINT
+LED0603-R-RD_WHITE
+PARTTYPE
+KT-0603W
+DESCRIPTION
+Lamp Holder Type:- Illumination Color:White Voltage - Forward(Vf):2.6V~3.1V Voltage - Forward(Vf):2.6V~3.1V Power(Watts):100mW Forward Current:5mA Wavelength - Dominant:- Wavelength - Dominant:- Peak Wavelength:- Diode Configuration:Discrete Diode Lens Co
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+KT-0603W
+PCB Layer
+Default
+Symbol
+0603White light_C2290
+Designator
+D3
+Name
+KT-0603W
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge32
+LCSC Part Name
+0603 白灯 高亮
+Supplier Part
+C2290
+Manufacturer
+KENTO
+Manufacturer Part
+KT-0603W
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/KT-0603W/2663.html
+Supplier
+LCSC
+3D Model Title
+LED0603-R-RD_WHITE
+Lamp Holder Type
+-
+Illumination Color
+White
+Voltage - Forward(Vf)
+2.6V~3.1V
+Power(Watts)
+100mW
+Forward Current
+5mA
+Wavelength - Dominant
+-
+Peak Wavelength
+-
+Diode Configuration
+Discrete Diode
+Lens Color
+Yellow Lens
+Color Temperature
+-
+Luminous Intensity
+360mcd
+Viewing Angle
+120°
+Mounting Style
+Top-mount
+Operating Temperature
+-40℃~+85℃
+Description
+Lamp Holder Type:- Illumination Color:White Voltage - Forward(Vf):2.6V~3.1V Voltage - Forward(Vf):2.6V~3.1V Power(Watts):100mW Forward Current:5mA Wavelength - Dominant:- Wavelength - Dominant:- Peak Wavelength:- Diode Configuration:Discrete Diode Lens Co
+
+*
+]
+[
+DESIGNATOR
+D1
+FOOTPRINT
+LED0603-R-RD_WHITE
+PARTTYPE
+KT-0603W
+DESCRIPTION
+Lamp Holder Type:- Illumination Color:White Voltage - Forward(Vf):2.6V~3.1V Voltage - Forward(Vf):2.6V~3.1V Power(Watts):100mW Forward Current:5mA Wavelength - Dominant:- Wavelength - Dominant:- Peak Wavelength:- Diode Configuration:Discrete Diode Lens Co
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+KT-0603W
+PCB Layer
+Default
+Symbol
+0603White light_C2290
+Designator
+D1
+Name
+KT-0603W
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Unique ID
+gge33
+LCSC Part Name
+0603 白灯 高亮
+Supplier Part
+C2290
+Manufacturer
+KENTO
+Manufacturer Part
+KT-0603W
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/KT-0603W/2663.html
+Supplier
+LCSC
+3D Model Title
+LED0603-R-RD_WHITE
+Lamp Holder Type
+-
+Illumination Color
+White
+Voltage - Forward(Vf)
+2.6V~3.1V
+Power(Watts)
+100mW
+Forward Current
+5mA
+Wavelength - Dominant
+-
+Peak Wavelength
+-
+Diode Configuration
+Discrete Diode
+Lens Color
+Yellow Lens
+Color Temperature
+-
+Luminous Intensity
+360mcd
+Viewing Angle
+120°
+Mounting Style
+Top-mount
+Operating Temperature
+-40℃~+85℃
+Description
+Lamp Holder Type:- Illumination Color:White Voltage - Forward(Vf):2.6V~3.1V Voltage - Forward(Vf):2.6V~3.1V Power(Watts):100mW Forward Current:5mA Wavelength - Dominant:- Wavelength - Dominant:- Peak Wavelength:- Diode Configuration:Discrete Diode Lens Co
+
+*
+]
+(
+PIN3 
+SCT1-2 solder_connection_tripple-2 Passive 
+SCFA-4 solder_connection_four-4 Passive 
+P1-5 Header-Female-2.54_1x8-5 Input   
+)
+(
+PIN5 
+SCT1-3 solder_connection_tripple-3 Passive 
+P1-3 Header-Female-2.54_1x8-3 Input   
+)
+(
+INC 
+SCT1-1 solder_connection_tripple-1 Passive 
+U3-31 DRV8316CTRGFR-INHC Passive 
+)
+(
+PIN9 
+SCT2-2 solder_connection_tripple-2 Passive 
+P2-9 Header-Female-2.54_1x10-9 Input   
+)
+(
+PIN10 
+SCT2-3 solder_connection_tripple-3 Passive 
+P2-8 Header-Female-2.54_1x10-8 Input   
+)
+(
+INB 
+SCT2-1 solder_connection_tripple-1 Passive 
+U3-29 DRV8316CTRGFR-INHB Passive 
+)
+(
+PIN7 
+SCT4-2 solder_connection_tripple-2 Passive 
+P1-1 Header-Female-2.54_1x8-1 Input   
+)
+(
+PIN8 
+SCT4-3 solder_connection_tripple-3 Passive 
+P2-10 Header-Female-2.54_1x10-10 Input   
+)
+(
+EN 
+SCT4-1 solder_connection_tripple-1 Passive 
+U3-23 DRV8316CTRGFR-nSLEEP Passive 
+R_DRVOFF1-2 0603WAF4701T5E-2 Input   
+)
+(
+PINA4 
+SCTB-2 solder_connection_tripple-2 Passive 
+SCT3-2 solder_connection_tripple-2 Passive 
+P3-5 Header-Female-2.54_1x6-5 Input   
+)
+(
+PIN2 
+SCTB-3 solder_connection_tripple-3 Passive 
+P1-6 Header-Female-2.54_1x8-6 Input   
+)
+(
+ENC_B 
+SCTB-1 solder_connection_tripple-1 Passive 
+P_ENC-2 Header-Male-2.54_1x5-2 Input   
+PULL_B-1 0603WAF3301T5E-1 Passive 
+)
+(
+PIN12 
+SCFA-2 solder_connection_four-2 Passive 
+CN1-4 SM06B-SRSS-TB(LF)(SN)-4 Passive 
+P2-6 Header-Female-2.54_1x10-6 Input   
+)
+(
+PINA5 
+SCFA-3 solder_connection_four-3 Passive 
+P3-6 Header-Female-2.54_1x6-6 Input   
+)
+(
+ENC_A 
+SCFA-1 solder_connection_four-1 Passive 
+P_ENC-1 Header-Male-2.54_1x5-1 Input   
+PULL_A-1 0603WAF3301T5E-1 Passive 
+)
+(
+PIN11 
+SCFA3-2 solder_connection_four-2 Passive 
+SCFI-4 solder_connection_four-4 Passive 
+CN1-3 SM06B-SRSS-TB(LF)(SN)-3 Passive 
+P2-7 Header-Female-2.54_1x10-7 Input   
+)
+(
+PIN6 
+SCFA3-3 solder_connection_four-3 Passive 
+P1-2 Header-Female-2.54_1x8-2 Input   
+)
+(
+INA 
+SCFA3-1 solder_connection_four-1 Passive 
+U3-27 DRV8316CTRGFR-INHA Passive 
+)
+(
+PIN13 
+SCFA3-4 solder_connection_four-4 Passive 
+SCFI-3 solder_connection_four-3 Passive 
+CN1-5 SM06B-SRSS-TB(LF)(SN)-5 Passive 
+P2-5 Header-Female-2.54_1x10-5 Input   
+)
+(
+PINA1 
+SCTC1-2 solder_connection_tripple-2 Passive 
+P3-2 Header-Female-2.54_1x6-2 Input   
+)
+(
+PINA0 
+SCTC1-3 solder_connection_tripple-3 Passive 
+P3-1 Header-Female-2.54_1x6-1 Input   
+)
+(
+C1_OUT 
+SCTC1-1 solder_connection_tripple-1 Passive 
+U2-8 INA240A2PWR-OUT Passive 
+)
+(
+PINA3 
+SCTC2-2 solder_connection_tripple-2 Passive 
+SCT3-3 solder_connection_tripple-3 Passive 
+P3-4 Header-Female-2.54_1x6-4 Input   
+)
+(
+PINA2 
+SCTC2-3 solder_connection_tripple-3 Passive 
+P3-3 Header-Female-2.54_1x6-3 Input   
+)
+(
+C2_OUT 
+SCTC2-1 solder_connection_tripple-1 Passive 
+U1-8 INA240A2PWR-OUT Passive 
+)
+(
+PIN4 
+SCFI-2 solder_connection_four-2 Passive 
+CN1-6 SM06B-SRSS-TB(LF)(SN)-6 Passive 
+P1-4 Header-Female-2.54_1x8-4 Input   
+)
+(
+ENC_I 
+SCFI-1 solder_connection_four-1 Passive 
+P_ENC-3 Header-Male-2.54_1x5-3 Input   
+PULL_I-1 0603WAF3301T5E-1 Passive 
+)
+(
+VCC 
+SC10-1 solder_connection-1 Passive 
+C6-1 100uF-1 Passive 
+U3-9 DRV8316CTRGFR-VM Passive 
+U3-10 DRV8316CTRGFR-VM Passive 
+U3-11 DRV8316CTRGFR-VM Passive 
+R_DV1-2 47kΩ_R0603WAF4702T5E-2 Input   
+C_CP1-2 CL10A105KB8NNNC-2 Passive 
+R1-1 0603WAF4701T5E-1 Input   
+)
+(
+$1N18 
+SC10-2 solder_connection-2 Passive 
+L1-1 L78M08CDT-TR-IN Passive 
+)
+(
+GND 
+L1-2 L78M08CDT-TR-GND Passive 
+CL1-2 0.1u-2 Passive 
+U1-4 INA240A2PWR-GND Passive 
+U1-7 INA240A2PWR-REF1 Passive 
+U2-4 INA240A2PWR-GND Passive 
+U2-7 INA240A2PWR-REF1 Passive 
+CN1-1 SM06B-SRSS-TB(LF)(SN)-1 Passive 
+CN1-7 SM06B-SRSS-TB(LF)(SN)-7 Passive 
+CN1-8 SM06B-SRSS-TB(LF)(SN)-8 Passive 
+CN2-1 SM04B-SRSS-TB(LF)(SN)(P)-1 Passive 
+CN2-5 SM04B-SRSS-TB(LF)(SN)(P)-5 Passive 
+CN2-6 SM04B-SRSS-TB(LF)(SN)(P)-6 Passive 
+C6-2 100uF-2 Passive 
+P2-4 Header-Female-2.54_1x10-4 Input   
+P_ENC-4 Header-Male-2.54_1x5-4 Input   
+P4-6 Header-Female-2.54_1x8-6 Input   
+P4-7 Header-Female-2.54_1x8-7 Input   
+U3-24 DRV8316CTRGFR-VSEL_BK Passive 
+U3-21 DRV8316CTRGFR-DRVOFF Passive 
+U3-36 DRV8316CTRGFR-GAIN Passive 
+U3-35 DRV8316CTRGFR-OCP/SR Passive 
+U3-18 DRV8316CTRGFR-PGND Passive 
+U3-15 DRV8316CTRGFR-PGND Passive 
+U3-12 DRV8316CTRGFR-PGND Passive 
+U3-4 DRV8316CTRGFR-GND_BK Passive 
+U3-41 DRV8316CTRGFR-GND Passive 
+U3-26 DRV8316CTRGFR-AGND Passive 
+U3-2 DRV8316CTRGFR-AGND Passive 
+R_DV2-1 06034.7k-1 Input   
+CBYP2-1 CL10A105KB8NNNC-1 Passive 
+C_AVDD2-2 CL10A105KB8NNNC-2 Passive 
+CBYP1-1 CL10A105KB8NNNC-1 Passive 
+R_DRVOFF1-1 0603WAF4701T5E-1 Input   
+C_VREF1-1 CC0603KRX7R9BB104-1 Passive 
+C_AVDD1-1 CL10B223KB8NNNC-1 Input   
+D1-2 KT-0603W-K Passive 
+)
+(
+VIN 
+L1-3 L78M08CDT-TR-OUT Passive 
+CL1-1 0.1u-1 Passive 
+P4-8 Header-Female-2.54_1x8-8 Input   
+)
+(
+$1N74 
+SCTC3-2 solder_connection_tripple-2 Passive 
+PULL_SCL-2 06034.7k-2 Input   
+)
+(
+$1N47 
+SCTC3-3 solder_connection_tripple-3 Passive 
+PULL_SDA-2 06034.7k-2 Input   
+)
+(
+VDD 
+SCTC3-1 solder_connection_tripple-1 Passive 
+SCFI1-1 solder_connection_four-1 Passive 
+SCTI1-1 3.3 or 5 v-1 Passive 
+U1-5 INA240A2PWR-VS Passive 
+U1-6 INA240A2PWR-REF2 Passive 
+U2-5 INA240A2PWR-VS Passive 
+U2-6 INA240A2PWR-REF2 Passive 
+CN1-2 SM06B-SRSS-TB(LF)(SN)-2 Passive 
+CN2-2 SM04B-SRSS-TB(LF)(SN)(P)-2 Passive 
+P_ENC-5 Header-Male-2.54_1x5-5 Input   
+CBYP2-2 CL10A105KB8NNNC-2 Passive 
+CBYP1-2 CL10A105KB8NNNC-2 Passive 
+)
+(
+$1N76 
+SCFI1-2 solder_connection_four-2 Passive 
+PULL_A-2 0603WAF3301T5E-2 Passive 
+)
+(
+$1N80 
+SCFI1-3 solder_connection_four-3 Passive 
+PULL_I-2 0603WAF3301T5E-2 Passive 
+)
+(
+$1N79 
+SCFI1-4 solder_connection_four-4 Passive 
+PULL_B-2 0603WAF3301T5E-2 Passive 
+)
+(
++5V 
+SCTI1-2 3.3 or 5 v-2 Passive 
+P4-5 Header-Female-2.54_1x8-5 Input   
+)
+(
+3.3V 
+SCTI1-3 3.3 or 5 v-3 Passive 
+P4-4 Header-Female-2.54_1x8-4 Input   
+)
+(
+PH_C 
+U1-2 INA240A2PWR-IN+ Passive 
+RCS1-2 FMF06FTHR005-LH-2 Passive 
+)
+(
+PH_C_CS 
+U1-3 INA240A2PWR-IN- Passive 
+U3-14 DRV8316CTRGFR-OUTA Passive 
+U3-13 DRV8316CTRGFR-OUTA Passive 
+RCS1-1 FMF06FTHR005-LH-1 Passive 
+)
+(
+PH_A 
+U2-2 INA240A2PWR-IN+ Passive 
+RCS2-2 FMF06FTHR005-LH-2 Passive 
+)
+(
+PH_A_CS 
+U2-3 INA240A2PWR-IN- Passive 
+U3-20 DRV8316CTRGFR-OUTC Passive 
+U3-19 DRV8316CTRGFR-OUTC Passive 
+RCS2-1 FMF06FTHR005-LH-1 Passive 
+)
+(
+SDA 
+CN2-3 SM04B-SRSS-TB(LF)(SN)(P)-3 Passive 
+P2-2 Header-Female-2.54_1x10-2 Input   
+PULL_SDA-1 06034.7k-1 Input   
+)
+(
+SCL 
+CN2-4 SM04B-SRSS-TB(LF)(SN)(P)-4 Passive 
+P2-1 Header-Female-2.54_1x10-1 Input   
+PULL_SCL-1 06034.7k-1 Input   
+)
+(
+$1N112 
+R4-2 1kΩ-2 Input   
+D3-1 KT-0603W-A Passive 
+)
+(
+VDD_DRV 
+R4-1 1kΩ-1 Input   
+U3-34 DRV8316CTRGFR-SLEW Passive 
+U3-37 DRV8316CTRGFR-VREF/ILIM Passive 
+U3-32 DRV8316CTRGFR-INLC Passive 
+U3-30 DRV8316CTRGFR-INLB Passive 
+U3-28 DRV8316CTRGFR-INLA Passive 
+U3-25 DRV8316CTRGFR-AVDD Passive 
+C_AVDD2-1 CL10A105KB8NNNC-1 Passive 
+R_FLT1-1 0603WAF4701T5E-1 Input   
+R_MODE1-2 0603WAF4701T5E-2 Input   
+C_VREF1-2 CC0603KRX7R9BB104-2 Passive 
+)
+(
+0.1_VCC 
+SCT3-1 solder_connection_tripple-1 Passive 
+R_DV2-2 06034.7k-2 Input   
+R_DV1-1 47kΩ_R0603WAF4702T5E-1 Input   
+)
+(
+SW_BK 
+U3-5 DRV8316CTRGFR-SW_BK Passive 
+R_BK1-2 0603WAF220JT5E-2 Input   
+)
+(
+$1N145 
+U3-8 DRV8316CTRGFR-CP Passive 
+C_CP1-1 CL10A105KB8NNNC-1 Passive 
+)
+(
+$1N130 
+U3-7 DRV8316CTRGFR-CPH Passive 
+C_FLY1-1 CL10B473KB8NNNC-1 Input   
+)
+(
+$1N131 
+U3-6 DRV8316CTRGFR-CPL Passive 
+C_FLY1-2 CL10B473KB8NNNC-2 Input   
+)
+(
+NFLT 
+U3-22 DRV8316CTRGFR-nFAULT Passive 
+R_FLT1-2 0603WAF4701T5E-2 Input   
+D3-2 KT-0603W-K Passive 
+)
+(
+SOA 
+U3-40 DRV8316CTRGFR-SOA Passive 
+)
+(
+SOB 
+U3-39 DRV8316CTRGFR-SOB Passive 
+)
+(
+SOC 
+U3-38 DRV8316CTRGFR-SOC Passive 
+)
+(
+FB_BK 
+U3-3 DRV8316CTRGFR-FB_BK Passive 
+R_BK1-1 0603WAF220JT5E-1 Input   
+C_AVDD1-2 CL10B223KB8NNNC-2 Input   
+)
+(
+$1N127 
+U3-33 DRV8316CTRGFR-MODE Passive 
+R_MODE1-1 0603WAF4701T5E-1 Input   
+)
+(
+PH_B 
+U3-17 DRV8316CTRGFR-OUTB Passive 
+U3-16 DRV8316CTRGFR-OUTB Passive 
+)
+(
+$1N20 
+R1-2 0603WAF4701T5E-2 Input   
+D1-1 KT-0603W-A Passive 
+)

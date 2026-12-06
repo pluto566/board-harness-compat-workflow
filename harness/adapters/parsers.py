@@ -17,14 +17,78 @@ from ..io_utils import (
     strict_json_object,
 )
 
-PROTEL_MEMBER_RE = re.compile(r"^([A-Za-z][A-Za-z0-9_$.]*)-([A-Za-z0-9_+#]+)(?:\s+(.*))?$")
+PROTEL_MEMBER_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_$.]*)-([A-Za-z0-9_+#]+)(?:\s+(.*))?$")
 _RAIL_VOLTAGE_RE = re.compile(
-    r"^(?:(?:VDD|VCC|VIN|VBUS|VOUT|PWR|SYS|MAIN|SUB)[_-]?)?(?:(\d+)V(\d+)|(\d+(?:\.\d+)?)V)(?:[_-].*)?$",
+    r"^[+]?(?:(?:VDD|VCC|VIN|VBUS|VOUT|PWR|SYS|MAIN|SUB)[_-]?)?(?:(\d+)V(\d+)|(\d+(?:\.\d+)?)V)(?:[A-Z]|[_-].*)?$",
     re.IGNORECASE,
 )
 _GND_NET_RE = re.compile(r"^(?:[APDC]?GND|VSS|COM|REF_GND)(?:[_-][A-Z0-9]+)?$", re.IGNORECASE)
 _SHIELD_NET_RE = re.compile(r"^(?:SHIELD|SHLD|CHASSIS|FG|PE|EARTH)(?:[_-][A-Z0-9]+)?$", re.IGNORECASE)
 _NC_NET_RE = re.compile(r"^(?:NC|N\.C\.|NO_CONNECT|UNCONNECTED.*)$", re.IGNORECASE)
+_ANON_NET_RE = re.compile(r"^(?:\$\d*N\d+|NET[A-Za-z0-9]+_[A-Za-z0-9]+)$")
+_PCB_MECH_FP_RE = re.compile(r"(?:孔|HOLE|MOUNT|FIDUCIAL|FID|MARK|SHIELD_PAD)", re.IGNORECASE)
+
+
+def is_anonymous_eda_net(net_name: str) -> bool:
+    """Return True if `net_name` is an auto-generated unnamed EDA net like `$4N68`."""
+    return bool(_ANON_NET_RE.match(net_name.strip()))
+
+
+def nets_equivalent(
+    net_a: str,
+    members_a: set[tuple[str, str]],
+    net_b: str,
+    members_b: set[tuple[str, str]],
+) -> bool:
+    """True when two net names match, or both are anonymous `$...` nets with identical pin sets."""
+    if net_a == net_b:
+        return True
+    return bool(
+        is_anonymous_eda_net(net_a)
+        and is_anonymous_eda_net(net_b)
+        and members_a
+        and members_a == members_b
+    )
+
+
+def is_pcb_mechanical_footprint(comp: Mapping[str, Any]) -> bool:
+    """True when a PCB-only component is a mounting hole or fiducial rather than an electrical part."""
+    fp = comp.get("footprint")
+    fp_name = str(fp.get("name") or "") if isinstance(fp, dict) else str(fp or "")
+    name = str(comp.get("name") or "")
+    return bool(_PCB_MECH_FP_RE.search(f"{fp_name} {name}"))
+
+
+def parse_sch_netlist_json(
+    raw_json: Any,
+    source: str,
+) -> dict[tuple[str, str], tuple[str, str]]:
+    """Return {(designator, pin_number): (pin_name, net_name)} from schNetlistJson if present."""
+    if not raw_json:
+        return {}
+    require(isinstance(raw_json, str), "EXPORT_SCHEMA", f"{source}#schNetlistJson", "schNetlistJson 需为字符串")
+    doc = strict_json_object(raw_json, f"{source}#schNetlistJson")
+    comps = doc.get("components")
+    require(isinstance(comps, dict), "EXPORT_SCHEMA", f"{source}#schNetlistJson.components", "缺少 components 对象")
+    result: dict[tuple[str, str], tuple[str, str]] = {}
+    for comp in comps.values():
+        if not isinstance(comp, dict):
+            continue
+        props = comp.get("props")
+        des = props.get("Designator") if isinstance(props, dict) else None
+        if not isinstance(des, str) or not des:
+            continue
+        pin_map = comp.get("pinInfoMap")
+        if not isinstance(pin_map, dict):
+            continue
+        for pin_num, pinfo in pin_map.items():
+            if not isinstance(pinfo, dict):
+                continue
+            num = str(pinfo.get("number") or pin_num)
+            pname = str(pinfo.get("name") or "")
+            net = str(pinfo.get("net") or "")
+            result[(des, num)] = (pname, net)
+    return result
 
 
 def parse_protel2_netlist(

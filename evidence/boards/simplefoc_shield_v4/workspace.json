@@ -1,0 +1,35 @@
+{
+  "schema": "harness-workspace/2",
+  "workspace_id": "simplefoc-shield-v4-qwiic",
+  "protected_signals": ["PWR", "GND"],
+  "boards": [
+    {
+      "board_id": "simplefoc_v4",
+      "family": "SimpleFOCShield",
+      "revision": "v4.1",
+      "role": "host",
+      "adapter": "jlceda-v2",
+      "source": "export/export.json",
+      "netlist": "export/simplefoc_shield_v4.net",
+      "role_table": "roles.csv",
+      "selected_connectors": ["CN1", "CN2"]
+    },
+    {
+      "board_id": "qwiic_std_revA",
+      "family": "QwiicSensor",
+      "revision": "revA",
+      "role": "daughter",
+      "adapter": "table-only",
+      "source": "qwiic_sensors.csv"
+    },
+    {
+      "board_id": "qwiic_swapped_revB",
+      "family": "QwiicSensor",
+      "revision": "revB",
+      "role": "daughter",
+      "adapter": "table-only",
+      "source": "qwiic_sensors.csv"
+    }
+  ],
+  "harnesses": ["H_QWIIC_4P.json"]
+}

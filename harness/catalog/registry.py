@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -37,8 +38,42 @@ class MatingCheckResult:
         return to_plain_data(self)
 
 
+_PKG_SUFFIX_RE = re.compile(r"(?:\((?:LF|SN|P|R|H|T|E|TR|BK)\))+$", re.IGNORECASE)
+_JLC_DUP_SUFFIX_RE = re.compile(r"-\d+$")
+_JLC_CONN_PREFIX_RE = re.compile(r"^CONN-(?:SMD|TH)_(?:\d+P-P[\d.]+_)?(?:MEGASTAR_)?", re.IGNORECASE)
+_ROHS_HYPHEN_RE = re.compile(r"(?:-LF-SN|-LF|-SN|-TR)$", re.IGNORECASE)
+_CN_PINHDR_TAIL_RE = re.compile(r"(?:直针|弯针|直母|弯母|排针|排母|针)$")
+
+
 def _norm_key(text: str) -> str:
     return text.strip().upper()
+
+
+def _candidate_keys(raw: str) -> tuple[str, ...]:
+    """Generate deterministic normalized lookup candidates without altering pin counts."""
+    base = _norm_key(raw)
+    out: list[str] = [base]
+    if ":" in base:
+        out.append(base.split(":", 1)[1].strip())
+    expanded: list[str] = []
+    for item in out:
+        expanded.append(item)
+        no_pkg = _PKG_SUFFIX_RE.sub("", item).strip()
+        if no_pkg and no_pkg not in expanded:
+            expanded.append(no_pkg)
+        no_dup = _JLC_DUP_SUFFIX_RE.sub("", no_pkg).strip()
+        if no_dup and no_dup not in expanded:
+            expanded.append(no_dup)
+        no_cn = _CN_PINHDR_TAIL_RE.sub("", no_pkg).strip()
+        if no_cn and no_cn not in expanded:
+            expanded.append(no_cn)
+        no_pref = _JLC_CONN_PREFIX_RE.sub("", no_dup).strip()
+        if no_pref and no_pref not in expanded:
+            expanded.append(no_pref)
+            no_rohs = _ROHS_HYPHEN_RE.sub("", no_pref).strip()
+            if no_rohs and no_rohs not in expanded:
+                expanded.append(no_rohs)
+    return tuple(dict.fromkeys(expanded))
 
 
 def _parse_catalog_spec(item: dict[str, Any], source: str) -> ConnectorSpec:
@@ -177,8 +212,11 @@ class ConnectorCatalog:
     def lookup(self, query: str | None) -> ConnectorSpec | None:
         if not query or not isinstance(query, str):
             return None
-        key = _norm_key(query)
-        return self._by_part.get(key) or self._by_lcsc.get(key) or self._by_alias.get(key)
+        for key in _candidate_keys(query):
+            hit = self._by_part.get(key) or self._by_lcsc.get(key) or self._by_alias.get(key)
+            if hit is not None:
+                return hit
+        return None
 
     def match_component(
         self,
