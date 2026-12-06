@@ -39,7 +39,7 @@ def _render_mini_view_svg(grid: list[list[str]], title: str, key_feature: str, m
     cell_h = 28 if rows == 1 else 24
     pad_x = 18
     pad_y = 38
-    width = max(300, cols * cell_w + pad_x * 2)
+    width = max(360, cols * cell_w + pad_x * 2)
     height = rows * cell_h + pad_y + 28
 
     parts = [
@@ -285,6 +285,9 @@ def render_rework_sop_html(
     css_text = _load_template("rework_sop.css").strip()
     js_text = _load_template("rework_sop.js").strip()
     receipt_json = _safe_embedded_json(receipt)
+    import_cmd = "python -B -m harness workspace import-continuity &lt;导出的json路径&gt;"
+    if solve_result.verdict == "REPIN":
+        import_cmd += " --candidate candidate.json"
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -386,7 +389,7 @@ def render_rework_sop_html(
     <div id="rc-feedback" class="rc-feedback no-print" role="status" aria-live="polite"></div>
     <details id="rc-preview-details" class="rc-preview no-print">
       <summary>查看生成的 continuity-receipt/1 JSON 与回导命令</summary>
-      <p class="muted">回导命令：<code>python -B -m harness workspace import-continuity &lt;导出的json路径&gt;</code></p>
+      <p class="muted">回导命令：<code>{import_cmd}</code></p>
       <textarea id="rc-json-preview" readonly rows="8"></textarea>
     </details>
     <ul class="post-check-list">

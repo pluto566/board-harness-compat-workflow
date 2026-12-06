@@ -41,6 +41,11 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; backgroun
 @keyframes s0pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 .cavity-hit:hover rect { stroke-width: 2.6; }
 .wire-hit:hover path { opacity: 1; stroke-width: 4; }
+.cavity-hit.is-selected { filter: drop-shadow(0 0 5px rgba(37, 99, 235, 0.72)); }
+.cavity-hit.is-selected > rect { stroke: #1d4ed8; stroke-width: 3; }
+.wire-hit.is-selected { filter: drop-shadow(0 0 5px rgba(37, 99, 235, 0.78)); }
+.wire-hit.is-selected path:not([stroke="transparent"]), .wire-hit.is-selected line { opacity: 1; stroke-width: 4.5; }
+.wire-hit.is-selected.wire-pill rect { stroke: #fbbf24; stroke-width: 2.5; }
 @media (max-width: 1080px) { .workspace { flex-direction: column; } .drawer { width: 100%; position: static; max-height: none; } }
 @media print {
   body { background: #ffffff; }

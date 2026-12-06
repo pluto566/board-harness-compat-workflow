@@ -526,10 +526,33 @@
     ]);
   }
 
-  function bindInteractions() {
-    document.querySelectorAll("#svg-host .cavity-hit").forEach(el => el.addEventListener("click", () => showPinDrawer(el)));
-    document.querySelectorAll("#svg-host .wire-hit").forEach(el => el.addEventListener("click", () => showWireDrawer(el)));
+  function clearSelection() {
+    document.querySelectorAll("#svg-host .is-selected").forEach(node => node.classList.remove("is-selected"));
   }
+
+  function selectHitElement(el) {
+    clearSelection();
+    if (el) el.classList.add("is-selected");
+  }
+
+  function bindInteractions() {
+    document.querySelectorAll("#svg-host .cavity-hit").forEach(el => {
+      el.addEventListener("click", () => {
+        selectHitElement(el);
+        showPinDrawer(el);
+      });
+    });
+    document.querySelectorAll("#svg-host .wire-hit").forEach(el => {
+      el.addEventListener("click", () => {
+        selectHitElement(el);
+        showWireDrawer(el);
+      });
+    });
+  }
+
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") clearSelection();
+  });
 
   document.querySelectorAll("#mode-group button").forEach(btn => {
     btn.addEventListener("click", () => {
