@@ -8,8 +8,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .mcp_server import PROTOCOL_VERSION, SERVER_NAME, SERVER_VERSION, SUPPORTED_PROTOCOL_VERSIONS, serve_stdio
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SERVER_ID = "harness-compat"
 
@@ -18,9 +16,12 @@ SUPPORTED_CLIENTS: tuple[str, ...] = (
     "codex",
     "cursor",
     "antigravity",
-    "cherry-studio",
-    "claude-desktop",
     "cline",
+    "dsh",
+    "workbuddy",
+    "kimi",
+    "zcode",
+    "minimax",
 )
 
 _CLIENT_META: dict[str, dict[str, str]] = {
@@ -41,23 +42,38 @@ _CLIENT_META: dict[str, dict[str, str]] = {
     },
     "antigravity": {
         "format": "json",
-        "config_file": "~/.gemini/antigravity/mcp_config.json",
-        "notes": "重启或刷新 MCP Servers 后即可调用 10 个确定性工具",
-    },
-    "cherry-studio": {
-        "format": "json",
-        "config_file": "Cherry Studio -> 设置 -> MCP 服务器 -> 从 JSON 导入",
-        "notes": "显式声明 type=stdio 与 PYTHONUTF8/PYTHONPATH，兼容 Windows 路径",
-    },
-    "claude-desktop": {
-        "format": "json",
-        "config_file": "%APPDATA%\\Claude\\claude_desktop_config.json（macOS: ~/Library/Application Support/Claude/claude_desktop_config.json）",
-        "notes": "保存后完全重启 Claude Desktop 生效",
+        "config_file": "~/.gemini/antigravity/mcp_config.json（CLI 可直接用 agy mcp add）",
+        "notes": "支持 GUI mcp_config.json 或 agy mcp add --env PYTHONUTF8=1 --env PYTHONPATH=<REPO> harness-compat -- <python> -B -m harness mcp",
     },
     "cline": {
         "format": "json",
         "config_file": "Cline -> MCP Servers -> Configure MCP Servers (cline_mcp_settings.json)",
         "notes": "默认 disabled=false，autoApprove 留空以保留写操作人工确认门禁",
+    },
+    "dsh": {
+        "format": "json",
+        "config_file": "仓库根目录 SKILL.md（dsh --profile headless 自动加载）或外置 MCP 桥接配置",
+        "notes": "DeepSeek Harness 原生加载仓库 SKILL.md 并通过 PowerShell CLI 调确定性引擎；若接入外置 MCP 桥接可用下方 mcpServers JSON",
+    },
+    "workbuddy": {
+        "format": "json",
+        "config_file": "WorkBuddy -> 设置 -> MCP 服务器 -> 自定义 JSON（或项目工作区 MCP 配置）",
+        "notes": "导入标准 mcpServers stdio 配置后，即可在 WorkBuddy 中直接调用 10 个确定性工具",
+    },
+    "kimi": {
+        "format": "json",
+        "config_file": "~/.kimi/mcp.json（Kimi Code / Kimi CLI MCP 配置）",
+        "notes": "支持标准 mcpServers stdio 配置，显式保留 PYTHONUTF8=1 与 PYTHONPATH",
+    },
+    "zcode": {
+        "format": "json",
+        "config_file": "智谱 ZCode -> MCP 服务配置 -> 手动添加 JSON",
+        "notes": "粘贴标准 mcpServers stdio 片段，确保启用 harness-compat 服务",
+    },
+    "minimax": {
+        "format": "json",
+        "config_file": "MiniMax Agent / Coding CLI -> MCP 服务器配置 JSON",
+        "notes": "粘贴标准 mcpServers stdio 片段，配合仓库 SKILL.md 严守模型零越权护栏",
     },
 }
 
@@ -135,7 +151,7 @@ def build_all_client_configs(
     repo_root: str | Path | None = None,
     python_exe: str | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Build configurations for all 7 supported Agent clients."""
+    """Build configurations for all supported international and domestic Agent clients."""
     return {
         client: build_client_config(client, repo_root=repo_root, python_exe=python_exe)
         for client in SUPPORTED_CLIENTS
@@ -143,6 +159,8 @@ def build_all_client_configs(
 
 
 def _call_stdio_ndjson(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    from .mcp_server import serve_stdio
+
     raw_in = b"".join(json.dumps(m, ensure_ascii=False).encode("utf-8") + b"\n" for m in messages)
     stdout = io.BytesIO()
     rc = serve_stdio(stdin=io.BytesIO(raw_in), stdout=stdout)
@@ -161,6 +179,8 @@ def _tool_payload(resp: dict[str, Any]) -> tuple[dict[str, Any], bool]:
 
 def run_mcp_doctor() -> dict[str, Any]:
     """Run in-process MCP protocol handshake, standard methods, 10-tool listing, and 5 safety smoke checks."""
+    from .mcp_server import PROTOCOL_VERSION, SERVER_NAME, SERVER_VERSION, SUPPORTED_PROTOCOL_VERSIONS
+
     checks: list[dict[str, Any]] = []
 
     def _record(name: str, passed: bool, detail: str) -> None:

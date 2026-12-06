@@ -269,7 +269,11 @@ class MCPExtendedToolsTests(unittest.TestCase):
 
 class MCPConfigDoctorAndPackagingTests(unittest.TestCase):
     def test_client_configs_doctor_and_pyproject(self) -> None:
-        self.assertEqual(len(SUPPORTED_CLIENTS), 7)
+        self.assertEqual(len(SUPPORTED_CLIENTS), 10)
+        for domestic in ("dsh", "workbuddy", "kimi", "zcode", "minimax"):
+            self.assertIn(domestic, SUPPORTED_CLIENTS)
+        for intl in ("claude-code", "codex", "cursor", "antigravity", "cline"):
+            self.assertIn(intl, SUPPORTED_CLIENTS)
         all_cfgs = build_all_client_configs()
         self.assertEqual(tuple(all_cfgs.keys()), SUPPORTED_CLIENTS)
         for client, cfg in all_cfgs.items():

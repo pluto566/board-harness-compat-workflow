@@ -70,7 +70,7 @@ MCP 服务（`harness-compatibility-mcp v2.0.0`）支持 NDJSON 逐行帧与 `Co
 
 ## 四、 MCP 诊断、配置生成与客户端接入
 
-仓库已内置一键诊断与 7 类主流 Agent 客户端（`claude-code`、`codex`、`cursor`、`antigravity`、`cherry-studio`、`claude-desktop`、`cline`）配置生成器（详见 [多 Agent 接入指南与横向评测卷](docs/agent-integration-guide.md)）：
+仓库已内置一键诊断与国内外 **10 类常用 Agent 客户端**（国外：`claude-code`、`codex`、`cursor`、`antigravity`、`cline`；国内：`dsh`、`workbuddy`、`kimi`、`zcode`、`minimax`）配置生成器（详见 [多 Agent 接入指南与横向评测卷](docs/agent-integration-guide.md)）：
 
 ```powershell
 # 一键诊断 3 档协议握手、6 项标准方法/通知、10 工具注解与 5 项安全冒烟（预期 16/16 checks PASS）

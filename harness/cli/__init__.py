@@ -17,6 +17,7 @@ import sys
 from collections.abc import Sequence
 
 from ..io_utils import ConfirmationRequiredV2, LockError
+from ..mcp_config import SUPPORTED_CLIENTS
 from ..order_flow import DialogV2Error
 from ..recheck import RecheckErrorV2
 from .cmd_catalog import _cmd_catalog
@@ -258,9 +259,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_mcp.add_argument("--doctor", action="store_true", help="运行 MCP 协议、工具清单与安全边界自检诊断")
     p_mcp.add_argument(
         "--print-config",
-        choices=("claude-code", "codex", "cursor", "antigravity", "cherry-studio", "claude-desktop", "cline", "all"),
+        choices=(*SUPPORTED_CLIENTS, "all"),
         default=None,
-        help="输出指定客户端的 MCP 配置片段",
+        help="输出指定客户端的 MCP 配置片段（含国内外常用 Agent）",
     )
     p_mcp.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_mcp.set_defaults(handler=_cmd_mcp)
