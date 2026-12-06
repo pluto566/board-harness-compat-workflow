@@ -23,6 +23,7 @@ from .cmd_catalog import _cmd_catalog
 from .cmd_dialog import _cmd_dialog
 from .cmd_legacy import _cmd_legacy, run_legacy_cli
 from .cmd_matrix import _cmd_fleet, _cmd_matrix
+from .cmd_mcp import _cmd_mcp
 from .cmd_review import _cmd_benchmark, _cmd_report, _cmd_review
 from .cmd_workspace import _cmd_workspace
 from .common import (
@@ -239,6 +240,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_leg.add_argument("legacy_args", nargs=argparse.REMAINDER, help="转发给 harness.legacy 的子命令与参数")
     p_leg.set_defaults(handler=_cmd_legacy)
+
+    # 10. mcp (pure-stdlib JSON-RPC 2.0 stdio server)
+    p_mcp = sub.add_parser("mcp", help="启动纯标准库 MCP stdio 服务器（JSON-RPC 2.0）")
+    p_mcp.set_defaults(handler=_cmd_mcp)
 
     return parser
 
