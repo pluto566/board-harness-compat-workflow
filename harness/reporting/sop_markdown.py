@@ -165,9 +165,12 @@ def render_rework_sop_md(
         lines.append("- 当前无可执行改针步序。")
     else:
         lines.append("执行前确认：① 全链路已**断电脱板**；② 准备退针器、绝缘暂存槽与线号标签；③ 严格按步序逐一勾选确认。")
+        if any(st.awg_mismatch_warning for st in steps):
+            lines.append("")
+            lines.append("> **【异线径对调告警】** 同环存在不同线规导线互换，请核对压接端子规格与退针器，严禁混插错压！")
         lines.append("")
-        lines.append("| 步序 | 复核 | 端别 | 环/链分组 | 动作阶段 | 导线 (线色) | 源孔位 | 目标孔位 | 防错要点与自锁检查 |")
-        lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+        lines.append("| 步序 | 复核 | 端别 | 环/链分组 | 动作阶段 | 导线 (线色) | 线规 / 压接端子 | 源孔位 | 目标孔位 | 防错要点与自锁检查 |")
+        lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
         phase_cn = {
             "extract_to_temp": "1. 退至暂存位",
             "move_to_vacant": "2. 移入空孔",
@@ -179,9 +182,16 @@ def render_rework_sop_md(
         }
         for st in steps:
             wire_lbl = f"`{st.conductor_id}`" + (f" ({st.wire_color})" if st.wire_color else "")
+            spec_parts = [p for p in (f"AWG{st.awg}" if st.awg is not None else "", st.terminal_part) if p]
+            spec_lbl = f"`{_md_esc(' / '.join(spec_parts))}`" if spec_parts else "-"
+            safety_lbl = (
+                f"**[异线径告警]** {_md_esc(st.awg_mismatch_warning)}；{_md_esc(st.safety_check)}"
+                if st.awg_mismatch_warning
+                else _md_esc(st.safety_check)
+            )
             lines.append(
                 f"| {st.step_no} | [ ] | `{st.end_id}` | `{st.cycle_group}` | {phase_cn.get(st.phase, st.phase)} "
-                f"| {wire_lbl} | `{st.from_cavity}` | **`{st.to_cavity}`** | {_md_esc(st.safety_check)} |"
+                f"| {wire_lbl} | {spec_lbl} | `{st.from_cavity}` | **`{st.to_cavity}`** | {safety_lbl} |"
             )
     lines.append("")
 

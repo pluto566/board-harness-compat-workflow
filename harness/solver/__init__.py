@@ -1,5 +1,6 @@
 """Deterministic V2 combinatorial solver, electrical algebra, diagnostics & matrix."""
 
+from .board_diff import diff_board_revisions, finalize_board_diff_report
 from .diagnostics import diagnose_unsat, quickxplain
 from .electrical import (
     check_cavity_mechanical,
@@ -43,11 +44,13 @@ __all__ = [
     "check_mechanical_mating",
     "compute_compat_matrix",
     "diagnose_unsat",
+    "diff_board_revisions",
     "evaluate_assembly_rules",
     "evaluate_board_pair_hazard",
     "evaluate_net_compatibility",
     "evaluate_wiring_hazards",
     "exact_set_cover",
+    "finalize_board_diff_report",
     "get_backend",
     "hazard_class_from_severity",
     "max_severity",

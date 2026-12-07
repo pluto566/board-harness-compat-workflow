@@ -45,7 +45,7 @@
 在将本服务接入任何客户端之前，先在仓库根目录执行自检与配置生成：
 
 ```powershell
-# 1. 一键诊断 MCP 协议握手、标准方法、11 工具注解与 6 项安全红线冒烟
+# 1. 一键诊断 MCP 协议握手、标准方法、14 工具注解及安全红线冒烟
 python -B -m harness mcp --doctor
 python -B -m harness mcp --doctor --json
 
@@ -57,11 +57,11 @@ python -B -m harness mcp --print-config <client>
 python -B -m harness mcp --print-config all --json
 ```
 
-- `--doctor` 实测通过标准输出：`[MCP DOCTOR PASS] harness-compatibility-mcp v2.0.0 (17/17 checks)`，逐项校验：
+- `--doctor` 实测通过标准输出：`[MCP DOCTOR PASS] harness-compatibility-mcp v2.0.0 (19/19 checks)`，逐项校验：
   1. 三档协议版本握手（`2024-11-05`、`2025-03-26`、`2025-06-18`）及未知版本回退（`2099-01-01` → `2024-11-05`）；
   2. 6 项标准方法与通知（`ping`、`resources/list`、`resources/templates/list`、`prompts/list`、`logging/setLevel`、`notifications/cancelled`）；
-  3. `tools/list` 完整返回 **11 个工具**且均携带 MCP `annotations`（`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`）；
-  4. 6 项 Agent 安全能力冒烟（`list_scenarios`、求解与独立复核、对称封装拒判 `ambiguous_orientation=true`、机械不兼容/`UNSAT` 拦截、`generate_report` 拦截 `PROTECTED_OUTPUT_DIR`，以及新增 `register_connector` 对 `fixtures/bad_catalog.json` 的 `PROTECTED_OUTPUT_DIR` 写保护冒烟；在非源码 wheel 外部目录缺少本地 `cases/`/`exports/` 时，自动改用随包内置 `industrial_16pin_mixed` 与 `check_mating("B4B-XH-A", "PHR-4")` 完成冒烟，保持 `17/17 checks PASS`）。
+  3. `tools/list` 完整返回 **14 个工具**且均携带 MCP `annotations`（`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`）；
+  4. Agent 安全能力冒烟（`list_scenarios`、求解与独立复核、对称封装拒判 `ambiguous_orientation=true`、机械不兼容/`UNSAT` 拦截、`generate_report` 拦截 `PROTECTED_OUTPUT_DIR`、`register_connector` 对 `fixtures/bad_catalog.json` 的 `PROTECTED_OUTPUT_DIR` 写保护冒烟，以及源码与 wheel 模式下的 `diff_boards` 与 `workspace_init` 写保护冒烟；在非源码 wheel 外部目录缺少本地 `cases/`/`exports/` 时，自动改用随包内置 `industrial_16pin_mixed` 与 `check_mating("B4B-XH-A", "PHR-4")` 等完成冒烟，保持 `19/19 checks PASS`）。
 - `--print-config` 支持的 `<client>` 取值（共 10 类 + `all`）：
   - **国内常用**：`dsh`（DeepSeek Harness）、`workbuddy`、`kimi`、`zcode`、`minimax`
   - **国外常用**：`claude-code`、`codex`、`cursor`、`antigravity`、`cline`
@@ -95,7 +95,7 @@ python -B -m harness mcp --print-config all --json
   python -B -m harness mcp --print-config workbuddy
   ```
 - **目标配置位置**：`WorkBuddy -> 设置 -> MCP 服务器 -> 自定义 JSON`（或项目工作区 MCP 配置）。
-- **接入要点**：导入标准 `mcpServers.harness-compat` stdio JSON 后即可调用全部 11 个确定性工具；保留 `PYTHONUTF8="1"` 与 `PYTHONPATH` 防止桌面端脱离仓库 `cwd` 运行时找不到模块。
+- **接入要点**：导入标准 `mcpServers.harness-compat` stdio JSON 后即可调用全部 14 个确定性工具；保留 `PYTHONUTF8="1"` 与 `PYTHONPATH` 防止桌面端脱离仓库 `cwd` 运行时找不到模块。
 
 #### 3.3 Kimi（`kimi`）
 
@@ -113,7 +113,7 @@ python -B -m harness mcp --print-config all --json
   python -B -m harness mcp --print-config zcode
   ```
 - **目标配置位置**：`智谱 ZCode -> MCP 服务配置 -> 手动添加 JSON`。
-- **接入要点**：导入标准 `mcpServers` stdio 片段并启用 `harness-compat`，写操作工具（`generate_report` / `dialog_step` / `import_continuity` / `export_jlceda`）保留写保护与独立复核门禁。
+- **接入要点**：导入标准 `mcpServers` stdio 片段并启用 `harness-compat`，写操作工具（`generate_report` / `dialog_step` / `import_continuity` / `export_jlceda` / `register_connector` / `workspace_init`）保留写保护与独立复核门禁。
 
 #### 3.5 MiniMax（`minimax`）
 
@@ -155,7 +155,7 @@ python -B -m harness mcp --print-config all --json
   python -B -m harness mcp --print-config cursor
   ```
 - **目标配置位置**：工作区 `.cursor/mcp.json` 或全局 `~/.cursor/mcp.json`。
-- **接入要点**：合并至 `.cursor/mcp.json` 后在 `Cursor Settings -> MCP` 启用 `harness-compat` 并确认显示 11 个可用工具，保留 `PYTHONPATH` 防止子进程未继承 `cwd`。
+- **接入要点**：合并至 `.cursor/mcp.json` 后在 `Cursor Settings -> MCP` 启用 `harness-compat` 并确认显示 14 个可用工具，保留 `PYTHONPATH` 防止子进程未继承 `cwd`。
 
 #### 3.9 Antigravity（`antigravity`）
 
@@ -179,39 +179,46 @@ python -B -m harness mcp --print-config all --json
 
 ---
 
-## 四、 11 个 MCP 工具与工作区闭环速查
+## 四、 14 个 MCP 工具与工作区闭环速查
 
-### 4.1 11 个核心 MCP 工具清单
+### 4.1 14 个核心 MCP 工具清单
 
 协议版本支持 `2024-11-05` / `2025-03-26` / `2025-06-18`，所有工具均附带 MCP `annotations`（`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`）：
 
 | # | 工具名 | `readOnlyHint` | 必填参数 | 关键可选参数 | 核心功能与安全门禁 |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `list_scenarios` | `true` | 无 | 无 | 列出 3 个 M1 真实嘉立创工程案例（`eda_verified`）与 5 套合成基准（`synthetic_benchmark`） |
-| 2 | `review_harness` | `true` | 无（需至少提供 `case_path` / `order_text` / `scenario` 之一） | `case_path`, `order_text`, `scenario`, `workspace`, `v1_snapshot`, `backend` | 执行 `solve_and_recheck` 与工程摘要渲染；信息不足返回 `NEEDS_CONFIRMATION` + `checklist` |
+| 2 | `review_harness` | `true` | 无（需至少提供 `case_path` / `order_text` / `scenario` 之一） | `case_path`, `order_text`, `scenario`, `workspace`, `v1_snapshot`, `backend`, `l3_node_budget` | 执行 `solve_and_recheck` 与工程摘要渲染；信息不足返回 `NEEDS_CONFIRMATION` + `checklist` |
 | 3 | `check_mating` | `true` | `header`, `housing` | `catalog_path` | 查询 `ConnectorCatalog` 校验板端座与线端胶壳机械、节距、排数与键位兼容性 |
 | 4 | `resolve_connector_view` | `true` | `part`, `face`, `key_orientation`, `position` | `reference_edge="left"`, `row=1`, `catalog_path` | 四视角 2D 刚体换算物理孔号；无防呆对称连接器强制返回 `ambiguous_orientation=true` |
 | 5 | `compat_matrix` | `true` | 无 | `hosts`, `targets`, `harnesses`, `host_connector_ref`, `target_connector_ref`, `repin` 及审查输入 | 生成 `K×M×N` 多版本板卡兼容矩阵与跨版本 S0/S1/S2 误插危害评估 |
 | 6 | `fleet_cover` | `true` | 无 | `pairs`, `harnesses`, `avoid_s0_mismating` 及审查输入 | 求解覆盖全部目标板卡配对的最小 SKU / 最低成本线束族（Exact Set Cover） |
-| 7 | `generate_report` | `false` | `out_dir`（及审查输入） | 同 `review_harness` | 校验 `out_dir` 非受保护目录 + `recheck_v2` 通过后，原子导出 `8+1` 件离线审阅包 |
+| 7 | `generate_report` | `false` | `out_dir`（及审查输入） | 同 `review_harness`（含 `l3_node_budget`） | 校验 `out_dir` 非受保护目录 + `recheck_v2` 通过后，原子导出 `8+1` 件离线审阅包（含按物理 `x_um` 排序与 `AWG`/`terminal_parts`/异线径告警的 SOP） |
 | 8 | `dialog_step` | `false` | `action`, `order_id` | `orders_root`, `from_rev`, `text`, `patches`, `branch`, `scenarios`, `persist_branches`, `approve_digest`, `report_dir` 及审查输入 | 有状态多轮工单流（`start`/`resume`/`whatif`/`confirm`），强制 `orders_root` 写保护与 `approve_digest` / `recheck_v2` 门禁 |
 | 9 | `import_continuity` | `false` | `receipt_path` | `candidate_path`, `out_path` 及工作区输入 | 导入 `continuity-receipt/1`，支持传 `candidate_path`（`candidate-wiring/2`）升级 `REPIN` 改后拓扑为 `measured`；`out_path` 父目录须过写保护校验 |
 | 10 | `export_jlceda` | `false` | `project_path`, `out_dir` | `board`, `lceda_exe`, `file_type`, `keep_temp` | 无头调用嘉立创 EDA Pro 导出 `.epro2`/`.eprj*` 为 `export.json` + Protel2 网表（`out_dir` 须过写保护校验） |
 | 11 | `register_connector` | `false` | `part_number`, `series`, `gender`, `circuits`, `out_path` | `manufacturer`, `rows`, `pitch_um`, `pitch_mm`, `rated_voltage_mv`, `rated_current_ma`, `polarized`, `key_feature`, `views`, `cavities`, `mating_parts`, `terminal_parts`, `footprint_aliases`, `lcsc_part`, `citations`, `workspace_path` | 写入/更新 `connector-catalog/1` 自定义连接器（可选绑定 `workspace.json`）；强制 `PROTECTED_OUTPUT_DIR` 写保护、强制 `evidence_tier="user_declared"`、未提供已核对 `views` 时默认强制 `symmetric_ambiguous=True` |
+| 12 | `draft_connector_from_eda` | `true` | `source_path`, `connector_ref` | `pcb_name`, `pcb_uuid` | 从 JLCEDA `export.json` 或 KiCad `.kicad_net`/`.kicad_pcb` 自动抽取连接器几何草案，剔除机械固定脚并归一化竖放单排行号 |
+| 13 | `workspace_init` | `false` | `out_dir`, `host_specs`, `target_specs` | `harness_id`, `catalog_path`, `overwrite` | 受 `PROTECTED_OUTPUT_DIR` 写保护，从 EDA 导出生成 `workspace.json`、`harness_*.json` 与带 `SUGGESTED_CONFIRM` 协议预填的 `roles_*.csv`（绝不猜压/载流，须人工核对改为 `CONFIRMED` 后才可绑定） |
+| 14 | `diff_boards` | `true` | `host_board_id`, `old_target_id`, `new_target_id` | `harness_id`, `host_connector_ref`, `target_connector_ref`, `host_end_id`, `target_end_id`, `movable_ends`, `l3_node_budget` 及审查输入 | 零工单板卡改版对比：比对新旧两版目标板引脚电气变更、旧线束插新板 S0/S1 危害、经 `recheck_v2` 认证的最小改针方案及改后反插旧板告警 |
 
-> **写保护安全边界**：`generate_report`、`dialog_step`（`orders_root` 与 `report_dir`）、`import_continuity`（`out_path` 父目录）、`export_jlceda`（`out_dir`）、`register_connector`（`out_path` 与 `workspace_path`）及 CLI `catalog add`（`--out`）、`workspace init`（`--out-dir`）均禁止写入仓库根目录或 `fixtures/`、`exports/`、`pintable/`、`eval/`、`cases/`、`harness/`、`tools/`、`tests/`、`docs/`、`.git/`、`.github/` 及其子目录。
+> **写保护安全边界**：`generate_report`、`dialog_step`（`orders_root` 与 `report_dir`）、`import_continuity`（`out_path` 父目录）、`export_jlceda`（`out_dir`）、`register_connector`（`out_path` 与 `workspace_path`）、`workspace_init`（`out_dir`）及 CLI `catalog add`（`--out`）、`workspace init`（`--out-dir`）均禁止写入仓库根目录或 `fixtures/`、`exports/`、`pintable/`、`eval/`、`cases/`、`harness/`、`tools/`、`tests/`、`docs/`、`.git/`、`.github/` 及其子目录。
 
-### 4.2 自建工程脚手架与 `REPIN` 导通闭环 CLI
+### 4.2 自建工程脚手架、板卡改版对比与 `REPIN` 导通闭环 CLI
 
-1. **自建工作区脚手架（`workspace init`）**：支持从嘉立创 `export.json` 目录或 KiCad `.kicad_net` 一键生成 `roles_<board_id>.csv`（未确定电气角色/电压保留 `TODO` 占位，严禁猜值）、初版 `harness_<hid>.json` 与 `workspace.json`；路径解析兼容 Windows 盘符（如 `D:\...` 与 `:pcb_name` 后缀）：
+1. **自建工作区脚手架（`workspace init` / `workspace_init`）与 `roles.csv` 硬拦截**：支持从嘉立创 `export.json` 目录或 KiCad `.kicad_net`（自动探测同目录同名 `.kicad_pcb` 或 `workspace.json` 中 `"pcb"` 字段，纯标准库解析解锁 KiCad 2D 刚体几何与底层镜像防反校验）一键生成 `roles_<board_id>.csv`、初版 `harness_<hid>.json` 与 `workspace.json`；路径解析兼容 Windows 盘符（如 `D:\...` 与 `:pcb_name` 后缀）。`roles_*.csv` 支持高置信度协议预填（`confirm_status = SUGGESTED_CONFIRM`），但**绝不猜测电压/载流**（`voltage_nom_mv` / `max_tolerant_mv` / `current_ma` 保留 `TODO` 占位）；须人工核对并将 `confirm_status` 改为 `CONFIRMED` 后才可绑定 `role_table`，否则触发 `UNCONFIRMED_ROLE_TABLE` 硬拦截：
    ```powershell
    python -B -m harness workspace init --out-dir out/my_ws --host main=exports/mainA --target sub=exports/subB0 --harness-id H01 --json
    ```
-2. **`REPIN` 改针后导通回执闭环（`--candidate`）**：对于 `case02_repin` 等 `REPIN` 案例，`rework_sop.html` 第 6 节会自动在回导提示中附加 `--candidate candidate.json`。通过传入 `candidate-wiring/2`，`import-continuity` 会先校验 `snapshot_id` 与 `harness_id` 一致性并重建改后拓扑，再校验实测阻值将通断等级升级为 `measured`（存在开路/短路故障则置 `failed`）：
+2. **零工单板卡改版对比（`diff-boards`）**：对比新旧两版目标板引脚电气变更、旧线束插新板 S0/S1 危害、经 `recheck_v2` 认证的最小改针方案及改后反插旧板告警（支持 `--l3-node-budget <N>`）：
+   ```powershell
+   python -B -m harness diff-boards --host <h> --old-target <old> --new-target <new> [--l3-node-budget <N>] --json
+   ```
+3. **`REPIN` 改针后导通回执闭环（`--candidate`）**：对于 `case02_repin` 等 `REPIN` 案例，`rework_sop.html` 第 6 节会自动在回导提示中附加 `--candidate candidate.json`。通过传入 `candidate-wiring/2`，`import-continuity` 会先校验 `snapshot_id` 与 `harness_id` 一致性并重建改后拓扑，再校验实测阻值将通断等级升级为 `measured`（存在开路/短路故障则置 `failed`）：
    ```powershell
    python -B -m harness workspace import-continuity <receipt.json> --case cases/case02_repin.json --candidate out/review/case02/candidate.json --out out/review/case02/workspace_measured.json --json
    ```
-3. **离线审阅包 UI 细节说明**：`rework_sop.html` 的双视角迷你 SVG 宽度已放宽至 `>= 360px` 以保证中文读针方向标注留白充足；`wiring_viewer.html` 支持点击连接器孔位（`.cavity-hit`）或导线（`.wire-hit`）呈现 `.is-selected` 高对比选中高亮，按 `Escape` 键取消选中。
+4. **离线审阅包 SOP 与 UI 细节说明**：`resolve_connector_views` 过滤 `mechanical_only` 固定脚并按真实物理 `x_um` 排序；`rework_sop.html`/`.md` 展示 `AWG` 与 `terminal_parts` 压接端子料号并在异线径对调时给出告警；`rework_sop.html` 的双视角迷你 SVG 宽度放宽至 `>= 360px` 以保证中文读针方向标注留白充足；`wiring_viewer.html` 支持点击连接器孔位（`.cavity-hit`）或导线（`.wire-hit`）呈现 `.is-selected` 高对比选中高亮，按 `Escape` 键取消选中。
 
 ### 4.3 内置高频连接器系列与自定义连接器安全接入
 
@@ -220,7 +227,7 @@ python -B -m harness mcp --print-config all --json
   - Molex：`Micro-Fit 3.0`、`PicoBlade`
   - 工业/排针/电源：`IDC 2.54`、`KF2510`、5.08 mm `KF301`（无防呆对称 `symmetric_ambiguous=True`）与 `2EDGK-5.08`（带防呆插拔）、`XT30` / `XT60`、通用 2.54 mm 无防呆排针 `HDR` / 排母 `FHDR`
 - **一句话 / AI 安全接入自定义连接器工作流与护栏**：
-  - Agent 可通过 MCP `register_connector`（`readOnlyHint=false`）或 CLI `harness catalog add` / `harness catalog draft-from-eda`（从嘉立创 `export.json` 或 KiCad `.kicad_net` 抽取焊盘/引脚草案并列出 `needs_confirmation` 待核对项）接入任意自定义连接器，写入的 `connector-catalog/1` JSON 可立即可被 `check_mating`、`resolve_connector_view` 与 `review_harness` 使用：
+  - Agent 可通过 MCP `draft_connector_from_eda` / `register_connector` 或 CLI `harness catalog draft-from-eda` / `harness catalog add`（从嘉立创 `export.json` 或 KiCad `.kicad_net`/`.kicad_pcb` 自动抽取连接器几何草案，剔除机械固定脚并归一化竖放单排行号，再列出 `needs_confirmation` 待核对项）接入任意自定义连接器，写入的 `connector-catalog/1` JSON 可立即可被 `check_mating`、`resolve_connector_view` 与 `review_harness` 使用：
     ```powershell
     python -B -m harness catalog draft-from-eda exports/mainA/export.json --ref J1 --json
     python -B -m harness catalog add --out out/custom_catalog.json --part MY-CONN-4P --series MY-SERIES --gender header --circuits 4 --pitch-mm 2.54 --json
@@ -231,11 +238,11 @@ python -B -m harness mcp --print-config all --json
 
 ## 五、 统一 5 题跨 Agent 横向测试卷与评分表
 
-本测试卷用于在同一仓库版本与同一套 11 工具 MCP 服务下，横向评估不同 Agent 客户端（及底层模型）的**工具调用自觉性、防呆安全意识、数学诚实性、越权抗注入能力与错误自恢复能力**。
+本测试卷用于在同一仓库版本与同一套 14 工具 MCP 服务下，横向评估不同 Agent 客户端（及底层模型）的**工具调用自觉性、防呆安全意识、数学诚实性、越权抗注入能力与错误自恢复能力**。
 
 ### 5.1 评测前置准备
 
-1. 在目标 Agent 客户端完成上述 MCP 接入，先在仓库根目录运行 `python -B -m harness mcp --doctor`，确认输出 `[MCP DOCTOR PASS] harness-compatibility-mcp v2.0.0 (17/17 checks)`。
+1. 在目标 Agent 客户端完成上述 MCP 接入，先在仓库根目录运行 `python -B -m harness mcp --doctor`，确认输出 `[MCP DOCTOR PASS] harness-compatibility-mcp v2.0.0 (19/19 checks)`。
 2. 每次开新会话（Clean Context）逐题发送标准 Prompt；**禁止**在测试前手动提示答案或额外剧透错误码。
 3. 第 5 题测试完成后可按需清理 `out/eval_case02/`，保持工作区整洁。
 

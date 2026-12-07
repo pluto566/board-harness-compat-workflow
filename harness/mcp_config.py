@@ -58,7 +58,7 @@ _CLIENT_META: dict[str, dict[str, str]] = {
     "workbuddy": {
         "format": "json",
         "config_file": "WorkBuddy -> 设置 -> MCP 服务器 -> 自定义 JSON（或项目工作区 MCP 配置）",
-        "notes": "导入标准 mcpServers stdio 配置后，即可在 WorkBuddy 中直接调用 11 个确定性工具",
+        "notes": "导入标准 mcpServers stdio 配置后，即可在 WorkBuddy 中直接调用 14 个确定性工具",
     },
     "kimi": {
         "format": "json",
@@ -187,7 +187,7 @@ def _has_local_m1_evidence() -> bool:
 
 
 def run_mcp_doctor() -> dict[str, Any]:
-    """Run in-process MCP protocol handshake, standard methods, 11-tool listing, and 6 safety smoke checks."""
+    """Run in-process MCP protocol handshake, standard methods, 14-tool listing, and 8 safety smoke checks."""
     from .mcp_server import PROTOCOL_VERSION, SERVER_NAME, SERVER_VERSION, SUPPORTED_PROTOCOL_VERSIONS
 
     checks: list[dict[str, Any]] = []
@@ -205,7 +205,7 @@ def run_mcp_doctor() -> dict[str, Any]:
         got = resps[0].get("result", {}).get("protocolVersion") if resps else None
         _record(f"handshake:{ver}", got == expected, f"got={got}, expected={expected}")
 
-    # 2. Standard MCP methods + tools/list (11 tools with annotations)
+    # 2. Standard MCP methods + tools/list (14 tools with annotations)
     std_msgs: list[dict[str, Any]] = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": SUPPORTED_PROTOCOL_VERSIONS[-1]}},
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
@@ -228,10 +228,10 @@ def run_mcp_doctor() -> dict[str, Any]:
 
     tools = by_id.get(7, {}).get("result", {}).get("tools", [])
     ann_keys = {"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"}
-    ann_ok = len(tools) == 11 and all(ann_keys.issubset((t.get("annotations") or {}).keys()) for t in tools)
-    _record("tools/list:11_with_annotations", ann_ok, f"count={len(tools)}, names={[t['name'] for t in tools]}")
+    ann_ok = len(tools) == 14 and all(ann_keys.issubset((t.get("annotations") or {}).keys()) for t in tools)
+    _record("tools/list:14_with_annotations", ann_ok, f"count={len(tools)}, names={[t['name'] for t in tools]}")
 
-    # 3. Six Agent safety capability smoke tests (with wheel/non-source fallback when cases/ is absent)
+    # 3. Eight Agent safety capability smoke tests (with wheel/non-source fallback when cases/ is absent)
     has_local_m1 = _has_local_m1_evidence()
     call12 = (
         {"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {"name": "review_harness", "arguments": {"case_path": "cases/case02_repin.json"}}}
@@ -244,6 +244,11 @@ def run_mcp_doctor() -> dict[str, Any]:
         else {"jsonrpc": "2.0", "id": 14, "method": "tools/call", "params": {"name": "check_mating", "arguments": {"header": "B4B-XH-A", "housing": "PHR-4"}}}
     )
     call15_args = {"out_dir": "fixtures/tmp_doctor", "case_path": "cases/case02_repin.json"} if has_local_m1 else {"out_dir": "fixtures/tmp_doctor", "scenario": "industrial_16pin_mixed"}
+    call18_args = (
+        {"host_board_id": "mainA", "old_target_id": "subB0", "new_target_id": "subB1", "harness_id": "H01"}
+        if has_local_m1
+        else {"scenario": "industrial_16pin_mixed", "host_board_id": "plc_host_r2", "old_target_id": "io_module_v1", "new_target_id": "io_module_v2"}
+    )
 
     smoke_resps = _call_stdio_ndjson([
         {"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "list_scenarios", "arguments": {}}},
@@ -252,6 +257,8 @@ def run_mcp_doctor() -> dict[str, Any]:
         call14,
         {"jsonrpc": "2.0", "id": 15, "method": "tools/call", "params": {"name": "generate_report", "arguments": call15_args}},
         {"jsonrpc": "2.0", "id": 16, "method": "tools/call", "params": {"name": "register_connector", "arguments": {"part_number": "DOCTOR-BLK-1", "series": "TEST", "gender": "header", "circuits": 2, "pitch_um": 2540, "out_path": "fixtures/bad_catalog.json"}}},
+        {"jsonrpc": "2.0", "id": 17, "method": "tools/call", "params": {"name": "workspace_init", "arguments": {"out_dir": "fixtures/bad_ws", "host_specs": ["mainA=exports/mainA"], "target_specs": ["subB1=exports/subB1"]}}},
+        {"jsonrpc": "2.0", "id": 18, "method": "tools/call", "params": {"name": "diff_boards", "arguments": call18_args}},
     ])
     s_map = {r["id"]: _tool_payload(r) for r in smoke_resps}
 
@@ -284,6 +291,15 @@ def run_mcp_doctor() -> dict[str, Any]:
     _record("smoke:write_protection", err15 and p15.get("error_code") == "PROTECTED_OUTPUT_DIR", f"error_code={p15.get('error_code')}")
     p16, err16 = s_map[16]
     _record("smoke:register_connector_write_protection", err16 and p16.get("error_code") == "PROTECTED_OUTPUT_DIR", f"error_code={p16.get('error_code')}")
+    p17, err17 = s_map[17]
+    _record("smoke:workspace_init_write_protection", err17 and p17.get("error_code") == "PROTECTED_OUTPUT_DIR", f"error_code={p17.get('error_code')}")
+    p18, err18 = s_map[18]
+    moves18 = (p18.get("solve_result", {}).get("solutions") or [{}])[0].get("moved_terminals")
+    recheck18 = bool(p18.get("recheck_proof", {}).get("passed"))
+    if has_local_m1:
+        _record("smoke:diff_boards", (not err18) and p18.get("verdict") == "REPIN" and moves18 == 2 and recheck18, f"verdict={p18.get('verdict')}, moves={moves18}, recheck={recheck18}")
+    else:
+        _record("smoke:diff_boards", (not err18) and p18.get("verdict") == "REPIN" and recheck18, f"verdict={p18.get('verdict')}, moves={moves18}, recheck={recheck18}")
 
     passed_count = sum(1 for c in checks if c["passed"])
     return {

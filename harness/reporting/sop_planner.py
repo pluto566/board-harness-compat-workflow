@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from ..contracts import (
     BoardArtifactV2, BoardConnectorV2, ConnectorSpec, HarnessTopologyV2,
     HazardAssessment, MoveOperation, RecheckProofV2, SolveResultV2,
-    ViewTransform, WorkOrderV2, WorkspaceEvidenceV2,
+    WorkOrderV2, WorkspaceEvidenceV2,
 )
+from .sop_views import cavity_sort_key, format_mv_as_v, format_um_as_mm, resolve_connector_views
 
 
 @dataclass(frozen=True)
@@ -28,94 +28,9 @@ class ReworkStep:
     cycle_group: str
     safety_check: str
     note: str = ""
-
-
-def cavity_sort_key(cavity_id: str) -> tuple[int, str, int, str]:
-    """Natural deterministic ordering for cavity IDs such as '1'..'40', 'A1'..'B20', 'SHIELD'."""
-    text = str(cavity_id).strip()
-    if text.isdigit():
-        return (0, "", int(text), text)
-    match = re.fullmatch(r"([A-Za-z]+)(\d+)", text)
-    if match:
-        return (1, match.group(1).upper(), int(match.group(2)), text)
-    return (2, text.upper(), 0, text)
-
-
-def format_um_as_mm(um: int) -> str:
-    """Format exact integer micrometers as clean millimeter text without float drift."""
-    whole, rem = divmod(abs(um), 1000)
-    sign = "-" if um < 0 else ""
-    frac = f"{rem:03d}".rstrip("0")
-    if len(frac) < 2:
-        frac = f"{rem:03d}"[:2]
-    return f"{sign}{whole}.{frac} mm"
-
-
-def format_mv_as_v(mv: int | None) -> str:
-    """Format exact integer millivolts as human-readable volts and mV."""
-    if mv is None:
-        return "-"
-    sign = "-" if mv < 0 else ""
-    whole, rem = divmod(abs(mv), 1000)
-    frac = f"{rem:03d}".rstrip("0")
-    v_str = f"{sign}{whole}.{frac}V" if frac else f"{sign}{whole}V"
-    return f"{v_str} ({mv} mV)"
-
-
-def resolve_connector_views(spec: ConnectorSpec) -> dict[str, dict[str, Any]]:
-    """Return deterministic view grids for all 4 faces (mating/wire/mounting/solder)."""
-    rows = max(1, spec.rows)
-    if spec.cavities:
-        ordered_cavs = sorted(spec.cavities, key=lambda c: (c.row, c.col, cavity_sort_key(c.cavity_id)))
-        base_order = tuple(c.cavity_id for c in ordered_cavs)
-    else:
-        base_order = tuple(str(i) for i in range(1, spec.circuits + 1))
-
-    def _to_grid(order: tuple[str, ...], row_count: int) -> list[list[str]]:
-        r_cnt = max(1, row_count)
-        c_cnt = max(1, (len(order) + r_cnt - 1) // r_cnt)
-        return [list(order[r * c_cnt : (r + 1) * c_cnt]) for r in range(r_cnt) if order[r * c_cnt : (r + 1) * c_cnt]]
-
-    def _mirror_grid(grid: list[list[str]]) -> list[list[str]]:
-        return [list(reversed(row)) for row in grid]
-
-    explicit: dict[str, ViewTransform] = {}
-    for view in spec.views:
-        if view.face not in explicit:
-            explicit[view.face] = view
-
-    def _build_face(
-        face: str, label: str, fallback_grid: list[list[str]],
-        fallback_mirrored: bool, fallback_key: str, fallback_source: str,
-    ) -> dict[str, Any]:
-        if face in explicit:
-            v = explicit[face]
-            grid = _to_grid(v.cavity_order, v.row_count)
-            mirrored, key_ori, ref_edge, src, derived = (
-                v.mirrored, v.key_orientation, v.reference_edge, v.source or "datasheet_view", False
-            )
-        else:
-            grid, mirrored, key_ori, ref_edge, src, derived = (
-                fallback_grid, fallback_mirrored, fallback_key, "left", fallback_source, True
-            )
-        return {
-            "face": face, "label": label, "grid": grid, "order": [c for row in grid for c in row],
-            "mirrored": mirrored, "key_orientation": key_ori,
-            "reference_edge": ref_edge, "source": src, "derived": derived,
-        }
-
-    base_grid = _to_grid(base_order, rows)
-    mating = _build_face("mating_face", "插合面 (Mating Face)", base_grid, False, spec.keying.key_feature, "derived_from_cavities")
-    wire = _build_face(
-        "wire_side", "导线进入面 / 线侧 (Wire Side)", _mirror_grid(mating["grid"]), True,
-        f"{mating['key_orientation']} (mirrored)", f"derived_mirror_of({mating['source']})",
-    )
-    mounting = _build_face("mounting_surface", "PCB 安装面 (Mounting Surface)", mating["grid"], False, spec.keying.key_feature, "derived_from_mating_face")
-    solder = _build_face(
-        "solder_side", "PCB 焊接面 (Solder Side)", _mirror_grid(mounting["grid"]), True,
-        f"{mounting['key_orientation']} (mirrored)", f"derived_mirror_of({mounting['source']})",
-    )
-    return {"mating_face": mating, "wire_side": wire, "mounting_surface": mounting, "solder_side": solder}
+    awg: int | None = None
+    terminal_part: str = ""
+    awg_mismatch_warning: str = ""
 
 
 def _infer_moves_from_topologies(
@@ -137,8 +52,7 @@ def _infer_moves_from_topologies(
                 order_idx += 1
                 inferred.append(MoveOperation(cid, t.end_id, "remove", t.cavity_id, None, 0, order_idx))
         elif b_cond is not None and a_cond is not None:
-            ends = sorted({t.end_id for t in b_cond.terminals} | {t.end_id for t in a_cond.terminals})
-            for eid in ends:
+            for eid in sorted({t.end_id for t in b_cond.terminals} | {t.end_id for t in a_cond.terminals}):
                 b_cavs = [t.cavity_id for t in b_cond.terminals_on_end(eid)]
                 a_cavs = [t.cavity_id for t in a_cond.terminals_on_end(eid)]
                 if b_cavs == a_cavs:
@@ -147,21 +61,29 @@ def _infer_moves_from_topologies(
                     order_idx += 1
                     inferred.append(MoveOperation(cid, eid, "move", b_cavs[0], a_cavs[0], 0, order_idx))
                 else:
-                    for cav in b_cavs:
-                        if cav not in a_cavs:
-                            order_idx += 1
-                            inferred.append(MoveOperation(cid, eid, "remove", cav, None, 0, order_idx))
-                    for cav in a_cavs:
-                        if cav not in b_cavs:
-                            order_idx += 1
-                            inferred.append(MoveOperation(cid, eid, "add", None, cav, 0, order_idx))
+                    for action, src_c, dst_c in (
+                        *[("remove", c, None) for c in b_cavs if c not in a_cavs],
+                        *[("add", None, c) for c in a_cavs if c not in b_cavs],
+                    ):
+                        order_idx += 1
+                        inferred.append(MoveOperation(cid, eid, action, src_c, dst_c, 0, order_idx))
     return inferred
+
+
+def _lookup_catalog_spec(catalog: Any, housing_part: str) -> ConnectorSpec | None:
+    if catalog is None or not housing_part:
+        return None
+    if hasattr(catalog, "get") and (spec := catalog.get(housing_part)) is not None:
+        return spec
+    return catalog.lookup(housing_part) if hasattr(catalog, "lookup") else None
 
 
 def plan_rework_steps(
     before_topology: HarnessTopologyV2 | None,
     after_topology: HarnessTopologyV2 | None,
     moves: Sequence[MoveOperation],
+    *,
+    catalog: Any = None,
 ) -> tuple[ReworkStep, ...]:
     """Decompose terminal moves into error-proof bench steps with 2-cycle/k-cycle temp staging.
 
@@ -169,12 +91,23 @@ def plan_rework_steps(
     and at most one wire occupies temporary staging (`TEMP_PARK`) at any time.
     """
     color_map: dict[str, str] = {}
+    awg_map: dict[str, int] = {}
+    crimp_map: dict[tuple[str, str], str] = {}
+    end_housing_map: dict[str, str] = {}
     for topo in (before_topology, after_topology):
         if topo is None:
             continue
+        for end in topo.ends:
+            if end.housing_part and end.end_id not in end_housing_map:
+                end_housing_map[end.end_id] = end.housing_part
         for cond in topo.conductors:
             if cond.wire_color and cond.conductor_id not in color_map:
                 color_map[cond.conductor_id] = cond.wire_color
+            if cond.conductor_id not in awg_map:
+                awg_map[cond.conductor_id] = cond.awg
+            for term in cond.terminals:
+                if term.crimp_part and (cond.conductor_id, term.end_id) not in crimp_map:
+                    crimp_map[(cond.conductor_id, term.end_id)] = term.crimp_part
 
     effective_moves = list(moves)
     if not effective_moves and before_topology is not None and after_topology is not None:
@@ -184,6 +117,12 @@ def plan_rework_steps(
 
     steps: list[ReworkStep] = []
 
+    def _resolve_terminal_part(conductor_id: str, end_id: str) -> str:
+        if crimp := crimp_map.get((conductor_id, end_id), ""):
+            return crimp
+        spec = _lookup_catalog_spec(catalog, end_housing_map.get(end_id, ""))
+        return ", ".join(spec.terminal_parts) if spec and spec.terminal_parts else ""
+
     def _emit(
         phase: str, end_id: str, conductor_id: str, from_cav: str, to_cav: str,
         cycle_group: str, safety_check: str, note: str = "",
@@ -192,6 +131,7 @@ def plan_rework_steps(
             step_no=len(steps) + 1, phase=phase, end_id=end_id, conductor_id=conductor_id,
             wire_color=color_map.get(conductor_id, ""), from_cavity=from_cav, to_cavity=to_cav,
             cycle_group=cycle_group, safety_check=safety_check, note=note,
+            awg=awg_map.get(conductor_id), terminal_part=_resolve_terminal_part(conductor_id, end_id),
         ))
 
     for end_id in sorted({m.end_id for m in effective_moves}):
@@ -275,7 +215,19 @@ def plan_rework_steps(
             _emit("rehouse", end_id, m.conductor_id, m.from_cavity or "-", m.to_cavity or "-", "REHOUSE",
                   "更换匹配新胶壳后逐孔核对插合面与线侧方向", m.note)
 
-    return tuple(steps)
+    group_awgs: dict[tuple[str, str], set[int]] = {}
+    for st in steps:
+        if st.awg is not None and st.cycle_group.startswith(("CYCLE-", "MULTI-CRIMP")):
+            group_awgs.setdefault((st.end_id, st.cycle_group), set()).add(st.awg)
+    group_warnings = {
+        key: f"异线径对调告警：同组涉及 {' / '.join(f'AWG{a}' for a in sorted(awgs))} 互换，请核对压接端子规格与退针器"
+        for key, awgs in group_awgs.items() if len(awgs) > 1
+    }
+    return tuple(
+        replace(st, awg_mismatch_warning=group_warnings[(st.end_id, st.cycle_group)])
+        if (st.end_id, st.cycle_group) in group_warnings else st
+        for st in steps
+    )
 
 
 def _select_topologies(
@@ -330,14 +282,12 @@ def _collect_protected_and_locked_rows(
                 _add(lock.end_id, cav, "物理锁孔 (LOCKED)", lock.quote or lock.source or "工单硬锁定，严禁拔动")
         elif lock.kind == "visual" and lock.end_id:
             cav = lock.resolved_cavity or f"待确认({lock.face} #{lock.position})"
-            desc = f"{lock.face} / {lock.key_orientation} / pos={lock.position} -> 物理孔 {cav}"
-            _add(lock.end_id, cav, "视觉锁孔 (VISUAL LOCK)", lock.quote or desc)
+            _add(lock.end_id, cav, "视觉锁孔 (VISUAL LOCK)", lock.quote or f"{lock.face} / {lock.key_orientation} / pos={lock.position} -> 物理孔 {cav}")
         elif lock.kind == "empty" and lock.end_id:
             for cav in lock.cavities:
                 _add(lock.end_id, cav, "锁定空孔 (EMPTY LOCK)", lock.quote or "防错空孔，严禁插入端子")
         elif lock.kind == "signal":
-            sig_desc = ", ".join((*lock.signals, *lock.nets))
-            _add("*", "-", "信号锁定 (SIGNAL LOCK)", f"锁定信号/网络: {sig_desc}")
+            _add("*", "-", "信号锁定 (SIGNAL LOCK)", f"锁定信号/网络: {', '.join((*lock.signals, *lock.nets))}")
 
     protected_upper = {s.upper() for s in order.protected_signals}
     for end in (before_topo.ends if before_topo else ()):
@@ -345,14 +295,11 @@ def _collect_protected_and_locked_rows(
         if conn is None:
             continue
         for pin in sorted(conn.pins, key=lambda p: cavity_sort_key(p.cavity_id)):
-            proto = pin.electrical.protocol.upper()
-            sig = pin.electrical.signal_name.upper()
+            proto, sig = pin.electrical.protocol.upper(), pin.electrical.signal_name.upper()
             if proto in protected_upper or sig in protected_upper:
                 v_txt = format_mv_as_v(pin.electrical.voltage_nom_mv)
-                _add(
-                    end.end_id, pin.cavity_id, f"受保护电源/地 ({proto})",
-                    f"{board.board_id if board else ''}.{conn.connector_ref}:{pin.cavity_id} [{pin.net_name} / {v_txt}] 严禁误拔",
-                )
+                _add(end.end_id, pin.cavity_id, f"受保护电源/地 ({proto})",
+                     f"{board.board_id if board else ''}.{conn.connector_ref}:{pin.cavity_id} [{pin.net_name} / {v_txt}] 严禁误拔")
 
     rows.sort(key=lambda r: (r["end_id"], cavity_sort_key(r["cavity"]), r["reason"]))
     return rows
@@ -381,8 +328,8 @@ def _build_sop_context(
     harness_id, before_topo, after_topo = _select_topologies(workspace, order, solve_result)
     primary = solve_result.primary_solution
     moves = primary.moves if primary is not None else ()
-    steps = plan_rework_steps(before_topo, after_topo, moves)
     catalog = workspace.connector_catalog_map()
+    steps = plan_rework_steps(before_topo, after_topo, moves, catalog=catalog)
     target_topo = after_topo or before_topo
 
     bom_ends: list[dict[str, Any]] = []

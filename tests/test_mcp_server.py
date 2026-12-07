@@ -114,6 +114,9 @@ class MCPServerMemoryTests(unittest.TestCase):
             "import_continuity",
             "export_jlceda",
             "register_connector",
+            "draft_connector_from_eda",
+            "workspace_init",
+            "diff_boards",
         ]
         for label, runner in (("ndjson", self._run_ndjson), ("content_length", self._run_cl)):
             with self.subTest(framing=label):

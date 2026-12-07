@@ -10,7 +10,8 @@ from typing import Any
 
 from ..contracts import SCHEMA_CONNECTOR_CATALOG, SCHEMA_WORKSPACE_V2, CavitySpec, ConnectorSpec, KeyingSpec, ViewTransform
 from ..io_utils import ConfirmationRequiredV2, atomic_write_json, is_exact_int, require, strict_json_object
-from .geometry import _bucket_values, _nearest_center, mirror_x_um, mm_to_um, rotate_point_um
+from .eda_geometry import estimate_connector_geometry
+from .geometry import mm_to_um
 from .registry import ConnectorCatalog
 
 _VALID_GENDERS = ("header", "housing", "plug", "receptacle")
@@ -250,52 +251,13 @@ def register_connector_spec(
     }
 
 
-def _snap_pitch_um(delta_um: int) -> int:
-    rounded = int(round(delta_um, -1))
-    return rounded if abs(delta_um - rounded) <= 5 else delta_um
-
-
-def _estimate_geometry(pins: Sequence[Any], layer: str, rotation_deg: int) -> tuple[int, int | None, list[dict[str, Any]]]:
-    coord_pins = [p for p in pins if p.x_um is not None and p.y_um is not None]
-    if not coord_pins:
-        return 1, None, [
-            {"cavity_id": p.pin_number, "default_pad": p.pin_number, "row": 1, "col": i + 1, "x_um": 0, "y_um": 0}
-            for i, p in enumerate(pins)
-        ]
-
-    cx = int(round(sum(p.x_um for p in coord_pins) / len(coord_pins)))
-    cy = int(round(sum(p.y_um for p in coord_pins) / len(coord_pins)))
-    inv_rot = (-rotation_deg) % 360
-    local_pts: dict[str, tuple[int, int]] = {}
-    for p in coord_pins:
-        rx, ry = rotate_point_um(p.x_um - cx, p.y_um - cy, inv_rot)
-        local_pts[p.pin_number] = mirror_x_um(rx, ry) if layer == "bottom" else (rx, ry)
-
-    x_centers = _bucket_values([pt[0] for pt in local_pts.values()], 250)
-    y_centers = list(reversed(_bucket_values([pt[1] for pt in local_pts.values()], 250)))
-    deltas = [abs(x_centers[i + 1] - x_centers[i]) for i in range(len(x_centers) - 1)]
-    deltas.extend(abs(y_centers[i] - y_centers[i + 1]) for i in range(len(y_centers) - 1))
-    pos_deltas = [d for d in deltas if d > 0]
-    pitch_um = _snap_pitch_um(min(pos_deltas)) if pos_deltas else None
-    rows = len(y_centers) if (len(x_centers) > 1 and len(y_centers) > 1) else 1
-
-    cavs: list[dict[str, Any]] = []
-    for idx, p in enumerate(pins):
-        if p.pin_number in local_pts:
-            lx, ly = local_pts[p.pin_number]
-            row, col = _nearest_center(ly, y_centers) + 1, _nearest_center(lx, x_centers) + 1
-        else:
-            lx, ly, row, col = 0, 0, 1, idx + 1
-        cavs.append({"cavity_id": p.pin_number, "default_pad": p.pin_number, "row": row, "col": col, "x_um": lx, "y_um": ly})
-    return rows, pitch_um, cavs
-
-
 def draft_connector_from_eda(
     source_path: Path | str,
     connector_ref: str,
     *,
     pcb_name: str | None = None,
     pcb_uuid: str | None = None,
+    pcb_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Extract a `user_declared` connector draft from JLCEDA export.json or KiCad `.kicad_net`."""
     from ..adapters import JlcedaV2Adapter, KiCadNetAdapter
@@ -306,7 +268,8 @@ def draft_connector_from_eda(
             raise FileNotFoundError(f"目录 {src} 缺少 export.json")
         graph = JlcedaV2Adapter().parse_graph(src, board_id="eda_draft", pcb_name=pcb_name, pcb_uuid=pcb_uuid)
     elif src.is_file() and src.suffix.lower() == ".kicad_net":
-        graph = KiCadNetAdapter().parse_graph(src, board_id="eda_draft")
+        resolved_pcb = Path(pcb_path) if pcb_path is not None else None
+        graph = KiCadNetAdapter().parse_graph(src, board_id="eda_draft", pcb_path=resolved_pcb)
     elif src.is_file() and src.suffix.lower() == ".json":
         graph = JlcedaV2Adapter().parse_graph(src, board_id="eda_draft", pcb_name=pcb_name, pcb_uuid=pcb_uuid)
     else:
@@ -319,8 +282,9 @@ def draft_connector_from_eda(
             raise KeyError(f"在 {src} 中未找到位号 {connector_ref!r}（可选: {sorted(graph.components)[:12]}）")
         comp = graph.components[ci_key]
 
-    rows, pitch_um, cavities = _estimate_geometry(comp.pins, comp.layer, comp.rotation_deg)
-    circuits = len(comp.pins)
+    est = estimate_connector_geometry(comp.pins, comp.layer, comp.rotation_deg)
+    rows, pitch_um, cavities = est.rows, est.pitch_um, est.cavities
+    circuits, mechanical_pads = est.circuits, est.mechanical_pads
     if pitch_um is None and comp.footprint:
         m_pitch = _PITCH_FP_RE.search(comp.footprint)
         if m_pitch:
@@ -341,6 +305,8 @@ def draft_connector_from_eda(
         (f"请核对估算间距 pitch_um={pitch_um} 与排数 rows={rows} 是否与器件规格书一致" if pitch_um is not None
          else "EDA 源缺少焊盘坐标或封装节距标识，请手动确认 pitch_um"),
     ]
+    if mechanical_pads:
+        needs_confirmation.append(f"已将固定/耳焊盘 {mechanical_pads} 识别为机械脚 (mechanical_only=True)，未计入电气孔数 circuits={circuits}")
     if not comp.mpn:
         needs_confirmation.append(f"元件未标注 MPN，暂以 {part_num!r} 作为料号草案，请确认实际厂商料号")
 
@@ -350,6 +316,7 @@ def draft_connector_from_eda(
         "source_adapter": graph.source_adapter,
         "connector_ref": comp.designator,
         "catalog_match_hint": matched.part_number if matched is not None else None,
+        "mechanical_pads": mechanical_pads,
         "draft": {
             "part_number": part_num, "manufacturer": comp.manufacturer or "Unknown",
             "series": series_guess, "gender": "header", "mounting": "tht_vertical",

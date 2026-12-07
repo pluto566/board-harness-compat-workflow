@@ -210,6 +210,7 @@ class StdlibExactBackend:
         total_alt_opt = 0
         mechanical_failures: list[CompatibilityFinding] = []
         any_budget_exhausted = False
+        any_heuristic_path = False
         budget_exhausted_harnesses: list[str] = []
 
         def _run_l3_bnb(
@@ -245,6 +246,7 @@ class StdlibExactBackend:
             is_y_branch = len(target_ends) > 1 or len(stock.ends) > 2 or any(c.is_branch for c in stock.conductors)
             if is_y_branch:
                 used_level = "L3"
+                any_heuristic_path = True
                 sols = _solve_l3_y_branch(
                     workspace, order, stock, host_conn, required_targets, is_primary_requested=is_primary
                 )
@@ -329,6 +331,11 @@ class StdlibExactBackend:
                     f"L3 搜索节点预算耗尽 (budget={l3_node_budget}, harnesses=[{h_str}])；"
                     "已返回经安全验证的可行解，但全局最优性尚未获数学证明 (optimality_proven=false)"
                 )
+            elif any_heuristic_path:
+                reason = (
+                    "当前包含 Y 型多分支分端匹配启发式求解，"
+                    "跨分支全局最优性尚未获数学证明 (optimality_proven=false)"
+                )
             return SolveResultV2(
                 verdict=best.verdict,
                 snapshot_id=workspace.snapshot_id,
@@ -342,7 +349,7 @@ class StdlibExactBackend:
                 reason=reason,
                 alternative_optima_count=opt_cnt,
                 budget_exhausted=any_budget_exhausted,
-                optimality_proven=not any_budget_exhausted,
+                optimality_proven=(not any_budget_exhausted) and (not any_heuristic_path),
             )
 
         if any_budget_exhausted:
@@ -389,7 +396,7 @@ class StdlibExactBackend:
             matrix=matrix,
             reason=unsat_cert.reason,
             budget_exhausted=False,
-            optimality_proven=True,
+            optimality_proven=not any_heuristic_path,
         )
 
 

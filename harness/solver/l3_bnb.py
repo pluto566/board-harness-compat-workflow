@@ -151,6 +151,8 @@ def _solve_l3_constrained_bnb(
         common_b &= set(cs)
     all_b = tuple(c for c in cav_sets_b[0] if c in common_b)
 
+    prefer_cost = order.cost_model.objective in ("min_cost", "prefer_reuse")
+
     # Precompute legal (a_cav, b_cav, cost, move_a_flag, move_b_flag) per conductor.
     domains: list[list[tuple[str, str, int, int, int]]] = []
     for cond in conductors:
@@ -175,7 +177,10 @@ def _solve_l3_constrained_bnb(
                     opts.append((a, b, ma * ca + mb * cb, ma, mb))
         if not opts:
             return L3SearchOutcome(solutions=[], budget_exhausted=False, nodes_visited=0, node_budget=node_budget)
-        opts.sort(key=lambda x: (x[2], x[3] + x[4], x[0], x[1]))
+        if prefer_cost:
+            opts.sort(key=lambda x: (x[2], x[3] + x[4], x[0], x[1]))
+        else:
+            opts.sort(key=lambda x: (x[3] + x[4], x[2], x[0], x[1]))
         domains.append(opts)
 
     # Order conductors by MRV (smallest domain first) for rapid pruning.
@@ -217,11 +222,16 @@ def _solve_l3_constrained_bnb(
             return
         if max_b_moves is not None and cur_mb > max_b_moves:
             return
-        if best_key is not None and (cur_cost + min_cost_suffix[pos]) > best_key[0]:
+        lb = (
+            (cur_cost + min_cost_suffix[pos], cur_moves + min_move_suffix[pos])
+            if prefer_cost
+            else (cur_moves + min_move_suffix[pos], cur_cost + min_cost_suffix[pos])
+        )
+        if best_key is not None and lb >= best_key:
             return
 
         if pos == n:
-            key = (cur_cost, cur_moves)
+            key = (cur_cost, cur_moves) if prefer_cost else (cur_moves, cur_cost)
             if best_key is not None and key >= best_key:
                 return
             topo = _apply_dual_end_assignment(

@@ -240,19 +240,39 @@ def render_rework_sop_html(
         "rehouse": "更换胶壳",
     }
     if steps:
+        def _step_spec_cell(st: ReworkStep) -> str:
+            parts = [p for p in (f"AWG{st.awg}" if st.awg is not None else "", st.terminal_part) if p]
+            return f"<td><code>{esc(' / '.join(parts) or '-')}</code></td>"
+
+        def _step_safety_cell(st: ReworkStep) -> str:
+            if not st.awg_mismatch_warning:
+                return f"<td>{esc(st.safety_check)}</td>"
+            return (
+                f"<td><span class='badge badge-warn'>异线径告警</span> "
+                f"<strong>{esc(st.awg_mismatch_warning)}</strong><br>{esc(st.safety_check)}</td>"
+            )
+
         step_trs = "".join(
-            f"<tr class='phase-{esc(st.phase)}' data-step-row='{st.step_no}'><td><strong>{st.step_no}</strong></td>"
+            f"<tr class='phase-{esc(st.phase)}{' row-fail' if st.awg_mismatch_warning else ''}' data-step-row='{st.step_no}'><td><strong>{st.step_no}</strong></td>"
             f"<td class='chk'><input type='checkbox' class='sop-check step-check' data-step='{st.step_no}' aria-label='完成步序 {st.step_no}'></td>"
             f"<td><code>{esc(st.end_id)}</code></td><td><code>{esc(st.cycle_group)}</code></td>"
             f"<td>{esc(phase_cn.get(st.phase, st.phase))}</td>"
             f"<td><code>{esc(st.conductor_id)}</code>" + (f" ({esc(st.wire_color)})" if st.wire_color else "") + "</td>"
-            f"<td><code>{esc(st.from_cavity)}</code></td><td><strong><code>{esc(st.to_cavity)}</code></strong></td>"
-            f"<td>{esc(st.safety_check)}</td></tr>"
+            + _step_spec_cell(st)
+            + f"<td><code>{esc(st.from_cavity)}</code></td><td><strong><code>{esc(st.to_cavity)}</code></strong></td>"
+            + _step_safety_cell(st)
+            + "</tr>"
             for st in steps
         )
+        awg_banner = (
+            '<div class="warn-box"><strong>【异线径对调告警】</strong> 同环存在不同线规互换，请核对压接端子规格与退针器。</div>'
+            if any(st.awg_mismatch_warning for st in steps)
+            else ""
+        )
         steps_html = (
+            f"{awg_banner}"
             "<table><thead><tr><th>步序</th><th>完成</th><th>端别</th><th>环/链分组</th><th>阶段</th>"
-            "<th>导线</th><th>源孔</th><th>目标孔</th><th>防错检查要点</th></tr></thead>"
+            "<th>导线</th><th>线规 / 压接端子</th><th>源孔</th><th>目标孔</th><th>防错检查要点</th></tr></thead>"
             f"<tbody>{step_trs}</tbody></table>"
         )
     elif solve_result.verdict == "PASS":

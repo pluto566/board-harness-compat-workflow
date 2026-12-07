@@ -32,7 +32,7 @@
 - 原 M1–M4 冻结基线下沉至 `harness/legacy/`（对应回归测试位于 `tests/legacy/`），并通过 `harness/cli/cmd_legacy.py` 提供 `python -B -m harness legacy ...` 透传入口（同时保留 `python -B -m harness.legacy ...`）；`harness/legacy/__init__.py` 重导出 `evidence_main / solve_main / run_case / write_report`（内部移至 `m1_cli.py`），保障冻结的 `tools/check_evidence.py` 与 `tools/solve.py` 零改动可用；
 - `harness/legacy/evaluation/run.py:_engine()` 仅递归哈希 `harness/legacy/**/*.py`，`harness/legacy/dialog.py:_engine_id()` 仅哈希 `harness/legacy/*.py`，两者与主包解耦；历史归档（`runs/m4/remediation/history/{m3,eval01,eval02}`）自带归档源码快照，可按 [里程碑验收与历史回放手册](milestones-and-replay.md) 独立回放；
 - `harness/legacy_bridge.py` 在内存中无损桥接 M1/M2 `VerifiedEvidence`、`Order` 与 `cases/case01~03.json`（零额外磁盘读取，延续防 TOCTOU 保证）；
-- `tests/test_architecture_guards.py` 以 AST 自动守卫 4 项架构底线：`harness/recheck/` 与 `harness/solver/` 双向零导入隔离、纯标准库零第三方依赖、主包与 `cases/benchmarks/` 单文件 `≤ 450` 行、无 `harness_v2/` 与 `cases/v2/` 残留。
+- `tests/test_architecture_guards.py` 以 AST 自动守卫 **5 项**架构底线：`harness/recheck/` 与 `harness/solver/` 双向零导入隔离、纯标准库零第三方依赖、主包与 `cases/benchmarks/` 单文件 `≤ 450` 行、无 `harness_v2/` 与 `cases/v2/` 残留，以及 `test_builtin_catalog_keys_globally_unique`（内置连接器目录别名全局唯一守卫）。
 
 ### 2.2 模块分层总览
 ```text
@@ -41,22 +41,22 @@ harness/
 ├── contracts/          # 31 个不可变 @dataclass(frozen=True)，按 base/connector/board/topology/order/workspace/solver 拆分
 ├── legacy_bridge.py    # M1/M2 快照、Order 与 case01~03 无损投影至 WorkspaceEvidenceV2 / WorkOrderV2（辅以 _legacy_bridge_parts.py）
 ├── catalog/            # ConnectorCatalog(connector-catalog/1，builtins/builtins_ext/registry/onboarding) + 2D 刚体四视角几何引擎
-├── adapters/           # SourceAdapter: jlceda-v2 (+ importlib.resources 内置 assets/export_board_v2.js)、kicad、protel-bom、table-only、parsers
-├── evidence/           # harness-workspace/2 增量 CAS 缓存(cache)、本地信任锚点(workspace)、串联件穿透(tracer)、通断回执(continuity)
-├── solver/             # L1/L2/L3/L4 精确图原语与求解引擎(matching/mcmf/set_cover/l1_bipartite/l2_flow/l3_bnb/engine/matrix)、电气红线(electrical/net_eval/protocols/mechanical)与 UNSAT 诊断(diagnostics/relaxation)
+├── adapters/           # SourceAdapter: jlceda-v2 (+ importlib.resources 内置 assets/export_board_v2.js)、kicad(+ kicad_pcb 纯标准库解析)、protel-bom、table-only、parsers
+├── evidence/           # harness-workspace/2 增量 CAS 缓存(cache)、本地信任锚点(workspace)、串联件穿透(tracer)、通断回执(continuity)、工作区脚手架(scaffold)与高置信度协议推断(role_inference)
+├── solver/             # L1/L2/L3/L4 精确图原语与求解引擎(matching/mcmf/set_cover/l1_bipartite/l2_flow/l3_bnb/engine/matrix/board_diff)、电气红线(electrical/net_eval/protocols/mechanical)与 UNSAT 诊断(diagnostics/relaxation)
 ├── recheck/            # 独立零共享认证复核子包：circuit(Union-Find)、rules(S0-S3)、certificates(对偶/Hall)、verifier（严禁导入 solver）
 ├── providers/          # DeepSeek / OpenAI 兼容(json_schema→tool→json_object 协商) / Local(环回白名单) + http_client + ledger
 ├── order_flow/         # 动态词表(vocabulary)、Schema、规则/LLM 抽取、四层防幻觉审计(audit)、单轮澄清(clarify)、增量对话(dialog/dialog_store)、受控解释(explainer)与评测(eval_v2)
-├── reporting/          # 8+1 件确定性审阅包（bundle/matrix_report/sop_*/viewer_*/wiring_svg*/stock_report/continuity_template）
+├── reporting/          # 8+1 件确定性审阅包（bundle/matrix_report/sop_views/sop_planner/sop_*/viewer_*/wiring_svg*/stock_report/continuity_template）
 │   └── templates/      # 离线静态资源模板（通过 importlib.resources 读取，随包打包，确保生成产物零外链）
-├── cli/                # 模块化命令行子命令（cmd_review/cmd_matrix/cmd_dialog/cmd_catalog/cmd_workspace/cmd_legacy/cmd_mcp/common）与 11 工具 MCP stdio 服务
+├── cli/                # 模块化命令行子命令（cmd_review/cmd_matrix/cmd_dialog/cmd_catalog/cmd_workspace/cmd_legacy/cmd_mcp/common）与 14 工具 MCP stdio 服务
 ├── legacy/             # 冻结的 M1–M4 基线包（snapshot/evidence/m2_snapshot/orders/solver/recheck/workflow/dialog/draft/providers/export/m1_cli/evaluation）
 └── __main__.py         # 统一命令行入口 `python -B -m harness <subcommand>`
 cases/
 ├── case01~03_*.json    # 3 个真实嘉立创 M1 工程案例（冻结，evidence_tier="eda_verified"）
 └── benchmarks/         # 5 套模块化合成工程压力基准（显式标注 evidence_tier="synthetic_benchmark"）
 tests/
-├── test_*.py           # 现行单元测试（83 项）与自动化架构守卫（test_architecture_guards.py，4 项）
+├── test_*.py           # 现行核心单元测试与自动化架构守卫（test_architecture_guards.py，5 项）
 └── legacy/             # M1–M4 冻结基线单元测试与 2,304 组合回归（75 项）
 ```
 
@@ -67,8 +67,8 @@ tests/
 ### 3.1 分层精确求解架构（`harness/solver/`）
 - **L1（单端改针 / 多 GND / 空孔 / 锁空孔 / 非等权 / Top-K）**：`flow.min_cost_bipartite_matching`（最短增广路 + Dijkstra + Johnson 精确整数对偶势能）与 `flow.murty_top_k_matching`（Murty 分区 Top-K）；支持 `allow_fix_miswired_protected` 区分“保护正常电源/地线”与“允许拔除错插在电源孔的故障线”。
 - **L2（双端 `A+B` 不等权改针 / 并联供电载流下界 / 补线或停靠）**：`flow.min_cost_max_flow`（需求平衡循环流归约 + SSP），按分层整数代价向量 `(action_tier, total_weighted_cost, moved_terminals, cycle_complexity, tie_key)` 全局择优。
-- **L3（强耦合约束与复杂拓扑）**：覆盖 Y 型 1 对多分支线束（`len(terminals) >= 3`，`_solve_l3_y_branch` 按各分支端独立执行 L1 最小权匹配并做联合电路规则与 `recheck_v2` 校验）、差分对双绞线归属、`max_moved` + 非等权双预算，采用约束传播 + Branch-and-Bound（以 L1/L2 下界剪枝，默认节点预算 `DEFAULT_L3_NODE_BUDGET = 50000`；预算耗尽无可行解返回 `NEEDS_CONFIRMATION` + `SOLVER_BUDGET_EXHAUSTED` 且绝不落入 `UNSAT`，预算耗尽已得可行解则保留可行解并标记 `optimality_proven=False`）。
-- **L4（多版本矩阵与最小 SKU 线束族覆盖）**：`matrix.compute_compat_matrix` 评估全量 `Host × Target × Harness` 兼容与跨版本误插风险；`matrix.solve_fleet_cover` 调用 `flow.exact_set_cover`（固定点支配归约 + Bitmask B&B），支持 `--avoid-s0-mismating` 自动剔除会引发跨板烧板的线束。
+- **L3（强耦合约束与复杂拓扑）**：覆盖 Y 型 1 对多分支线束（`len(terminals) >= 3`，`_solve_l3_y_branch` 按各分支端独立执行 L1 最小权匹配并做联合电路规则与 `recheck_v2` 校验；由于属分端贪心路径，不再误标 `optimality_proven=True`，而是明确置 `optimality_proven=False`）、差分对双绞线归属、`max_moved` + 非等权双预算，采用约束传播 + Branch-and-Bound（排序与剪枝现与 `order.cost_model.objective`（`min_moves` / `min_cost`）对齐，以 L1/L2 下界剪枝，默认节点预算 `DEFAULT_L3_NODE_BUDGET = 50000`，支持 CLI `--l3-node-budget` 与 MCP `l3_node_budget` 传入正整数；预算耗尽无可行解返回 `NEEDS_CONFIRMATION` + `SOLVER_BUDGET_EXHAUSTED` 且绝不落入 `UNSAT`，预算耗尽已得可行解则保留可行解并标记 `optimality_proven=False`）。
+- **L4（多版本矩阵、最小 SKU 线束族与板卡改版对比）**：`matrix.compute_compat_matrix` 评估全量 `Host × Target × Harness` 兼容与跨版本误插风险；`matrix.solve_fleet_cover` 调用 `flow.exact_set_cover`（固定点支配归约 + Bitmask B&B），支持 `--avoid-s0-mismating` 自动剔除会引发跨板烧板的线束；`board_diff.py`（`diff_board_revisions` + `finalize_board_diff_report`，严禁导入 `harness.recheck`）提供零工单板卡改版对比：比对新旧两版目标板引脚电气变更、旧线束插新板 S0/S1 危害、经 `recheck_v2` 认证的最小改针方案及改后反插旧板告警。
 - **精确 UNSAT 诊断（`diagnostics.py`）**：阶段 1 输出紧致 `HallWitness`（`|N(S)| < |S|`）+ QuickXplain 最小冲突板卡子集 + 无源转接板跳线表建议；阶段 2 通过弹性惩罚边输出按工程代价排序的 MCS 松弛建议（换库存 / 提高动针上限 / 开放端别 / 最小解锁孔位）与原子级 MUS。
 
 ### 3.2 分层电气安全红线（`electrical.py`）
@@ -114,21 +114,22 @@ tests/
   - **通用 2.54 mm 排针 / 排母**：`HDR`（`HDR-1XN` / `HDR-2XN`，2–20P）与 `FHDR`（`FHDR-1XN` / `FHDR-2XN`，2–20P，`symmetric_ambiguous=True`）。
   - 支持 `connector-catalog/1` 自定义 JSON 合并（含 `A1..B20`、`SHIELD` 等字母数字孔号）；MPN / LCSC 编号 / 封装别名均可检索；`check_mating` 校验公母、孔数、节距与键位配对。
 - **一句话 / AI 安全接入自定义连接器（`onboarding.py`）**：
-  - 支持通过 MCP 第 11 个工具 `register_connector`（`readOnlyHint=false`）或 CLI `harness catalog add` / `harness catalog draft-from-eda`（从嘉立创 `export.json` 或 KiCad `.kicad_net` 抽取焊盘/引脚生成结构化草案与 `needs_confirmation` 列表）将任意自定义连接器写入 `connector-catalog/1` JSON（可选绑定 `workspace.json` 的 `catalogs` 列表），随后即可直接被 `check_mating` / `resolve_connector_view` / `review_harness` 使用。
-  - **安全红线**：写入路径严格受 `PROTECTED_OUTPUT_DIR` 写保护；动态接入规格强制打标 `evidence_tier="user_declared"`；未显式提供已核对 `views`（或 `polarized=False`）时默认强制 `symmetric_ambiguous=True` 并附告警，绝不靠模型猜测视角方向。
+  - 支持通过 MCP `draft_connector_from_eda`（`readOnlyHint=true`）或 CLI `harness catalog draft-from-eda` 从嘉立创 `export.json` 或 KiCad `.kicad_net`/`.kicad_pcb` 自动抽取连接器几何草案，剔除机械固定脚并归一化竖放单排行号（`rows=1`、`row=1`、`col=1..N`），再由 MCP `register_connector`（`readOnlyHint=false`）或 CLI `harness catalog add` 将自定义连接器写入 `connector-catalog/1` JSON（可选绑定 `workspace.json` 的 `catalogs` 列表），随后即可直接被 `check_mating` / `resolve_connector_view` / `review_harness` 使用。
+  - **安全红线**：`register_connector` 与 `workspace_init` 写入路径严格受 `PROTECTED_OUTPUT_DIR` 写保护；动态接入规格强制打标 `evidence_tier="user_declared"`；未显式提供已核对 `views`（或 `polarized=False`）时默认强制 `symmetric_ambiguous=True` 并附告警，绝不靠模型猜测视角方向。
 - **几何换算与防呆保护**：`verify_pcb_pad_geometry` 以整数 µm 校验顶/底层贴装镜像与 0/90/180/270° 旋转（已用 M1 `exports/mainA/export.json` 真实焊盘坐标核对通过）；`resolve_visual_position` 支持 4 个观察面（`mounting_surface / solder_side / mating_face / wire_side`）× 4 个参考边（`left / right / top / bottom`）。无防呆对称封装（如通用排针/排母、`KF301` 或缺省视角的用户声明连接器）一律返回 `ambiguous_orientation=True` 并拒绝仅凭视角解析，强制要求丝印 1 脚或物理孔号。
 
 ### 4.2 多源 EDA 适配器（`harness/adapters/`）
 | 适配器 | 输入 | 证据等级 | 要点 |
 | --- | --- | --- | --- |
 | `jlceda-v2` | 现行多页多 PCB 导出脚本 `tools/export_board_v2.js`（`board-export/2`），兼容读取 M1/M2 冻结脚本 `tools/export_board.js` 产出的 `board-export/1` | `eda_verified` | 多页原理图合并、多 PCB 须显式指定（否则 `AMBIGUOUS_PCB`）、BOM/MPN/LCSC/DNP、网表 SHA-256、原理图 JSON / Protel2 / PCB 三路网络交叉核验 |
-| `kicad` | `.kicad_net`（纯 Python S-expression）+ CSV/JSON 角色表 | `eda_verified` | `unconnected-(…)` 识别为 NC，支持 DNP |
+| `kicad` | `.kicad_net` + 同目录同名 `.kicad_pcb`（或 `workspace.json` `"pcb"` 字段，纯标准库 S-expression 解析）+ CSV/JSON 角色表 | `eda_verified` | `unconnected-(…)` 识别为 NC，支持 DNP；`.kicad_pcb` 解析器件层别/坐标/旋转与焊盘坐标（屏幕 Y 轴翻转至几何坐标系），解锁 KiCad 2D 刚体几何与底层镜像防反校验 |
 | `protel-bom` | 通用 Protel2 `.net`（Altium / JLCEDA / OrCAD）+ CSV BOM | `eda_verified` | 字母数字位号与引脚（如 `J101-A1`、`U_MCU1-PB12`） |
 | `table-only` | CSV / JSON 针表 | **`table_only`** | 恒标 `geometry_verified=False`，不冒充 EDA 证据 |
 
 ### 4.3 增量 CAS 证据引擎（`harness/evidence/`）
 - `harness-workspace/2` 清单按板卡独立生成 `BoardArtifactV2`，缓存键包含源文件摘要、适配器版本与 Catalog 摘要；单板变更仅重验该板，其余命中缓存。缓存文件须有本地信任锚点（`UNAPPROVED_ARTIFACT` 防篡改）。
 - **板内链路穿透追踪**：从连接器焊盘穿透串联电阻 / 0 Ω / 磁珠 / 保险丝至终端 IC 引脚；旁路去耦电容、TVS/ESD、测试点；不穿越 DNP 器件，也不会把上拉/下拉电阻误穿入电源/地轨。与针表不一致即 `TOPOLOGY_CONFLICT` / `ENDPOINT_NET`，要求人工确认。
+- **工作区初始化与 `roles.csv` 协议预填硬门禁（`scaffold.py` / `role_inference.py`）**：`workspace_init`（MCP）/ `workspace init`（CLI）从 EDA 导出生成 `workspace.json`、`harness_*.json` 与 `roles_*.csv`；`role_inference.py` 基于网络名、引脚名与穿透终端引脚高置信度预填协议与方向并标记 `confirm_status = SUGGESTED_CONFIRM`，**绝不猜测电压/载流**（保留 `TODO` 占位）；须人工核对并将 `confirm_status` 改为 `CONFIRMED` 后才可绑定 `role_table`，否则 `parse_role_table` 确定性抛出 `UNCONFIRMED_ROLE_TABLE` 硬拦截。
 - **台架通断回执**：`continuity-receipt/1` 导入后，通断等级按 `unmeasured → partial → measured` 诚实升级；出现断路、超阻或未声明短路则为 `failed`。审阅包附带可直接回导入的 `continuity_receipt_template.json`。
 
 ---
@@ -149,7 +150,7 @@ tests/
 ## 6. 工程交付物与 CLI 快速上手
 
 ### 6.1 审阅包内容（`export_review_bundle`，原子写出）
-`audit_summary.json`（含各文件 SHA-256）、`compat_matrix.md/.csv`（Before→After 矩阵 + 跨版本误插 S0/S1/S2 分级）、`rework_sop.md/.html`（料号、插合面 vs 线侧双视角、锁孔与电源/地禁动红框、置换环退插步序、改前高危警示、通断点检表）、`wiring_viewer.html`（单文件离线交互：Before/After/Diff、四视角切换、板版本切换、点击针脚弹出证据链抽屉）、`stock_recommendation.md`、`continuity_receipt_template.json`。
+`audit_summary.json`（含各文件 SHA-256）、`compat_matrix.md/.csv`（Before→After 矩阵 + 跨版本误插 S0/S1/S2 分级）、`rework_sop.md/.html`（料号、`resolve_connector_views` 过滤 `mechanical_only` 固定脚并按真实物理 `x_um` 排序的插合面 vs 线侧双视角、锁孔与电源/地禁动红框、置换环退插步序、展示 `AWG` 与 `terminal_parts` 压接端子料号并在异线径对调时给出告警、改前高危警示、通断点检表）、`wiring_viewer.html`（单文件离线交互：Before/After/Diff、四视角切换、板版本切换、点击针脚弹出证据链抽屉）、`stock_recommendation.md`、`continuity_receipt_template.json`。
 
 ### 6.2 命令（统一以 `python -B -m harness` 为前缀）
 退出码：`0` PASS/REPIN、`1` 基准认证失败、`2` 参数/IO/复核失败、`3` UNSAT、`4` NEEDS_CONFIRMATION。
@@ -158,11 +159,14 @@ tests/
 # 全链路基准：3 个 eda_verified 真实 M1 案例 + 5 套 synthetic_benchmark（期望 8/8 认证通过）
 python -B -m harness benchmark
 
-# 真实 M1 工程证据：求解 + 独立复核 + 工程摘要
-python -B -m harness review --case cases/case02_repin.json
+# 真实 M1 工程证据：求解 + 独立复核 + 工程摘要（支持 --l3-node-budget <N>）
+python -B -m harness review --case cases/case02_repin.json [--l3-node-budget <N>]
 
-# 一键审阅包（report 支持 --out-dir 与 --report-dir 别名；review 与 dialog confirm 使用 --report-dir）
-python -B -m harness report --case cases/case02_repin.json --out-dir <输出目录>
+# 零工单板卡改版对比工作流（支持 --l3-node-budget <N>）
+python -B -m harness diff-boards --host <h> --old-target <old> --new-target <new> [--l3-node-budget <N>] --json
+
+# 一键审阅包（report 支持 --out-dir 与 --report-dir 别名及 --l3-node-budget；review 与 dialog confirm 使用 --report-dir）
+python -B -m harness report --case cases/case02_repin.json --out-dir <输出目录> [--l3-node-budget <N>]
 python -B -m harness report --scenario industrial_16pin_mixed --report-dir <输出目录>
 
 # 多版本矩阵与最小线束族
@@ -175,11 +179,12 @@ python -B -m harness catalog view B4B-XH-A --face mounting_surface --key boss_ri
 python -B -m harness catalog draft-from-eda exports/mainA/export.json --ref J1 --json
 python -B -m harness catalog add --out out/custom_catalog.json --part MY-CONN-4P --series MY-SERIES --gender header --circuits 4 --pitch-mm 2.54 --json
 
-# MCP 自检与服务（11 工具，17/17 checks）
+# MCP 自检与服务（14 工具，19/19 checks）
 python -B -m harness mcp --doctor
 python -B -m harness mcp
 
-# 增量工单对话与通断回执导入
+# 工作区脚手架、增量工单对话与通断回执导入
+python -B -m harness workspace init --out-dir out/my_ws --host main=exports/mainA --target sub=exports/subB0 --harness-id H01 --json
 python -B -m harness dialog start --order-id T01 --text "<工单文本>"
 python -B -m harness workspace import-continuity <receipt.json>
 
@@ -207,8 +212,8 @@ python -B -m harness legacy regress --suite dialog
 - `synthetic_benchmark` 为工程压力基准，不对应任何真实产品，不得作为真实板卡结论引用。
 - `fleet --scenario fleet_set_cover_matrix --avoid-s0-mismating` 返回退出码 `3`（INFEASIBLE）属预期：共享胶壳在 5V/12V 反接板间使全部库存线束触发 S0 过滤；不带该开关则 4 个 SKU 覆盖 6 组板卡并标注 S0 误插风险。
 - `python -B -m harness legacy replay --run runs/orders/T08-m3-accept/r003` 在 M4 及后续 HEAD 上返回 `1`，根因是 M4 变更了旧版解析源码致 `_engine_id()` 与 M3 录制时不同（需按 [里程碑验收与历史回放手册](milestones-and-replay.md) 从 `runs/m4/remediation/history/m3` 归档目录回放），与现行主包无关。
-- **L3 搜索节点预算截断语义**（默认 `50000` 节点）：预算耗尽且未找到可行解时返回 `NEEDS_CONFIRMATION`（附 `SOLVER_BUDGET_EXHAUSTED`），严禁静默落入 `UNSAT` 或伪造 `HallWitness`；预算耗尽但已找到可行解时保留可行解并显式标记 `optimality_proven=False`（全局最优性尚未获数学证明）。
-- **Y 型多分支当前求解范围**：`_solve_l3_y_branch` 当前按各分支端独立执行 L1 最小权匹配并做联合电路规则与 `recheck_v2` 校验，尚未实现跨分支双端联合全局优化。
+- **L3 搜索节点预算与目标对齐语义**（默认 `50000` 节点，可通过 CLI `--l3-node-budget` 或 MCP `l3_node_budget` 配置）：L3 B&B 排序与剪枝现与 `order.cost_model.objective`（`min_moves` / `min_cost`）对齐；预算耗尽且未找到可行解时返回 `NEEDS_CONFIRMATION`（附 `SOLVER_BUDGET_EXHAUSTED`），严禁静默落入 `UNSAT` 或伪造 `HallWitness`；预算耗尽但已找到可行解时保留可行解并显式标记 `optimality_proven=False`（全局最优性尚未获数学证明）。
+- **Y 型多分支当前求解范围**：`_solve_l3_y_branch` 当前按各分支端独立执行 L1 最小权匹配（分端贪心路径）并做联合电路规则与 `recheck_v2` 校验，尚未实现跨分支双端联合全局优化，因此不再误标 `optimality_proven=True`，而是明确置 `optimality_proven=False`。
 
 ## 7. 异机交接复验（2026-12-06，新机器）
 

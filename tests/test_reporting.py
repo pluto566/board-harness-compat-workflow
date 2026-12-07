@@ -13,6 +13,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from cases.benchmarks import list_scenarios, load_scenario
+from harness.catalog import ConnectorCatalog
 from harness.contracts import (
     ACTION_TIER_REPIN_BOTH,
     ACTION_TIER_REPIN_SINGLE_END,
@@ -51,6 +52,7 @@ from harness.reporting import (
     render_stock_recommendation_md,
     render_wiring_svg,
     render_wiring_viewer_html,
+    resolve_connector_views,
 )
 from harness.legacy_bridge import load_v1_case_order
 
@@ -806,8 +808,9 @@ class ReportingSuiteAndBundleTests(unittest.TestCase):
             self.assertIn("H01-W3", pills_m1)
             _assert_header_key_clearance(svg_m1, f"m1-{face}")
         sop_m1_html = render_rework_sop_html(ws_m1, ord_m1, res_m1, proof_m1)
-        self.assertIn("← 线侧镜像读针方向 (右→左，1 脚在右侧)", sop_m1_html)
-        self.assertNotIn("← 线侧镜像读针方向 (左→右)", sop_m1_html)
+        self.assertIn("← 读针方向 (右→左，1 脚在右侧)", sop_m1_html)
+        self.assertIn("→ 线侧镜像读针方向 (左→右，1 脚在左侧)", sop_m1_html)
+        self.assertNotIn("← 线侧镜像读针方向 (右→左，1 脚在右侧)", sop_m1_html)
 
         # 2. industrial_16pin_mixed: W02 S0 PWR_GND_SHORT highlight (even if finding only carries net_names/cavity)
         #    + W09/W10/W12/W13/W14/W15 2-cycles zero overlap with S0! W01/W02/W04 + SOP mirrored reading text
@@ -857,6 +860,113 @@ class ReportingSuiteAndBundleTests(unittest.TestCase):
         self.assertIn("← 线侧镜像读针方向 (右→左，1 脚在右侧)", sop16_html)
         self.assertIn("→ 读针方向 (左→右，1 脚在左侧)", sop16_html)
         self.assertNotIn("← 线侧镜像读针方向 (左→右)", sop16_html)
+
+    def test_resolve_connector_views_filters_mechanical_and_orders_by_physical_x_um(self) -> None:
+        catalog = ConnectorCatalog.builtin()
+        sm04 = catalog.lookup("SM04B-SRSS-TB")
+        b6b = catalog.lookup("B6B-XH-A")
+        phr4 = catalog.lookup("PHR-4")
+        b4b = catalog.lookup("B4B-XH-A")
+        assert sm04 and b6b and phr4 and b4b
+
+        sm_views = resolve_connector_views(sm04)
+        self.assertEqual(sm_views["mating_face"]["order"], ["1", "2", "3", "4"])
+        self.assertEqual(sm_views["wire_side"]["order"], ["4", "3", "2", "1"])
+        self.assertNotIn("5", sm_views["mating_face"]["order"])
+        self.assertNotIn("6", sm_views["mating_face"]["order"])
+
+        b6_views = resolve_connector_views(b6b)
+        self.assertEqual(b6_views["mating_face"]["order"], ["6", "5", "4", "3", "2", "1"])
+        self.assertEqual(b6_views["wire_side"]["order"], ["1", "2", "3", "4", "5", "6"])
+
+        ph_views = resolve_connector_views(phr4)
+        self.assertEqual(tuple(ph_views["mating_face"]["order"]), ("4", "3", "2", "1"))
+        self.assertEqual(tuple(ph_views["wire_side"]["order"]), ("1", "2", "3", "4"))
+
+        xh_views = resolve_connector_views(b4b)
+        self.assertEqual(tuple(xh_views["mating_face"]["order"]), ("4", "3", "2", "1"))
+        self.assertEqual(tuple(xh_views["wire_side"]["order"]), ("1", "2", "3", "4"))
+
+    def test_heterogeneous_awg_cycle_renders_terminal_part_awg_and_mismatch_warning(self) -> None:
+        ws_m1, ord_m1, res_m1, proof_m1, _ = self._make_m1_repin_artifacts()
+        base_h = ws_m1.get_harness("H01")
+        sol = res_m1.primary_solution
+        assert sol is not None
+
+        def _override_awg(topo: HarnessTopologyV2) -> HarnessTopologyV2:
+            new_conds = tuple(
+                ConductorV2(
+                    conductor_id=c.conductor_id,
+                    terminals=c.terminals,
+                    awg=18 if c.conductor_id.endswith("W2") else (22 if c.conductor_id.endswith("W3") else c.awg),
+                    rated_current_ma=c.rated_current_ma,
+                    length_mm=c.length_mm,
+                    twisted_pair_group=c.twisted_pair_group,
+                    shield_of=c.shield_of,
+                    repin_cost_weight=c.repin_cost_weight,
+                    wire_color=c.wire_color,
+                    signal_hint=c.signal_hint,
+                )
+                for c in topo.conductors
+            )
+            return HarnessTopologyV2(
+                harness_id=topo.harness_id,
+                ends=topo.ends,
+                conductors=new_conds,
+                source=topo.source,
+                continuity_tier=topo.continuity_tier,
+                stock_qty=topo.stock_qty,
+                unit_cost_cents=topo.unit_cost_cents,
+            )
+
+        before_mix = _override_awg(base_h)
+        after_mix = _override_awg(sol.candidate.topology)
+        ws_mix = WorkspaceEvidenceV2(
+            snapshot_id=ws_m1.snapshot_id,
+            source=ws_m1.source,
+            boards=ws_m1.boards,
+            connectors=ws_m1.connectors,
+            inventory=(before_mix,),
+            protected_signals=ws_m1.protected_signals,
+            scope=ws_m1.scope,
+            evidence_tier=ws_m1.evidence_tier,
+            trust_verified=ws_m1.trust_verified,
+        )
+        sol_mix = SolveSolutionV2(
+            rank=sol.rank,
+            harness_id=sol.harness_id,
+            verdict=sol.verdict,
+            action_tier=sol.action_tier,
+            total_cost=sol.total_cost,
+            moved_terminals=sol.moved_terminals,
+            cycle_complexity=sol.cycle_complexity,
+            candidate=CandidateWiringV2(ws_mix.snapshot_id, sol.harness_id, after_mix, sol.moves, ord_m1.order_id),
+            moves=sol.moves,
+            compatible_boards=sol.compatible_boards,
+        )
+        res_mix = SolveResultV2(
+            verdict="REPIN",
+            snapshot_id=ws_mix.snapshot_id,
+            order_id=ord_m1.order_id,
+            solutions=(sol_mix,),
+            before_hazards=res_m1.before_hazards,
+            after_hazards=res_m1.after_hazards,
+        )
+        steps = plan_rework_steps(before_mix, after_mix, sol.moves, catalog=ws_mix.connector_catalog_map())
+        self.assertEqual(len(steps), 3)
+        self.assertTrue(all(st.terminal_part == "SXH-001T-P0.6" for st in steps))
+        self.assertEqual([st.awg for st in steps], [18, 22, 18])
+        self.assertTrue(all("异线径对调告警" in st.awg_mismatch_warning and "AWG18 / AWG22" in st.awg_mismatch_warning for st in steps))
+
+        sop_html = render_rework_sop_html(ws_mix, ord_m1, res_mix, proof_m1)
+        sop_md = render_rework_sop_md(ws_mix, ord_m1, res_mix, proof_m1)
+        _assert_valid_offline_html(self, sop_html)
+        for text in (sop_html, sop_md):
+            self.assertIn("AWG18 / SXH-001T-P0.6", text)
+            self.assertIn("AWG22 / SXH-001T-P0.6", text)
+            self.assertIn("异线径告警", text)
+            self.assertIn("异线径对调告警", text)
+            self.assertIn("AWG18 / AWG22", text)
 
 
 if __name__ == "__main__":

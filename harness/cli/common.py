@@ -72,9 +72,10 @@ def solve_and_recheck(
     candidate_dir: Path | None = None,
     *,
     backend: str = "stdlib_exact",
+    l3_node_budget: int | None = None,
 ) -> tuple[SolveResultV2, RecheckProofV2]:
     """Run deterministic solve_v2, atomically persist candidate.json, and certify with recheck_v2."""
-    solve_result = solve_v2(workspace, order, backend=backend)
+    solve_result = solve_v2(workspace, order, backend=backend, l3_node_budget=l3_node_budget)
     primary = solve_result.primary_solution
     if primary is None:
         proof = recheck_v2(workspace, order, None, solve_result, raise_on_fail=False)

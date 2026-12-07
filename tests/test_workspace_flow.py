@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from harness.adapters import parse_role_table
 from harness.cli import EXIT_NEEDS_CONFIRMATION, EXIT_OK, build_parser, main
 from harness.evidence import (
     apply_candidate_to_workspace,
@@ -238,16 +239,36 @@ class WorkspaceInitScaffoldTests(unittest.TestCase):
             self.assertEqual(harness_json["ends"][0]["housing_part"], "SHR-04V-S-B")
             self.assertEqual(harness_json["ends"][1]["housing_part"], "XHP-4")
 
-            # Verify draft roles CSV preserves TODO placeholders and real traced device pins
+            # Verify draft roles CSV has semi-auto prefill (SUGGESTED_CONFIRM / AUTO_SAFE / TODO) & preserves TODO volts
             with (out_dir / "roles_simplefoc.csv").open("r", encoding="utf-8", newline="") as fh:
                 rows = list(csv.DictReader(fh))
             # CN1 has 6 electrical cavities, CN2 has 4 electrical cavities (mechanical tabs excluded)
             self.assertEqual(len(rows), 10)
             by_pin = {(r["connector_ref"], r["cavity"]): r for r in rows}
+            self.assertEqual(by_pin[("CN2", "1")]["confirm_status"], "AUTO_SAFE")
             self.assertEqual(by_pin[("CN2", "3")]["net_name"], "SDA")
-            self.assertEqual(by_pin[("CN2", "3")]["protocol"], "TODO")
+            self.assertEqual(by_pin[("CN2", "3")]["protocol"], "I2C")
+            self.assertEqual(by_pin[("CN2", "3")]["role"], "sda")
+            self.assertEqual(by_pin[("CN2", "3")]["confirm_status"], "SUGGESTED_CONFIRM")
             self.assertEqual(by_pin[("CN2", "3")]["voltage_nom_mv"], "TODO")
+            self.assertEqual(by_pin[("CN2", "3")]["max_tolerant_mv"], "TODO")
+            self.assertEqual(by_pin[("CN2", "3")]["current_ma"], "TODO")
+            self.assertEqual(by_pin[("CN1", "3")]["protocol"], "TODO")
+            self.assertEqual(by_pin[("CN1", "3")]["confirm_status"], "TODO")
             self.assertIn("U1.5", by_pin[("CN2", "2")]["device_pins"])
+
+            # Binding unconfirmed draft roles CSV must fail closed with UNCONFIRMED_ROLE_TABLE
+            with self.assertRaises(ConfirmationRequiredV2) as role_ctx:
+                parse_role_table(out_dir / "roles_simplefoc.csv")
+            self.assertEqual(role_ctx.exception.issue.code, "UNCONFIRMED_ROLE_TABLE")
+
+            ws_obj = strict_json_object(ws_manifest.read_bytes(), "ws-bind-unconfirmed")
+            ws_obj["boards"][0]["role_table"] = "roles_simplefoc.csv"
+            unconf_ws = out_dir / "ws_unconfirmed.json"
+            atomic_write_json(unconf_ws, ws_obj)
+            with self.assertRaises(ConfirmationRequiredV2) as ws_role_ctx:
+                load_workspace_manifest(unconf_ws)
+            self.assertEqual(ws_role_ctx.exception.issue.code, "UNCONFIRMED_ROLE_TABLE")
 
             # Generated workspace.json loads cleanly with load_workspace_manifest
             loaded = load_workspace_manifest(ws_manifest)
@@ -279,6 +300,70 @@ class WorkspaceInitScaffoldTests(unittest.TestCase):
             self.assertEqual(summary["boards"][1]["adapter"], "kicad")
             loaded = load_workspace_manifest(Path(summary["workspace_manifest"]))
             self.assertEqual(loaded.workspace.get_board("sensor").source_adapter, "kicad")
+
+            # Verify peer IC pin name inference on anonymous nets and CONFIRMED/SUGGESTED_CONFIRM gate
+            anon_net = """(export (version "E")
+  (components
+    (comp (ref "J1") (value "Conn_01x06") (footprint "Connector_JST:JST_XH_B6B-XH-A_1x06_P2.50mm_Vertical"))
+    (comp (ref "U1") (value "MCU") (footprint "Package_QFP:LQFP-48"))
+  )
+  (nets
+    (net (code "1") (name "GND") (node (ref "J1") (pin "1")) (node (ref "U1") (pin "1") (pinfunction "VSS")))
+    (net (code "2") (name "$4N1") (node (ref "J1") (pin "2")) (node (ref "U1") (pin "2") (pinfunction "USART1_TX")))
+    (net (code "3") (name "CAN_H") (node (ref "J1") (pin "3")) (node (ref "U1") (pin "3")))
+    (net (code "4") (name "RS485_A") (node (ref "J1") (pin "4")) (node (ref "U1") (pin "4")))
+    (net (code "5") (name "SWDIO") (node (ref "J1") (pin "5")) (node (ref "U1") (pin "5")))
+    (net (code "6") (name "NRST") (node (ref "J1") (pin "6")) (node (ref "U1") (pin "6")))
+  )
+)"""
+            anon_net_path = tmp_dir / "anon_node.kicad_net"
+            anon_net_path.write_text(anon_net, encoding="utf-8")
+            anon_out = tmp_dir / "anon_ws"
+            anon_sum = init_workspace_scaffold(
+                anon_out,
+                host_specs=[f"anon={anon_net_path}"],
+                harness_id="H_ANON",
+            )
+            self.assertEqual(anon_sum["boards"][0]["suggested_rows"], 5)
+            self.assertEqual(anon_sum["boards"][0]["todo_rows"], 0)
+            with (anon_out / "roles_anon.csv").open("r", encoding="utf-8", newline="") as fh:
+                arows = {r["cavity"]: r for r in csv.DictReader(fh)}
+            self.assertEqual((arows["2"]["protocol"], arows["2"]["role"], arows["2"]["confirm_status"]), ("UART", "tx", "SUGGESTED_CONFIRM"))
+            self.assertEqual((arows["3"]["protocol"], arows["3"]["role"]), ("CAN", "can_h"))
+            self.assertEqual((arows["4"]["protocol"], arows["4"]["role"]), ("RS485", "a"))
+            self.assertEqual((arows["5"]["protocol"], arows["5"]["role"]), ("SWD", "swdio"))
+            self.assertEqual((arows["6"]["protocol"], arows["6"]["role"]), ("RESET", "reset"))
+
+            # Confirming every non-AUTO_SAFE row allows parse_role_table to pass
+            confirmed_csv = anon_out / "roles_confirmed.csv"
+            with (anon_out / "roles_anon.csv").open("r", encoding="utf-8", newline="") as fh_in:
+                reader = list(csv.DictReader(fh_in))
+                fieldnames = list(reader[0].keys())
+            with confirmed_csv.open("w", encoding="utf-8", newline="") as fh_out:
+                w = csv.DictWriter(fh_out, fieldnames=fieldnames, lineterminator="\n")
+                w.writeheader()
+                for row in reader:
+                    if row["confirm_status"] != "AUTO_SAFE":
+                        row["voltage_nom_mv"] = "3300"
+                        row["max_tolerant_mv"] = "3600"
+                        row["current_ma"] = "20"
+                        row["confirm_status"] = "CONFIRMED"
+                    w.writerow(row)
+            parsed_ok = parse_role_table(confirmed_csv)
+            self.assertEqual(parsed_ok["by_pin"]["J1.2"]["protocol"], "UART")
+
+            # Even with voltage/current filled, confirm_status=SUGGESTED_CONFIRM must still be blocked
+            unconfirmed_sug = anon_out / "roles_still_suggested.csv"
+            with confirmed_csv.open("r", encoding="utf-8", newline="") as fh_in:
+                rows_c = list(csv.DictReader(fh_in))
+            rows_c[1]["confirm_status"] = "SUGGESTED_CONFIRM"
+            with unconfirmed_sug.open("w", encoding="utf-8", newline="") as fh_out:
+                w = csv.DictWriter(fh_out, fieldnames=fieldnames, lineterminator="\n")
+                w.writeheader()
+                w.writerows(rows_c)
+            with self.assertRaises(ConfirmationRequiredV2) as sug_ctx:
+                parse_role_table(unconfirmed_sug)
+            self.assertEqual(sug_ctx.exception.issue.code, "UNCONFIRMED_ROLE_TABLE")
 
         for protected_rel in ("fixtures/bad_ws", "exports/bad_ws", "harness/bad_ws", "tests/bad_ws", ".git/bad_ws", "."):
             with self.subTest(protected=protected_rel):

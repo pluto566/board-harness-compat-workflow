@@ -16,7 +16,7 @@ from ..legacy_bridge import load_v1_case_order
 from ..order_flow import render_engineering_summary
 from ..recheck import recheck_v2, write_candidate_v2
 from ..reporting import export_review_bundle
-from ..solver import solve_fleet_cover, solve_v2
+from ..solver import diff_board_revisions, finalize_board_diff_report, solve_fleet_cover, solve_v2
 from .common import (
     EXIT_BENCHMARK_FAIL,
     EXIT_ERROR,
@@ -67,6 +67,7 @@ def _cmd_review(args: argparse.Namespace) -> int:
         order,
         cand_dir,
         backend=getattr(args, "backend", "stdlib_exact"),
+        l3_node_budget=getattr(args, "l3_node_budget", None),
     )
     if getattr(args, "candidate_out", None) and solve_result.primary_solution is not None:
         # Also ensure exact requested filename if different from candidate.json
@@ -132,6 +133,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         order,
         out_dir,
         backend=getattr(args, "backend", "stdlib_exact"),
+        l3_node_budget=getattr(args, "l3_node_budget", None),
     )
     if not recheck_proof.passed:
         return _emit_error(f"独立复核失败: {recheck_proof.detail}", as_json=args.json, code="RECHECK_FAILED")
@@ -312,3 +314,51 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
         print("-" * len(header))
         print(f"总计: {sum(1 for e in entries if e['ok'])}/{len(entries)} 通过独立认证 (all_passed={all_ok})")
     return EXIT_OK if all_ok else EXIT_BENCHMARK_FAIL
+
+
+def _cmd_diff_boards(args: argparse.Namespace) -> int:
+    workspace, _ = _load_workspace_source(args)
+    host_id = args.host
+    if not host_id:
+        hosts = [b.board_id for b in workspace.boards if b.role == "host"]
+        if len(hosts) == 1:
+            host_id = hosts[0]
+        elif not hosts and workspace.boards:
+            host_id = workspace.boards[0].board_id
+        else:
+            raise ValueError("请通过 --host 指定主板 ID")
+
+    movable_ends: list[str] | None = None
+    if getattr(args, "movable_ends", None):
+        movable_ends = [p.strip() for p in args.movable_ends.split(",") if p.strip()] or None
+
+    diff_base, order = diff_board_revisions(
+        workspace,
+        host_id,
+        args.old_target,
+        args.new_target,
+        harness_id=getattr(args, "harness", None),
+        host_connector_ref=getattr(args, "host_conn", None),
+        target_connector_ref=getattr(args, "target_conn", None),
+        host_end_id=getattr(args, "host_end", None),
+        target_end_id=getattr(args, "target_end", None),
+        movable_ends=movable_ends,
+    )
+    solve_result, recheck_proof = solve_and_recheck(
+        workspace,
+        order,
+        l3_node_budget=getattr(args, "l3_node_budget", None),
+    )
+    if not recheck_proof.passed:
+        return _emit_error(
+            f"独立复核失败: {recheck_proof.detail}",
+            as_json=args.json,
+            code="RECHECK_FAILED",
+        )
+
+    report = finalize_board_diff_report(workspace, diff_base, order, solve_result, recheck_proof)
+    if args.json:
+        _emit_json(report)
+    else:
+        print(report["summary_markdown"])
+    return VERDICT_EXIT_CODES.get(solve_result.verdict, EXIT_ERROR)

@@ -26,7 +26,7 @@ from .cmd_export import _cmd_export_jlceda
 from .cmd_legacy import _cmd_legacy, run_legacy_cli
 from .cmd_matrix import _cmd_fleet, _cmd_matrix
 from .cmd_mcp import _cmd_mcp
-from .cmd_review import _cmd_benchmark, _cmd_report, _cmd_review
+from .cmd_review import _cmd_benchmark, _cmd_diff_boards, _cmd_report, _cmd_review
 from .cmd_workspace import _cmd_workspace
 from .common import (
     EXIT_BENCHMARK_FAIL,
@@ -72,6 +72,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_evidence_args(p_rev)
     _add_order_args(p_rev)
     p_rev.add_argument("--backend", default="stdlib_exact", help="求解后端（默认 stdlib_exact）")
+    p_rev.add_argument("--l3-node-budget", type=int, default=None, help="L3 分支定界最大搜索节点预算（默认 50000）")
     p_rev.add_argument("--candidate-out", default=None, help="候选线序 JSON 输出路径")
     p_rev.add_argument("--report-dir", default=None, help="导出完整审阅包目录（含 HTML/SVG/SOP/矩阵）")
     p_rev.add_argument("--json", action="store_true", help="输出结构化 JSON")
@@ -116,6 +117,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="审阅包输出目录（支持 --out-dir / --report-dir）",
     )
     p_rep.add_argument("--backend", default="stdlib_exact", help="求解后端")
+    p_rep.add_argument("--l3-node-budget", type=int, default=None, help="L3 分支定界最大搜索节点预算（默认 50000）")
     p_rep.add_argument("--with-fleet", action="store_true", help="同时计算并附加最小 SKU 线束族 Set Cover 方案")
     p_rep.add_argument("--avoid-s0-mismating", action="store_true", help="Set Cover 启用防 S0 误插过滤")
     p_rep.add_argument("--json", action="store_true", help="输出结构化 JSON")
@@ -317,6 +319,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--keep-temp", action="store_true", help="保留临时工作目录便于排查")
     p_exp.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_exp.set_defaults(handler=_cmd_export_jlceda)
+
+    # 12. diff-boards
+    p_diff = sub.add_parser("diff-boards", help="对比同一主板下新旧版本子板针脚差异并审查线束改针与反插风险")
+    _add_evidence_args(p_diff)
+    p_diff.add_argument("--host", default=None, help="主板 ID（默认自动推断唯一主板）")
+    p_diff.add_argument("--old-target", required=True, help="旧版目标板卡 ID")
+    p_diff.add_argument("--new-target", required=True, help="新版目标板卡 ID")
+    p_diff.add_argument("--harness", default=None, help="指定库存线束 ID（默认自动择优）")
+    p_diff.add_argument("--host-conn", default=None, help="主板连接器位号（默认自动推断）")
+    p_diff.add_argument("--target-conn", default=None, help="目标板连接器位号（默认自动推断）")
+    p_diff.add_argument("--host-end", default=None, help="主板端别（默认自动推断）")
+    p_diff.add_argument("--target-end", default=None, help="目标板端别（默认自动推断）")
+    p_diff.add_argument("--movable-ends", default=None, help="允许改针端别（逗号分隔，默认仅目标端）")
+    p_diff.add_argument("--l3-node-budget", type=int, default=None, help="L3 分支定界最大搜索节点预算（默认 50000）")
+    p_diff.add_argument("--json", action="store_true", help="输出结构化 JSON")
+    p_diff.set_defaults(handler=_cmd_diff_boards)
 
     return parser
 

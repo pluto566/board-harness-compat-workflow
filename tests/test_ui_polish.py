@@ -43,7 +43,9 @@ class UiPolishTests(unittest.TestCase):
             vb = root.attrib.get("viewBox", "")
             self.assertRegex(vb, r"^0 0 360 \d+$", f"Unexpected mini SVG viewBox: {vb!r}")
 
-        self.assertIn("← 线侧镜像读针方向 (右→左，1 脚在右侧)", sop_html)
+        self.assertIn("← 读针方向 (右→左，1 脚在右侧)", sop_html)
+        self.assertIn("→ 线侧镜像读针方向 (左→右，1 脚在左侧)", sop_html)
+        self.assertNotIn("← 线侧镜像读针方向 (右→左，1 脚在右侧)", sop_html)
         details_html = _extract_details_block(sop_html)
         self.assertIn(
             "python -B -m harness workspace import-continuity &lt;导出的json路径&gt; --candidate candidate.json",

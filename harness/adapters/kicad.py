@@ -15,6 +15,7 @@ from .base import (
     ParsedPin,
     build_board_artifact,
 )
+from .kicad_pcb import KiCadPcbFootprint, parse_kicad_pcb
 
 
 def parse_sexpr(text: str, source: str = "kicad_net") -> list[Any]:
@@ -96,6 +97,7 @@ class KiCadNetAdapter:
         source_path: Path,
         *,
         board_id: str,
+        pcb_path: Path | None = None,
         **_: Any,
     ) -> ParsedBoardGraph:
         net_path = Path(source_path)
@@ -201,23 +203,51 @@ class KiCadNetAdapter:
                     require(net_name not in nets_mut, "DUPLICATE_NET", str(net_path), f"重复网络 {net_name}")
                     nets_mut[net_name] = members
 
+        digests: dict[str, str] = {"kicad_net": sha256_bytes(raw)}
+        pcb_footprints: dict[str, KiCadPcbFootprint] = {}
+        resolved_pcb = Path(pcb_path) if pcb_path is not None else net_path.with_suffix(".kicad_pcb")
+        if pcb_path is not None or resolved_pcb.is_file():
+            pcb_footprints, pcb_sha = parse_kicad_pcb(resolved_pcb)
+            digests["kicad_pcb"] = pcb_sha
+
         components: dict[str, ParsedComponent] = {}
         for ref in sorted(set(comp_meta) | set(pins_by_comp)):
             meta = comp_meta.get(ref, {})
+            fp = pcb_footprints.get(ref)
+            merged_pins: list[ParsedPin] = []
+            seen_pin_nums: set[str] = set()
+            for pin in pins_by_comp.get(ref, ()):
+                seen_pin_nums.add(pin.pin_number)
+                if fp is not None and pin.pin_number in fp.pads:
+                    px, py = fp.pads[pin.pin_number]
+                    merged_pins.append(ParsedPin(
+                        pin_number=pin.pin_number, pin_name=pin.pin_name, net=pin.net,
+                        no_connected=pin.no_connected, pin_type=pin.pin_type, x_um=px, y_um=py,
+                    ))
+                else:
+                    merged_pins.append(pin)
+            if fp is not None:
+                for pad_num, (px, py) in fp.pads.items():
+                    if pad_num not in seen_pin_nums:
+                        merged_pins.append(ParsedPin(pin_number=pad_num, no_connected=True, x_um=px, y_um=py))
             pins = sorted(
-                pins_by_comp.get(ref, ()),
+                merged_pins,
                 key=lambda p: (0, int(p.pin_number)) if p.pin_number.isdigit() else (1, p.pin_number),
             )
             components[ref] = ParsedComponent(
                 designator=ref,
                 name=meta.get("value", ""),
                 value=meta.get("value", ""),
-                footprint=meta.get("footprint", ""),
+                footprint=meta.get("footprint", "") or (fp.footprint if fp else ""),
                 mpn=meta.get("mpn", ""),
                 lcsc=meta.get("lcsc", ""),
                 manufacturer=meta.get("manufacturer", ""),
                 dnp=bool(meta.get("dnp", False)),
                 add_into_bom=not bool(meta.get("dnp", False)),
+                layer=fp.layer if fp else "top",
+                rotation_deg=fp.rotation_deg if fp else 0,
+                x_um=fp.x_um if fp else 0,
+                y_um=fp.y_um if fp else 0,
                 pins=tuple(pins),
             )
 
@@ -228,7 +258,7 @@ class KiCadNetAdapter:
             components=components,
             nets={k: tuple(sorted(v)) for k, v in sorted(nets_mut.items())},
             net_by_pin=net_by_pin,
-            digests={"kicad_net": sha256_bytes(raw)},
+            digests=digests,
             editor_version=f"KiCad-netlist-{version}" if version else "KiCad",
             project_identity={"kicad_net_version": version},
         )

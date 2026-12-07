@@ -13,6 +13,7 @@ from ..adapters.parsers import _GND_NET_RE, _NC_NET_RE, _SHIELD_NET_RE, _parse_r
 from ..catalog.registry import ConnectorCatalog
 from ..contracts import SCHEMA_HARNESS_INVENTORY_V2, SCHEMA_WORKSPACE_V2
 from ..io_utils import ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json
+from .role_inference import collect_peer_pin_names, infer_signal_role
 from .tracer import trace_connector_pin
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -22,7 +23,7 @@ PROTECTED_DIR_NAMES: tuple[str, ...] = (
 )
 _ROLE_CSV_HEADER = (
     "connector_ref", "cavity", "net_name", "device_pins", "series_components",
-    "protocol", "role", "voltage_nom_mv", "max_tolerant_mv", "current_ma", "signal", "notes",
+    "protocol", "role", "voltage_nom_mv", "max_tolerant_mv", "current_ma", "signal", "notes", "confirm_status",
 )
 
 
@@ -102,11 +103,18 @@ def _copy_if_different(src: Path, dst: Path) -> None:
 
 def _copy_board_sources(
     out_root: Path, board_id: str, adapter_name: str, source_path: Path,
-) -> tuple[str, str | None, list[str]]:
+) -> tuple[str, str | None, str | None, list[str]]:
     if adapter_name == "kicad":
         dst_rel = f"boards/{board_id}/{source_path.name}"
         _copy_if_different(source_path, out_root / dst_rel)
-        return dst_rel, None, [dst_rel]
+        written = [dst_rel]
+        pcb_rel: str | None = None
+        sibling_pcb = source_path.with_suffix(".kicad_pcb")
+        if sibling_pcb.is_file():
+            pcb_rel = f"boards/{board_id}/{sibling_pcb.name}"
+            _copy_if_different(sibling_pcb, out_root / pcb_rel)
+            written.append(pcb_rel)
+        return dst_rel, None, pcb_rel, written
 
     src_dir = source_path if source_path.is_dir() else source_path.parent
     export_src = (source_path / "export.json") if source_path.is_dir() else source_path
@@ -126,7 +134,7 @@ def _copy_board_sources(
         sums_rel = f"boards/{board_id}/export/SHA256SUMS"
         _copy_if_different(sums_src, out_root / sums_rel)
         written.append(sums_rel)
-    return export_rel, net_rel, written
+    return export_rel, net_rel, None, written
 
 
 def _electrical_cavities(graph: ParsedBoardGraph, item: DiscoveredConnector) -> list[tuple[str, str]]:
@@ -143,12 +151,13 @@ def _electrical_cavities(graph: ParsedBoardGraph, item: DiscoveredConnector) -> 
     return result
 
 
-def _render_roles_csv(graph: ParsedBoardGraph, discovered: list[DiscoveredConnector]) -> tuple[str, int]:
-    """Generate draft `roles_<board_id>.csv` with TODO placeholders for unconfirmed roles/voltages."""
+def _render_roles_csv(graph: ParsedBoardGraph, discovered: list[DiscoveredConnector]) -> tuple[str, int, int]:
+    """Generate draft `roles_<board_id>.csv` with high-confidence protocol hints and confirmation gates."""
     buf = io.StringIO(newline="")
     writer = csv.writer(buf, lineterminator="\n")
     writer.writerow(_ROLE_CSV_HEADER)
     todo_rows = 0
+    suggested_rows = 0
 
     for item in discovered:
         pin_map = graph.components[item.designator].pin_map()
@@ -158,28 +167,38 @@ def _render_roles_csv(graph: ParsedBoardGraph, discovered: list[DiscoveredConnec
             if not pin.no_connected and net_name != "NC":
                 traced = trace_connector_pin(graph, item.designator, pad_num)
                 dev_pins, series_comps = ";".join(traced.device_pins), ";".join(traced.series_components)
+                peer_names = collect_peer_pin_names(graph, traced.device_pins)
             else:
-                dev_pins, series_comps = "", ""
+                dev_pins, series_comps, peer_names = "", "", ()
 
+            note_parts: list[str] = []
             if pin.no_connected or _NC_NET_RE.match(net_name):
-                proto, role_val, v_nom, v_tol, curr, sig = "NC", "nc", "", "", "", "NC"
+                proto, role_val, v_nom, v_tol, curr, sig, cstatus = "NC", "nc", "", "", "", "NC", "AUTO_SAFE"
             elif _SHIELD_NET_RE.match(net_name) or _SHIELD_NET_RE.match(pin.pin_name):
-                proto, role_val, v_nom, v_tol, curr, sig = "SHIELD", "chassis_shield", "0", "0", "TODO", "SHIELD"
+                proto, role_val, v_nom, v_tol, curr, sig, cstatus = "SHIELD", "chassis_shield", "0", "0", "", "SHIELD", "AUTO_SAFE"
             elif _GND_NET_RE.match(net_name):
-                proto, role_val, v_nom, v_tol, curr, sig = "GND", "gnd", "0", "0", "TODO", "GND"
+                proto, role_val, v_nom, v_tol, curr, sig, cstatus = "GND", "gnd", "0", "0", "", "GND", "AUTO_SAFE"
             elif (rail_mv := _parse_rail_voltage_mv(net_name)) is not None:
-                proto, role_val, v_nom, v_tol, curr, sig = "PWR", "TODO", str(rail_mv), str(rail_mv), "TODO", net_name
+                proto, role_val, v_nom, v_tol, curr, sig, cstatus = "PWR", "TODO", str(rail_mv), str(rail_mv), "TODO", net_name, "SUGGESTED_CONFIRM"
+            elif (inferred := infer_signal_role(net_name, pin_name=pin.pin_name, peer_pin_names=peer_names)) is not None:
+                proto, role_val, v_nom, v_tol, curr, sig, cstatus = (
+                    inferred.protocol, inferred.role, "TODO", "TODO", "TODO", inferred.signal, "SUGGESTED_CONFIRM",
+                )
+                note_parts.append(f"由 {inferred.source} 高置信预填，请核对电平/耐压/电流后改为 CONFIRMED")
             else:
-                proto, role_val, v_nom, v_tol, curr, sig = "TODO", "TODO", "TODO", "TODO", "TODO", net_name
+                proto, role_val, v_nom, v_tol, curr, sig, cstatus = "TODO", "TODO", "TODO", "TODO", "TODO", net_name, "TODO"
 
-            note = "" if item.catalog_spec is not None else "连接器未命中内置知识库，需人工确认料号与线序"
-            if "TODO" in (proto, role_val, v_nom, v_tol, curr):
+            if item.catalog_spec is None:
+                note_parts.append("连接器未命中内置知识库，需人工确认料号与线序")
+            if cstatus == "TODO":
                 todo_rows += 1
+            elif cstatus == "SUGGESTED_CONFIRM":
+                suggested_rows += 1
             writer.writerow((
                 item.designator, cav_id, net_name, dev_pins, series_comps,
-                proto, role_val, v_nom, v_tol, curr, sig, note,
+                proto, role_val, v_nom, v_tol, curr, sig, "；".join(note_parts), cstatus,
             ))
-    return buf.getvalue(), todo_rows
+    return buf.getvalue(), todo_rows, suggested_rows
 
 
 def _pick_connector_pair(
@@ -291,9 +310,9 @@ def init_workspace_scaffold(
         parsed_graphs[bid] = (graph, discovered)
         discovered_map[bid] = [c.to_dict() for c in discovered]
 
-        rel_source, rel_net, copied = _copy_board_sources(out_root, bid, adapter_name, src_path)
+        rel_source, rel_net, rel_pcb, copied = _copy_board_sources(out_root, bid, adapter_name, src_path)
         generated_files.extend(copied)
-        csv_text, todo_rows = _render_roles_csv(graph, discovered)
+        csv_text, todo_rows, suggested_rows = _render_roles_csv(graph, discovered)
         roles_rel = f"roles_{bid}.csv"
         atomic_write_bytes(out_root / roles_rel, csv_text.encode("utf-8"))
         generated_files.append(roles_rel)
@@ -305,8 +324,11 @@ def init_workspace_scaffold(
         for conn in discovered:
             if conn.catalog_spec is None:
                 pending_confirmations.append(f"板卡 {bid}.{conn.designator} ({conn.part_number}) 未命中内置连接器知识库")
-        if todo_rows > 0:
-            pending_confirmations.append(f"{roles_rel} 含 {todo_rows} 行 TODO 电气角色/电压占位，人工核对补全后请在 workspace.json 绑定 role_table")
+        if todo_rows > 0 or suggested_rows > 0:
+            pending_confirmations.append(
+                f"{roles_rel} 含 {todo_rows} 行 TODO 与 {suggested_rows} 行 SUGGESTED_CONFIRM，"
+                "请人工核对电压/电流/方向并将 confirm_status 改为 CONFIRMED 后再在 workspace.json 绑定 role_table"
+            )
 
         bentry: dict[str, Any] = {
             "board_id": bid, "family": bid, "revision": "rev1",
@@ -314,14 +336,17 @@ def init_workspace_scaffold(
         }
         if rel_net:
             bentry["netlist"] = rel_net
+        if rel_pcb:
+            bentry["pcb"] = rel_pcb
         if graph.pcb_name:
             bentry["pcb_name"] = graph.pcb_name
         boards_manifest.append(bentry)
         board_summaries.append({
             "board_id": bid, "role": role_name, "adapter": adapter_name,
-            "pcb_name": graph.pcb_name or None, "source": rel_source, "netlist": rel_net,
+            "pcb_name": graph.pcb_name or None, "source": rel_source, "netlist": rel_net, "pcb": rel_pcb,
             "role_table_draft": roles_rel, "component_count": len(graph.components),
-            "net_count": len(graph.nets), "connector_count": len(discovered), "todo_rows": todo_rows,
+            "net_count": len(graph.nets), "connector_count": len(discovered),
+            "todo_rows": todo_rows, "suggested_rows": suggested_rows,
         })
 
     host_id = parsed_specs[0][1]

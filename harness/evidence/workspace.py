@@ -129,7 +129,7 @@ def parse_harness_topology(data: dict[str, Any], source: str) -> HarnessTopology
 
 def _collect_board_rel_files(root: Path, entry: dict[str, Any]) -> list[str]:
     paths: list[str] = []
-    for key in ("source", "netlist", "bom", "role_table"):
+    for key in ("source", "netlist", "bom", "role_table", "pcb"):
         val = entry.get(key)
         if not val:
             continue
@@ -140,6 +140,10 @@ def _collect_board_rel_files(root: Path, entry: dict[str, Any]) -> list[str]:
                     paths.append(child.relative_to(root).as_posix())
         else:
             paths.append(Path(val).as_posix())
+    if not entry.get("pcb") and entry.get("adapter") == "kicad" and entry.get("source"):
+        sibling_pcb = (root / entry["source"]).with_suffix(".kicad_pcb")
+        if sibling_pcb.is_file():
+            paths.append(sibling_pcb.relative_to(root).as_posix())
     return sorted(set(paths))
 
 
@@ -222,6 +226,8 @@ def load_workspace_manifest(
                 options["netlist_path"] = ws_root / bentry["netlist"]
             if bentry.get("bom"):
                 options["bom_path"] = ws_root / bentry["bom"]
+            if bentry.get("pcb"):
+                options["pcb_path"] = ws_root / bentry["pcb"]
             if bentry.get("pcb_name"):
                 options["pcb_name"] = bentry["pcb_name"]
             if bentry.get("pcb_uuid"):

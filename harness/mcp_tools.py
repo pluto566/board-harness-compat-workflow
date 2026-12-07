@@ -12,12 +12,8 @@ from cases.benchmarks import list_scenarios, load_scenario
 
 from .catalog import ConnectorCatalog, resolve_visual_position
 from .cli.common import (
-    M1_BENCHMARK_CASES,
-    _compute_order_matrix_cells,
-    _default_connector_refs,
-    _load_order_for_review,
-    _load_workspace_source,
-    solve_and_recheck,
+    M1_BENCHMARK_CASES, _compute_order_matrix_cells, _default_connector_refs,
+    _load_order_for_review, _load_workspace_source, solve_and_recheck,
 )
 from .contracts import FleetCoverResultV2
 from .evidence import workspace_continuity_status
@@ -31,6 +27,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 PROTECTED_DIR_NAMES: tuple[str, ...] = (
     "fixtures", "exports", "pintable", "eval", "cases", "harness", "tools", "tests", "docs", ".git", ".github",
 )
+
+def _budget_kw(ns: argparse.Namespace) -> dict[str, int]:
+    return {"l3_node_budget": ns.l3_node_budget} if ns.l3_node_budget is not None else {}
 
 
 class InvalidToolParamsError(ValueError):
@@ -47,10 +46,7 @@ class ToolExecutionError(RuntimeError):
         self.extra = extra or {}
 
     def to_payload(self) -> dict[str, Any]:
-        payload: dict[str, Any] = {"ok": False, "error_code": self.error_code, "error": self.message}
-        if self.extra:
-            payload.update(self.extra)
-        return payload
+        return {"ok": False, "error_code": self.error_code, "error": self.message, **self.extra}
 
 
 def _opt_str(args: dict[str, Any], key: str) -> str | None:
@@ -78,6 +74,14 @@ def _req_int(args: dict[str, Any], key: str) -> int:
 
 def _opt_int(args: dict[str, Any], key: str, default: int) -> int:
     return default if (key not in args or args[key] is None) else _req_int(args, key)
+
+
+def _opt_pos_int(args: dict[str, Any], key: str) -> int | None:
+    if (val := args.get(key)) is None:
+        return None
+    if isinstance(val, bool) or not isinstance(val, int) or val < 1:
+        raise InvalidToolParamsError(f"参数 {key!r} 必须为 >= 1 的整数")
+    return val
 
 
 def _opt_bool(args: dict[str, Any], key: str, default: bool = False) -> bool:
@@ -138,6 +142,7 @@ def _build_review_namespace(args: dict[str, Any]) -> argparse.Namespace:
         backend=_opt_str(args, "backend") or "stdlib_exact",
         with_fleet=_opt_bool(args, "with_fleet", False),
         avoid_s0_mismating=_opt_bool(args, "avoid_s0_mismating", False),
+        l3_node_budget=_opt_pos_int(args, "l3_node_budget"),
     )
 
 
@@ -253,7 +258,7 @@ def tool_review_harness(args: dict[str, Any]) -> dict[str, Any]:
     ns, workspace, order, _, pending = _prepare_review(args, error_code="REVIEW_INPUT_ERROR")
     if pending is not None:
         return pending
-    solve_result, recheck_proof = solve_and_recheck(workspace, order, backend=ns.backend)
+    solve_result, recheck_proof = solve_and_recheck(workspace, order, backend=ns.backend, **_budget_kw(ns))
     if not recheck_proof.passed:
         raise ToolExecutionError("RECHECK_FAILED", f"独立复核失败，严禁放行: {recheck_proof.detail}", extra={"recheck_proof": recheck_proof.to_dict()})
     return {
@@ -304,7 +309,7 @@ def tool_generate_report(args: dict[str, Any]) -> dict[str, Any]:
         pending["exported"] = False
         return pending
 
-    solve_result, recheck_proof = solve_and_recheck(workspace, order, None, backend=ns.backend)
+    solve_result, recheck_proof = solve_and_recheck(workspace, order, None, backend=ns.backend, **_budget_kw(ns))
     if not recheck_proof.passed:
         raise ToolExecutionError("RECHECK_FAILED", f"独立复核失败，拒绝导出审阅包: {recheck_proof.detail}", extra={"recheck_proof": recheck_proof.to_dict()})
 
@@ -339,6 +344,7 @@ _REVIEW_PROPS: dict[str, Any] = {
     "workspace": {"type": "string", "description": "V2 harness-workspace/2 清单 JSON 路径"},
     "v1_snapshot": {"type": "string", "description": "M1/M2 快照目录路径"},
     "backend": {"type": "string", "default": "stdlib_exact", "description": "求解后端"},
+    "l3_node_budget": {"type": "integer", "minimum": 1, "description": "L3 B&B 最大搜索节点预算"},
 }
 
 _RO_ANN: dict[str, bool] = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}

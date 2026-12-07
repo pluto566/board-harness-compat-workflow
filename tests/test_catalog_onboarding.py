@@ -9,12 +9,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from harness.adapters import KiCadNetAdapter, ParsedPin
 from harness.catalog import (
     ConnectorCatalog,
     draft_connector_from_eda,
     register_connector_spec,
     resolve_visual_position,
 )
+from harness.catalog.eda_geometry import estimate_connector_geometry
 from harness.cli import EXIT_NEEDS_CONFIRMATION, EXIT_OK, main as cli_main
 from harness.evidence import load_workspace_manifest
 from harness.io_utils import ConfirmationRequiredV2, json_bytes
@@ -234,6 +236,151 @@ class OnboardingAndEDADraftTests(unittest.TestCase):
             self.assertEqual(kd["draft"]["evidence_tier"], "user_declared")
             self.assertTrue(kd["draft"]["keying"]["symmetric_ambiguous"])
 
+    def test_vertical_single_row_normalization_and_real_simplefoc_mech_pad_stripping(self) -> None:
+        # 1. Vertical single-row (x constant, 4 y values) -> rows=1, row=1, col=1..4
+        vert_pins = [
+            ParsedPin(pin_number="1", net="SIG1", x_um=10000, y_um=20000),
+            ParsedPin(pin_number="2", net="SIG2", x_um=10000, y_um=17460),
+            ParsedPin(pin_number="3", net="SIG3", x_um=10000, y_um=14920),
+            ParsedPin(pin_number="4", net="GND", x_um=10000, y_um=12380),
+        ]
+        est = estimate_connector_geometry(vert_pins, layer="top", rotation_deg=0)
+        self.assertEqual(est.rows, 1)
+        self.assertEqual(est.circuits, 4)
+        self.assertEqual(est.pitch_um, 2540)
+        self.assertEqual(est.mechanical_pads, [])
+        self.assertEqual([(c["row"], c["col"]) for c in est.cavities], [(1, 1), (1, 2), (1, 3), (1, 4)])
+
+        # 2. Real SimpleFOCShield v4 CN1 (6 electrical + 2 mech 7,8) & CN2 (4 electrical + 2 mech 5,6)
+        sf_export = ROOT / "evidence" / "boards" / "simplefoc_shield_v4" / "export"
+        d_cn1 = draft_connector_from_eda(sf_export, "CN1")
+        self.assertEqual(d_cn1["draft"]["circuits"], 6)
+        self.assertEqual(d_cn1["draft"]["rows"], 1)
+        self.assertEqual(d_cn1["draft"]["pitch_um"], 1000)
+        self.assertEqual(d_cn1["mechanical_pads"], ["7", "8"])
+        cn1_cavs = {c["cavity_id"]: c for c in d_cn1["draft"]["cavities"]}
+        self.assertEqual([(cn1_cavs[str(i)]["row"], cn1_cavs[str(i)]["col"]) for i in range(1, 7)], [(1, i) for i in range(1, 7)])
+        for mpad in ("7", "8"):
+            self.assertTrue(cn1_cavs[mpad]["mechanical_only"])
+            self.assertEqual(cn1_cavs[mpad]["max_crimps"], 0)
+            self.assertEqual(cn1_cavs[mpad]["rated_current_ma"], 0)
+
+        d_cn2 = draft_connector_from_eda(sf_export, "CN2")
+        self.assertEqual(d_cn2["draft"]["circuits"], 4)
+        self.assertEqual(d_cn2["draft"]["rows"], 1)
+        self.assertEqual(d_cn2["draft"]["pitch_um"], 1000)
+        self.assertEqual(d_cn2["mechanical_pads"], ["5", "6"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            reg = register_connector_spec(
+                part_number="SF-CN1-COPY",
+                series="SH",
+                gender="header",
+                circuits=d_cn1["draft"]["circuits"],
+                rows=d_cn1["draft"]["rows"],
+                pitch_um=d_cn1["draft"]["pitch_um"],
+                cavities=d_cn1["draft"]["cavities"],
+                out_path=Path(tmp) / "sf_cat.json",
+            )
+            self.assertEqual(reg["circuits"], 6)
+
+    def test_kicad_pcb_geometry_verification_fcu_bcu_rotations_and_draft(self) -> None:
+        cat = ConnectorCatalog.builtin()
+        sm04 = cat.lookup("SM04B-SRSS-TB")
+        assert sm04 is not None
+        net_text = """(export (version "E")
+  (components
+    (comp (ref "J1") (value "SM04B-SRSS-TB") (footprint "Connector_JST:SM04B-SRSS-TB"))
+    (comp (ref "J_VERT") (value "VERT4") (footprint "Custom:VERT4_CONN"))
+  )
+  (nets
+    (net (code "1") (name "GND") (node (ref "J1") (pin "1")) (node (ref "J_VERT") (pin "1")))
+    (net (code "2") (name "+3V3") (node (ref "J1") (pin "2")) (node (ref "J_VERT") (pin "2")))
+    (net (code "3") (name "SDA") (node (ref "J1") (pin "3")) (node (ref "J_VERT") (pin "3")))
+    (net (code "4") (name "SCL") (node (ref "J1") (pin "4")) (node (ref "J_VERT") (pin "4")))
+  )
+)"""
+        # KiCad screen coords (+Y down): SM04B-SRSS-TB local pads on F.Cu are y_scr = -c.y_um / 1000.
+        # On B.Cu, KiCad mirrors across local X-axis (y_scr negated -> +c.y_um / 1000) and offsets rotation by +180.
+        for layer_name, kicad_layer, frot, use_kicad8 in (
+            ("top", "F.Cu", 0, False),
+            ("top", "F.Cu", 90, True),
+            ("top", "F.Cu", 180, False),
+            ("top", "F.Cu", 270, True),
+            ("bottom", "B.Cu", 180, False),
+            ("bottom", "B.Cu", 270, True),
+        ):
+            with self.subTest(layer=kicad_layer, frot=frot, kicad8=use_kicad8):
+                ref_j1 = '(property "Reference" "J1")' if use_kicad8 else '(fp_text reference "J1")'
+                ref_jv = '(property "Reference" "J_VERT")' if use_kicad8 else '(fp_text reference "J_VERT")'
+                pad_lines = []
+                for c in sm04.cavities:
+                    dx = c.x_um / 1000.0
+                    dy_scr = (c.y_um / 1000.0) if layer_name == "bottom" else (-c.y_um / 1000.0)
+                    pad_lines.append(f'    (pad "{c.default_pad}" smd roundrect (at {dx:.3f} {dy_scr:.3f}) (size 0.6 1.2))')
+                pcb_text = "\n".join([
+                    "(kicad_pcb (version 20240108)",
+                    f'  (footprint "Connector_JST:SM04B-SRSS-TB" (layer "{kicad_layer}") (at 50.0 30.0 {frot})',
+                    f"    {ref_j1}",
+                    *pad_lines,
+                    "  )",
+                    '  (footprint "Custom:VERT4_CONN" (layer "F.Cu") (at 80.0 20.0 0)',
+                    f"    {ref_jv}",
+                    '    (pad "1" thru_hole circle (at 0 0) (size 1.5 1.5))',
+                    '    (pad "2" thru_hole circle (at 0 2.54) (size 1.5 1.5))',
+                    '    (pad "3" thru_hole circle (at 0 5.08) (size 1.5 1.5))',
+                    '    (pad "4" thru_hole circle (at 0 7.62) (size 1.5 1.5))',
+                    '    (pad "MH1" np_thru_hole circle (at 3.0 3.81) (size 2.0 2.0))',
+                    "  )",
+                    ")",
+                ])
+                with tempfile.TemporaryDirectory() as tmp:
+                    tmp_dir = Path(tmp)
+                    net_p = tmp_dir / "board.kicad_net"
+                    pcb_p = tmp_dir / "board.kicad_pcb"
+                    net_p.write_text(net_text, encoding="utf-8")
+                    pcb_p.write_text(pcb_text, encoding="utf-8")
+
+                    art = KiCadNetAdapter().load_board(net_p, board_id="ktest", catalog=cat)
+                    self.assertIn("kicad_pcb", dict(art.digests))
+                    j1_art = art.get_connector("J1")
+                    self.assertTrue(j1_art.geometry_verified)
+                    self.assertEqual(j1_art.layer, layer_name)
+
+                    draft_j1 = draft_connector_from_eda(net_p, "J1")
+                    self.assertEqual(draft_j1["draft"]["circuits"], 4)
+                    self.assertEqual(draft_j1["draft"]["pitch_um"], 1000)
+                    self.assertEqual(draft_j1["mechanical_pads"], ["5", "6"])
+
+                    draft_jv = draft_connector_from_eda(net_p, "J_VERT")
+                    self.assertEqual(draft_jv["draft"]["rows"], 1)
+                    self.assertEqual(draft_jv["draft"]["circuits"], 4)
+                    self.assertEqual(draft_jv["draft"]["pitch_um"], 2540)
+                    self.assertEqual(draft_jv["mechanical_pads"], ["MH1"])
+
+                    if frot == 0 and layer_name == "top":
+                        custom_pcb = tmp_dir / "alt_layout.kicad_pcb"
+                        custom_pcb.write_text(pcb_text, encoding="utf-8")
+                        ws_file = tmp_dir / "ws_pcb.json"
+                        ws_file.write_bytes(json_bytes({
+                            "schema": "harness-workspace/2",
+                            "workspace_id": "kicad-pcb-ws",
+                            "boards": [{
+                                "board_id": "kb", "family": "kb", "revision": "rev1", "role": "host",
+                                "adapter": "kicad", "source": "board.kicad_net", "pcb": "alt_layout.kicad_pcb",
+                            }],
+                            "harnesses": [],
+                        }))
+                        cache_dir = tmp_dir / "cas"
+                        r1 = load_workspace_manifest(ws_file, cache_dir=cache_dir)
+                        self.assertEqual(r1.cache_misses, ("kb",))
+                        self.assertTrue(r1.workspace.get_board("kb").get_connector("J1").geometry_verified)
+                        r2 = load_workspace_manifest(ws_file, cache_dir=cache_dir)
+                        self.assertEqual(r2.cache_hits, ("kb",))
+                        custom_pcb.write_text(pcb_text.replace("50.0 30.0", "55.0 30.0"), encoding="utf-8")
+                        r3 = load_workspace_manifest(ws_file, cache_dir=cache_dir)
+                        self.assertEqual(r3.cache_misses, ("kb",))
+
 
 class CLIMCPIntegrationAndDoctorFallbackTests(unittest.TestCase):
     def test_cli_catalog_add_draft_and_mcp_end_to_end_workspace(self) -> None:
@@ -368,13 +515,15 @@ class CLIMCPIntegrationAndDoctorFallbackTests(unittest.TestCase):
         ):
             doc = run_mcp_doctor()
         self.assertTrue(doc["ok"], doc)
-        self.assertEqual(doc["tool_count"], 11)
-        self.assertEqual(doc["total_checks"], 17)
-        self.assertEqual(doc["passed_count"], 17)
+        self.assertEqual(doc["tool_count"], 14)
+        self.assertEqual(doc["total_checks"], 19)
+        self.assertEqual(doc["passed_count"], 19)
         names = {c["name"] for c in doc["checks"]}
         self.assertIn("smoke:industrial_16pin_mixed_repin", names)
         self.assertIn("smoke:mating_incompatible_guard", names)
         self.assertIn("smoke:register_connector_write_protection", names)
+        self.assertIn("smoke:workspace_init_write_protection", names)
+        self.assertIn("smoke:diff_boards", names)
 
 
 if __name__ == "__main__":

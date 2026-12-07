@@ -148,6 +148,30 @@ class ArchitectureGuardTests(unittest.TestCase):
                 stale.append(py_file.relative_to(ROOT).as_posix())
         self.assertEqual(stale, [], "Stale `harness_v2` references remain in:\n" + "\n".join(stale))
 
+    def test_builtin_catalog_keys_globally_unique(self) -> None:
+        from harness.catalog.builtins import build_builtin_specs
+
+        specs = build_builtin_specs()
+        self.assertGreater(len(specs), 0)
+        by_part: dict[str, list[str]] = {}
+        key_owners: dict[str, set[str]] = {}
+        for spec in specs:
+            norm_pn = spec.part_number.strip().upper()
+            by_part.setdefault(norm_pn, []).append(spec.part_number)
+            keys = [norm_pn]
+            if spec.lcsc_part and spec.lcsc_part.strip():
+                keys.append(spec.lcsc_part.strip().upper())
+            for alias in spec.footprint_aliases:
+                if alias.strip():
+                    keys.append(alias.strip().upper())
+            for k in keys:
+                key_owners.setdefault(k, set()).add(norm_pn)
+
+        dup_parts = {k: v for k, v in by_part.items() if len(v) > 1}
+        self.assertEqual(dup_parts, {}, f"Duplicate builtin part_number entries: {dup_parts}")
+        conflicts = {k: sorted(v) for k, v in key_owners.items() if len(v) > 1}
+        self.assertEqual(conflicts, {}, f"Builtin catalog key/alias conflicts across parts: {conflicts}")
+
 
 if __name__ == "__main__":
     unittest.main()

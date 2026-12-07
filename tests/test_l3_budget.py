@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import unittest
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
+from cases.benchmarks import load_scenario
+from harness.cli import EXIT_NEEDS_CONFIRMATION, EXIT_OK, main as cli_main, solve_and_recheck
 from harness.contracts import (
     BoardArtifactV2,
     BoardConnectorV2,
@@ -26,6 +31,7 @@ from harness.contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
+from harness.io_utils import strict_json_object
 from harness.order_flow import render_engineering_summary
 from harness.recheck import recheck_v2, write_candidate_v2
 from harness.solver import get_backend, register_backend, solve_v2
@@ -334,6 +340,86 @@ class L3BudgetTruncationTests(unittest.TestCase):
         self.assertEqual(custom_res.solver_backend, "custom_two_arg_test")
         self.assertFalse(custom_res.budget_exhausted)
         self.assertTrue(custom_res.optimality_proven)
+
+    def test_l3_objective_min_moves_vs_min_cost(self) -> None:
+        hdr, hsg = _make_connector_spec("XH5-H", "XH", "header", 5, "XH5-P"), _make_connector_spec("XH5-P", "XH", "housing", 5, "XH5-H")
+        can_h = ElectricalAttr("CAN0", "CAN", "can_h", 5000, 0, 5000, 12000, diff_pair_id="CAN0_DIFF", signal_name="CAN_H")
+        can_l = ElectricalAttr("CAN0", "CAN", "can_l", 5000, 0, 5000, 12000, diff_pair_id="CAN0_DIFF", signal_name="CAN_L")
+        gs_out = ElectricalAttr("GS", "GPIO", "out", 3300, 0, 3300, 3600, signal_name="GS", direction="out")
+        gs_in = ElectricalAttr("GS", "GPIO", "in", 3300, 0, 3300, 3600, signal_name="GS", direction="in")
+        host_pins = [_pin("h5", "1", "CAN_H", can_h), _pin("h5", "2", "CAN_L", can_l)] + [_pin("h5", str(i), f"GS_{i}", gs_out) for i in (3, 4, 5)]
+        tgt_pins = [_pin("t5", "1", "CAN_H", can_h), _pin("t5", "2", "CAN_L", can_l)] + [_pin("t5", str(i), f"GS_{i}", gs_in) for i in (3, 4, 5)]
+        # (W01,W03) on CAN gives 4 moves / cost 1020; (W04,W05) on CAN gives 8 moves / cost 80.
+        tp_map, weights = {1: "TP_EXP", 3: "TP_EXP", 4: "TP_CHEAP", 5: "TP_CHEAP"}, {1: 10, 2: 10, 3: 500, 4: 10, 5: 10}
+        stock = HarnessTopologyV2(
+            "H5_OBJ",
+            (HarnessEndV2("A", "XH5-P", "XH-5", "host", "J1", 5), HarnessEndV2("B", "XH5-P", "XH-5", "target", "J1", 5)),
+            tuple(ConductorV2(f"H5-W{i:02d}", (TerminalRef("A", str(i), "J1"), TerminalRef("B", str(i), "J1")), twisted_pair_group=tp_map.get(i), repin_cost_weight=weights[i]) for i in range(1, 6)),
+        )
+        ws = WorkspaceEvidenceV2(
+            "snap-l3-obj", "synth",
+            (_board("h5", "host", "XH5-H", host_pins), _board("t5", "daughter", "XH5-H", tgt_pins)),
+            (hdr, hsg), (stock,), frozenset({"PWR", "GND"}), evidence_tier="synthetic_benchmark",
+        )
+        base_order = WorkOrderV2(
+            "l3-obj-order", "h5", (TargetSpec("t5", "J1", "B"),),
+            inventory_mode="specific", candidate_harnesses=("H5_OBJ",),
+            movable_ends=frozenset({"A", "B"}), protected_signals=frozenset({"PWR", "GND"}),
+        )
+        for obj, exp_moves, exp_cost in (("min_moves", 4, 1020), ("min_cost", 8, 80)):
+            ord_obj = replace(base_order, cost_model=CostModel(objective=obj))
+            res = solve_v2(ws, ord_obj)
+            self.assertEqual((res.verdict, res.solver_level, res.optimality_proven), ("REPIN", "L3", True))
+            assert res.primary_solution is not None
+            self.assertEqual((res.primary_solution.moved_terminals, res.primary_solution.total_cost), (exp_moves, exp_cost))
+            self.assertTrue(recheck_v2(ws, ord_obj, res.primary_solution.candidate, res).passed)
+
+    def test_y_branch_optimality_proven_false_and_explainer(self) -> None:
+        ws, order = load_scenario("y_branch_dual_daughter")
+        res = solve_v2(ws, order)
+        self.assertEqual(res.verdict, "REPIN")
+        self.assertEqual(res.solver_level, "L3")
+        self.assertFalse(res.budget_exhausted)
+        self.assertFalse(res.optimality_proven)
+        self.assertIn("optimality_proven=false", res.reason)
+        self.assertIn("启发式", res.reason)
+
+        proof = recheck_v2(ws, order, res.primary_solution.candidate if res.primary_solution else None, res)
+        self.assertTrue(proof.passed)
+        summary = render_engineering_summary(ws, order, res, proof)
+        self.assertIn("optimality_proven=false", summary)
+        self.assertIn("启发式", summary)
+        self.assertNotIn("预算耗尽", summary)
+
+        unsat_res = solve_v2(ws, replace(order, movable_ends=frozenset()))
+        self.assertEqual(unsat_res.verdict, "UNSAT")
+        self.assertFalse(unsat_res.budget_exhausted)
+        self.assertFalse(unsat_res.optimality_proven)
+
+    def test_cli_l3_node_budget_passthrough(self) -> None:
+        ws, order = _build_l3_twisted_pair_fixture()
+        sr_res, sr_proof = solve_and_recheck(ws, order, l3_node_budget=2)
+        self.assertEqual(sr_res.verdict, "NEEDS_CONFIRMATION")
+        self.assertTrue(sr_res.budget_exhausted)
+        self.assertTrue(sr_proof.passed)
+
+        with patch("harness.cli.cmd_review._load_workspace_source", return_value=(ws, order)):
+            out_buf, err_buf = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                rc_rev = cli_main(["review", "--l3-node-budget", "2", "--json"])
+            self.assertEqual(rc_rev, EXIT_NEEDS_CONFIRMATION, err_buf.getvalue())
+            d_rev = strict_json_object(out_buf.getvalue(), "cli-review-budget")
+            self.assertEqual(d_rev["verdict"], "NEEDS_CONFIRMATION")
+            self.assertTrue(d_rev["solve_result"]["budget_exhausted"])
+            self.assertFalse(d_rev["solve_result"]["optimality_proven"])
+
+            with TemporaryDirectory() as tmp:
+                out_rep, err_rep = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out_rep), contextlib.redirect_stderr(err_rep):
+                    rc_rep = cli_main(["report", "--out-dir", tmp, "--l3-node-budget", "50000", "--json"])
+                self.assertEqual(rc_rep, EXIT_OK, err_rep.getvalue())
+                d_rep = strict_json_object(out_rep.getvalue(), "cli-report-budget")
+                self.assertEqual(d_rep["verdict"], "REPIN")
 
 
 if __name__ == "__main__":

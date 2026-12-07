@@ -1,4 +1,4 @@
-"""Extended MCP tools: compat_matrix, fleet_cover, dialog_step, import_continuity, export_jlceda."""
+"""Extended MCP tools: compat_matrix, fleet_cover, dialog_step, import_continuity, export_jlceda, catalog & workflow."""
 
 from __future__ import annotations
 
@@ -423,6 +423,7 @@ EXT_TOOL_HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
 }
 
 from .mcp_tools_catalog import CATALOG_TOOL_DEFINITIONS, CATALOG_TOOL_HANDLERS  # noqa: E402
+from .mcp_tools_workflow import WORKFLOW_TOOL_DEFINITIONS, WORKFLOW_TOOL_HANDLERS  # noqa: E402
 
-EXT_TOOL_DEFINITIONS.extend(CATALOG_TOOL_DEFINITIONS)
-EXT_TOOL_HANDLERS.update(CATALOG_TOOL_HANDLERS)
+EXT_TOOL_DEFINITIONS.extend([*CATALOG_TOOL_DEFINITIONS, *WORKFLOW_TOOL_DEFINITIONS])
+EXT_TOOL_HANDLERS.update({**CATALOG_TOOL_HANDLERS, **WORKFLOW_TOOL_HANDLERS})

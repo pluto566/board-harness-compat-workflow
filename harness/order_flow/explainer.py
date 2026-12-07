@@ -90,6 +90,9 @@ def render_engineering_summary(
             [
                 "- **预算与最优性提示**: L3 节点预算耗尽，已返回经安全验证的可行解，"
                 "全局最优性尚未获数学证明 (`optimality_proven=false`)"
+                if solve_result.budget_exhausted
+                else "- **启发式与最优性提示**: 当前使用 Y 型多分支分端匹配启发式求解，"
+                "跨分支全局最优性尚未获数学证明 (`optimality_proven=false`)"
             ]
             if solve_result.verdict in ("PASS", "REPIN") and not solve_result.optimality_proven
             else []

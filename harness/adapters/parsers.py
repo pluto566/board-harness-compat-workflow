@@ -180,33 +180,60 @@ def _opt_int_from_text(val: Any) -> int | None:
     raise ValueError(f"期望整数，收到 {val!r}")
 
 
+_UNCONFIRMED_ROLE_STATUSES = frozenset({"TODO", "SUGGESTED_CONFIRM"})
+_REQUIRED_ROLE_COLS = ("protocol", "role", "voltage_nom_mv", "max_tolerant_mv", "current_ma")
+
+
+def _validate_role_row(row: Mapping[str, Any], loc: str) -> None:
+    status = str(row.get("confirm_status") or "").strip().upper()
+    if status in _UNCONFIRMED_ROLE_STATUSES:
+        raise ConfirmationRequiredV2(
+            "UNCONFIRMED_ROLE_TABLE",
+            loc,
+            f"角色表存在未确认行 (confirm_status={status})，请人工核对电气参数并将 confirm_status 改为 CONFIRMED",
+        )
+    for col in _REQUIRED_ROLE_COLS:
+        if str(row.get(col) or "").strip().upper() == "TODO":
+            raise ConfirmationRequiredV2(
+                "UNCONFIRMED_ROLE_TABLE",
+                loc,
+                f"角色表存在未确认占位 {col}=TODO，请人工核对补全后再加载",
+            )
+
+
 def parse_role_table(role_source: Path | Mapping[str, Any] | None) -> dict[str, Any]:
     """Load optional pin/net electrical role overrides from JSON or CSV."""
     if role_source is None:
         return {"by_pin": {}, "by_net": {}}
     if isinstance(role_source, Mapping):
         if "by_pin" in role_source or "by_net" in role_source:
-            return {
-                "by_pin": dict(role_source.get("by_pin", {})),
-                "by_net": dict(role_source.get("by_net", {})),
-            }
-        return {"by_pin": {}, "by_net": dict(role_source)}
+            by_pin = dict(role_source.get("by_pin", {}))
+            by_net = dict(role_source.get("by_net", {}))
+        else:
+            by_pin, by_net = {}, dict(role_source)
+        for k, v in (*by_pin.items(), *by_net.items()):
+            if isinstance(v, Mapping):
+                _validate_role_row(v, f"role_table[{k}]")
+        return {"by_pin": by_pin, "by_net": by_net}
 
     path = Path(role_source)
     raw = path.read_bytes()
     if path.suffix.lower() == ".json":
         obj = strict_json_object(raw, str(path))
-        return {
-            "by_pin": dict(obj.get("by_pin", {})),
-            "by_net": dict(obj.get("by_net", {})),
-        }
+        by_pin = dict(obj.get("by_pin", {}))
+        by_net = dict(obj.get("by_net", {}))
+        for k, v in (*by_pin.items(), *by_net.items()):
+            if isinstance(v, Mapping):
+                _validate_role_row(v, f"{path}#{k}")
+        return {"by_pin": by_pin, "by_net": by_net}
 
     text = raw.decode("utf-8-sig")
     reader = csv.DictReader(io.StringIO(text, newline=""))
-    by_pin: dict[str, dict[str, Any]] = {}
-    by_net: dict[str, dict[str, Any]] = {}
-    for row in reader:
+    by_pin = {}
+    by_net = {}
+    for row_idx, row in enumerate(reader, start=2):
         cleaned = {k.strip(): (v.strip() if isinstance(v, str) else v) for k, v in row.items() if k}
+        _validate_role_row(cleaned, f"{path}:{row_idx}")
         conn = cleaned.get("connector") or cleaned.get("connector_ref") or ""
         cav = cleaned.get("cavity") or cleaned.get("cavity_id") or cleaned.get("pin") or ""
         net = cleaned.get("net") or cleaned.get("net_name") or ""

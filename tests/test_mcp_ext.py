@@ -21,13 +21,17 @@ from harness.mcp_server import serve_stdio
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _call_mcp(tool_name: str, arguments: dict[str, object]) -> tuple[dict[str, object], bool]:
+def _call_mcp_raw(tool_name: str, arguments: dict[str, object]) -> dict[str, object]:
     req = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool_name, "arguments": arguments}}
     stdin = io.BytesIO(json.dumps(req, ensure_ascii=False).encode("utf-8") + b"\n")
     stdout = io.BytesIO()
     rc = serve_stdio(stdin=stdin, stdout=stdout)
     assert rc == 0
-    resp = json.loads(stdout.getvalue().decode("utf-8").splitlines()[0])
+    return json.loads(stdout.getvalue().decode("utf-8").splitlines()[0])
+
+
+def _call_mcp(tool_name: str, arguments: dict[str, object]) -> tuple[dict[str, object], bool]:
+    resp = _call_mcp_raw(tool_name, arguments)
     res = resp["result"]
     return json.loads(res["content"][0]["text"]), bool(res.get("isError", False))
 
@@ -266,6 +270,91 @@ class MCPExtendedToolsTests(unittest.TestCase):
             self.assertTrue(res["ok"])
             self.assertEqual(mock_exp.call_args.args[1], out_dir.resolve())
 
+    def test_l3_node_budget_validation_and_truncation(self) -> None:
+        from tests.test_l3_budget import _build_l3_twisted_pair_fixture
+
+        for bad_val in (0, -2, True, "5"):
+            raw_resp = _call_mcp_raw("review_harness", {"case_path": "cases/case01_reuse.json", "l3_node_budget": bad_val})
+            self.assertEqual(raw_resp["error"]["code"], -32602, bad_val)
+
+        ws, order = _build_l3_twisted_pair_fixture()
+        with patch("harness.mcp_tools._load_workspace_source", return_value=(ws, order)):
+            res, is_err = _call_mcp("review_harness", {"l3_node_budget": 1})
+        self.assertFalse(is_err, res)
+        self.assertEqual(res["verdict"], "NEEDS_CONFIRMATION")
+        self.assertTrue(res["solve_result"]["budget_exhausted"])
+        self.assertFalse(res["solve_result"]["optimality_proven"])
+        self.assertEqual(res["solve_result"]["issues"][0]["code"], "SOLVER_BUDGET_EXHAUSTED")
+        self.assertTrue(res["recheck_proof"]["passed"])
+
+    def test_workflow_tools_draft_workspace_init_and_diff_boards(self) -> None:
+        # 1. draft_connector_from_eda on exports/mainA
+        draft_res, draft_err = _call_mcp("draft_connector_from_eda", {"source_path": "exports/mainA", "connector_ref": "J1"})
+        self.assertFalse(draft_err, draft_res)
+        self.assertTrue(draft_res["ok"])
+        self.assertEqual(draft_res["connector_ref"], "J1")
+        self.assertEqual(draft_res["draft"]["pitch_um"], 2500)
+        self.assertEqual(draft_res["draft"]["evidence_tier"], "user_declared")
+        self.assertTrue(draft_res["draft"]["keying"]["symmetric_ambiguous"])
+
+        bad_draft, bad_draft_err = _call_mcp("draft_connector_from_eda", {"source_path": "exports/mainA", "connector_ref": "NO_SUCH"})
+        self.assertTrue(bad_draft_err)
+        self.assertEqual(bad_draft["error_code"], "EDA_DRAFT_ERROR")
+
+        # 2. workspace_init write protection + normal generation + overwrite guard
+        blk_ws, blk_ws_err = _call_mcp(
+            "workspace_init",
+            {"out_dir": "fixtures/bad_ws", "host_specs": ["mainA=exports/mainA"], "target_specs": ["subB1=exports/subB1"]},
+        )
+        self.assertTrue(blk_ws_err)
+        self.assertEqual(blk_ws["error_code"], "PROTECTED_OUTPUT_DIR")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws_dir = Path(tmp) / "ws_out"
+            init_res, init_err = _call_mcp(
+                "workspace_init",
+                {
+                    "out_dir": str(ws_dir),
+                    "host_specs": ["mainA=exports/mainA"],
+                    "target_specs": ["subB1=exports/subB1"],
+                    "harness_id": "H01",
+                },
+            )
+            self.assertFalse(init_err, init_res)
+            self.assertTrue(init_res["ok"])
+            self.assertEqual(init_res["harness_id"], "H01")
+            self.assertTrue((ws_dir / "workspace.json").is_file())
+            self.assertTrue((ws_dir / "harness_H01.json").is_file())
+            self.assertTrue((ws_dir / "roles_mainA.csv").is_file())
+            self.assertTrue((ws_dir / "roles_subB1.csv").is_file())
+
+            dup_res, dup_err = _call_mcp(
+                "workspace_init",
+                {"out_dir": str(ws_dir), "host_specs": ["mainA=exports/mainA"], "target_specs": ["subB1=exports/subB1"]},
+            )
+            self.assertTrue(dup_err)
+            self.assertEqual(dup_res["error_code"], "WORKSPACE_EXISTS")
+
+        # 3. diff_boards on M1 mainA subB0 -> subB1
+        diff_res, diff_err = _call_mcp(
+            "diff_boards",
+            {"host_board_id": "mainA", "old_target_id": "subB0", "new_target_id": "subB1", "harness_id": "H01"},
+        )
+        self.assertFalse(diff_err, diff_res)
+        self.assertEqual(diff_res["verdict"], "REPIN")
+        self.assertEqual(diff_res["solve_result"]["solutions"][0]["moved_terminals"], 2)
+        self.assertTrue(diff_res["recheck_proof"]["passed"])
+        self.assertEqual(diff_res["diff_summary"]["changed_cavities"], ["2", "3"])
+        self.assertFalse(diff_res["after_on_old_target_hazard"]["compatible"])
+        self.assertIn("subB0", diff_res["summary_markdown"])
+        self.assertIn("subB1", diff_res["summary_markdown"])
+
+        bad_bgt = _call_mcp_raw(
+            "diff_boards",
+            {"host_board_id": "mainA", "old_target_id": "subB0", "new_target_id": "subB1", "l3_node_budget": 0},
+        )
+        self.assertEqual(bad_bgt["error"]["code"], -32602)
+
 
 class MCPConfigDoctorAndPackagingTests(unittest.TestCase):
     def test_client_configs_doctor_and_pyproject(self) -> None:
@@ -288,10 +377,10 @@ class MCPConfigDoctorAndPackagingTests(unittest.TestCase):
 
         doc = run_mcp_doctor()
         self.assertTrue(doc["ok"], doc)
-        self.assertEqual(doc["tool_count"], 11)
-        self.assertEqual(doc["total_checks"], 17)
+        self.assertEqual(doc["tool_count"], 14)
+        self.assertEqual(doc["total_checks"], 19)
         self.assertEqual(doc["passed_count"], doc["total_checks"])
-        self.assertIn("11 个确定性工具", all_cfgs["workbuddy"]["notes"])
+        self.assertIn("14 个确定性工具", all_cfgs["workbuddy"]["notes"])
 
         # cmd_mcp compatibility with --doctor & --print-config
         buf = io.StringIO()
@@ -327,6 +416,21 @@ class MCPConfigDoctorAndPackagingTests(unittest.TestCase):
         self.assertEqual(pyproject["project"]["requires-python"], ">=3.12")
         self.assertEqual(pyproject["project"]["scripts"]["harness"], "harness.cli:main")
         self.assertEqual(pyproject["project"]["scripts"]["harness-mcp"], "harness.mcp_server:main")
+
+    def test_doctor_wheel_fallback_14_tools_19_checks(self) -> None:
+        with (
+            patch("harness.mcp_config._has_local_m1_evidence", return_value=False),
+            patch("harness.mcp_tools.M1_BENCHMARK_CASES", ()),
+        ):
+            doc = run_mcp_doctor()
+        self.assertTrue(doc["ok"], doc)
+        self.assertEqual(doc["tool_count"], 14)
+        self.assertEqual(doc["total_checks"], 19)
+        self.assertEqual(doc["passed_count"], 19)
+        names = {c["name"] for c in doc["checks"]}
+        self.assertIn("tools/list:14_with_annotations", names)
+        self.assertIn("smoke:workspace_init_write_protection", names)
+        self.assertIn("smoke:diff_boards", names)
 
 
 if __name__ == "__main__":
