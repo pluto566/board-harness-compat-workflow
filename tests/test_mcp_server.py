@@ -113,6 +113,7 @@ class MCPServerMemoryTests(unittest.TestCase):
             "dialog_step",
             "import_continuity",
             "export_jlceda",
+            "register_connector",
         ]
         for label, runner in (("ndjson", self._run_ndjson), ("content_length", self._run_cl)):
             with self.subTest(framing=label):

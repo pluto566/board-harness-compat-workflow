@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import json
 from functools import lru_cache
-from pathlib import Path
+from importlib import resources
 from typing import Any
 
 from ..contracts import (
@@ -18,12 +18,9 @@ from ..contracts import (
 from .continuity_template import build_continuity_receipt_template
 from .sop_planner import ReworkStep, _build_sop_context, cavity_sort_key
 
-_TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
-
-
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=8)
 def _load_template(filename: str) -> str:
-    return (_TEMPLATES_DIR / filename).read_text(encoding="utf-8")
+    return resources.files("harness.reporting.templates").joinpath(filename).read_text(encoding="utf-8")
 
 
 def _safe_embedded_json(data: dict[str, Any]) -> str:

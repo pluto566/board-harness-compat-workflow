@@ -33,7 +33,7 @@ from .electrical import (
 )
 from .l1_bipartite import _solve_l1_single_end
 from .l2_flow import _solve_l2_dual_or_flow
-from .l3_bnb import _solve_l3_constrained_bnb, _solve_l3_y_branch
+from .l3_bnb import DEFAULT_L3_NODE_BUDGET, _solve_l3_constrained_bnb, _solve_l3_y_branch
 
 
 def _validate_order_inputs(
@@ -125,6 +125,8 @@ def _build_order_matrix(
     stock: HarnessTopologyV2,
     after_topo: HarnessTopologyV2 | None,
     primary_sol: SolveSolutionV2 | None,
+    *,
+    fallback_verdict: str = "UNSAT",
 ) -> tuple[MatrixCellV2, ...]:
     req_ids = {t.board_id for t in order.targets if t.requirement == "required"}
     target_end_by_board = {t.board_id: (t.connector_ref, t.end_id) for t in order.targets}
@@ -161,7 +163,7 @@ def _build_order_matrix(
                 required=board.board_id in req_ids,
                 before_compatible=before_h.compatible,
                 after_compatible=after_compat,
-                verdict=primary_sol.verdict if primary_sol is not None else "UNSAT",
+                verdict=primary_sol.verdict if primary_sol is not None else fallback_verdict,
                 moved_terminals=primary_sol.moved_terminals if primary_sol is not None else None,
                 total_cost=primary_sol.total_cost if primary_sol is not None else None,
                 before_hazard=before_h,
@@ -177,7 +179,15 @@ class StdlibExactBackend:
 
     name = "stdlib_exact"
 
-    def solve(self, workspace: WorkspaceEvidenceV2, order: WorkOrderV2) -> SolveResultV2:
+    def solve(
+        self,
+        workspace: WorkspaceEvidenceV2,
+        order: WorkOrderV2,
+        *,
+        l3_node_budget: int = DEFAULT_L3_NODE_BUDGET,
+    ) -> SolveResultV2:
+        if not isinstance(l3_node_budget, int) or isinstance(l3_node_budget, bool) or l3_node_budget < 1:
+            raise ValueError(f"l3_node_budget 必须为 >= 1 的整数，收到 {l3_node_budget!r}")
         issues, harnesses, required_targets = _validate_order_inputs(workspace, order)
         if issues:
             return SolveResultV2(
@@ -199,6 +209,33 @@ class StdlibExactBackend:
         used_level = "L1"
         total_alt_opt = 0
         mechanical_failures: list[CompatibilityFinding] = []
+        any_budget_exhausted = False
+        budget_exhausted_harnesses: list[str] = []
+
+        def _run_l3_bnb(
+            stock_item: HarnessTopologyV2,
+            t_conns: list[BoardConnectorV2],
+            t_end: str,
+            *,
+            is_primary_req: bool,
+        ) -> None:
+            nonlocal used_level, any_budget_exhausted
+            used_level = "L3"
+            outcome = _solve_l3_constrained_bnb(
+                workspace,
+                order,
+                stock_item,
+                host_conn,
+                t_conns,
+                required_targets,
+                t_end,
+                is_primary_requested=is_primary_req,
+                node_budget=l3_node_budget,
+            )
+            all_solutions.extend(outcome.solutions)
+            if outcome.budget_exhausted:
+                any_budget_exhausted = True
+                budget_exhausted_harnesses.append(stock_item.harness_id)
 
         for stock in harnesses:
             is_primary = (primary_requested_id is None) or (stock.harness_id == primary_requested_id)
@@ -236,13 +273,7 @@ class StdlibExactBackend:
                 if sols:
                     all_solutions.extend(sols)
                 elif escalate:
-                    used_level = "L3"
-                    all_solutions.extend(
-                        _solve_l3_constrained_bnb(
-                            workspace, order, stock, host_conn, target_conns, required_targets, target_end,
-                            is_primary_requested=is_primary,
-                        )
-                    )
+                    _run_l3_bnb(stock, target_conns, target_end, is_primary_req=is_primary)
             else:
                 only_host_movable = (order.host_end_id in order.movable_ends) and (target_end not in order.movable_ends)
                 movable_end = order.host_end_id if only_host_movable else target_end
@@ -254,13 +285,7 @@ class StdlibExactBackend:
                     all_solutions.extend(sols)
                     total_alt_opt = max(total_alt_opt, alt_opt)
                 elif escalate:
-                    used_level = "L3"
-                    all_solutions.extend(
-                        _solve_l3_constrained_bnb(
-                            workspace, order, stock, host_conn, target_conns, required_targets, target_end,
-                            is_primary_requested=is_primary,
-                        )
-                    )
+                    _run_l3_bnb(stock, target_conns, target_end, is_primary_req=is_primary)
 
         primary_stock = harnesses[0]
         before_hazards = evaluate_wiring_hazards(workspace, order, primary_stock, state="before")
@@ -297,6 +322,13 @@ class StdlibExactBackend:
                 total_alt_opt,
                 sum(1 for s in all_solutions if s.total_cost == best.total_cost and s.moved_terminals == best.moved_terminals),
             )
+            reason = ""
+            if any_budget_exhausted:
+                h_str = ", ".join(budget_exhausted_harnesses)
+                reason = (
+                    f"L3 搜索节点预算耗尽 (budget={l3_node_budget}, harnesses=[{h_str}])；"
+                    "已返回经安全验证的可行解，但全局最优性尚未获数学证明 (optimality_proven=false)"
+                )
             return SolveResultV2(
                 verdict=best.verdict,
                 snapshot_id=workspace.snapshot_id,
@@ -307,7 +339,36 @@ class StdlibExactBackend:
                 before_hazards=before_hazards,
                 after_hazards=after_hazards,
                 matrix=matrix,
+                reason=reason,
                 alternative_optima_count=opt_cnt,
+                budget_exhausted=any_budget_exhausted,
+                optimality_proven=not any_budget_exhausted,
+            )
+
+        if any_budget_exhausted:
+            matrix = _build_order_matrix(
+                workspace, order, primary_stock, None, None, fallback_verdict="NEEDS_CONFIRMATION"
+            )
+            h_str = ", ".join(budget_exhausted_harnesses)
+            budget_reason = (
+                f"L3 搜索节点预算耗尽 (budget={l3_node_budget}, harnesses=[{h_str}])，"
+                "尚未找到可行解；结果未证明不可行，请提高节点预算或人工确认约束"
+            )
+            return SolveResultV2(
+                verdict="NEEDS_CONFIRMATION",
+                snapshot_id=workspace.snapshot_id,
+                order_id=order.order_id,
+                solver_backend=self.name,
+                solver_level="L3",
+                solutions=(),
+                unsat_certificate=None,
+                before_hazards=before_hazards,
+                after_hazards=(),
+                matrix=matrix,
+                issues=(IssueV2("SOLVER_BUDGET_EXHAUSTED", f"{order.order_id}#solver", budget_reason),),
+                reason=budget_reason,
+                budget_exhausted=True,
+                optimality_proven=False,
             )
 
         # UNSAT: produce structured MUS / Hall witness / ranked MCS diagnostics.
@@ -327,6 +388,8 @@ class StdlibExactBackend:
             after_hazards=(),
             matrix=matrix,
             reason=unsat_cert.reason,
+            budget_exhausted=False,
+            optimality_proven=True,
         )
 
 
@@ -338,9 +401,13 @@ def solve_v2(
     order: WorkOrderV2,
     *,
     backend: str = "stdlib_exact",
+    l3_node_budget: int | None = None,
 ) -> SolveResultV2:
     """Run the deterministic V2 solver on a verified workspace and work order."""
-    return get_backend(backend).solve(workspace, order)
+    solver = get_backend(backend)
+    if l3_node_budget is not None:
+        return solver.solve(workspace, order, l3_node_budget=l3_node_budget)
+    return solver.solve(workspace, order)
 
 
 __all__ = [

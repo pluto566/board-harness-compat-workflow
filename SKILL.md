@@ -38,10 +38,13 @@ description: 多版本板卡线束兼容审查工作流（纯 Python 3.12+ 标�
    - `face`: `mounting_surface`（PCB 安装面）/ `solder_side`（PCB 焊接面）/ `mating_face`（插合面）/ `wire_side`（导线进入面）
    - `key_orientation`: 防呆特征朝向（如 `boss_right`、`latch_top`）
    - `position`: 1-based 视觉位置编号（及可选 `reference_edge`、`row`）
-2. **对称无防呆封装强制拒判**：对于无防呆对称连接器（如 `HDR-1X4`、`HDR-2X4` 等 `symmetric_ambiguous=true` 器件），`resolve_connector_view` 会确定性返回：
+2. **对称无防呆封装强制拒判**：对于无防呆对称连接器（如 `HDR-1X4`、`FHDR-1X4`、`KF301-5.08-4P` 等 `symmetric_ambiguous=true` 器件），`resolve_connector_view` 会确定性返回：
    - `resolved: false`
    - `ambiguous_orientation: true`
    遇到此结果时，Agent **必须停下来要求用户提供 PCB 丝印 1 脚标识或直接指定物理孔号**，严禁猜方向。
+3. **内置高频连接器系列与自定义连接器安全接入**：
+   - **内置系列**（`evidence_tier="datasheet_verified"`）：JST `XH`/`PH`/`SH`/`GH`/`ZH`/`VH`、Molex `Micro-Fit 3.0`/`PicoBlade`、`IDC 2.54`、`KF2510`、5.08mm `KF301`（无防呆对称）与 `2EDGK-5.08`（带防呆插拔）、`XT30`/`XT60` 电源连接器、通用 2.54mm 无防呆排针 `HDR` / 排母 `FHDR`。
+   - **自定义连接器接入工作流（一句话 / AI 安全扩展）**：可通过 MCP `register_connector` 或 CLI `harness catalog add` / `harness catalog draft-from-eda`（从嘉立创 `export.json` 或 KiCad `.kicad_net` 抽取焊盘/引脚草案并列出待确认项）安全接入任意自定义连接器至 `connector-catalog/1` JSON。写入受 `PROTECTED_OUTPUT_DIR` 保护；强制打标 `evidence_tier="user_declared"`；未显式提供已核对 `views`（或 `polarized=false`）时默认强制 `symmetric_ambiguous=True`，绝不靠模型猜测视角方向。
 
 ---
 
@@ -49,7 +52,7 @@ description: 多版本板卡线束兼容审查工作流（纯 Python 3.12+ 标�
 
 MCP 服务（`harness-compatibility-mcp v2.0.0`）支持 NDJSON 逐行帧与 `Content-Length` 头部帧（按请求帧格式原样回包），支持协议版本 `2024-11-05`、`2025-03-26`、`2025-06-18`（未知版本回退 `2024-11-05`），完整响应 `initialize`、`ping`、`resources/list`、`resources/templates/list`、`prompts/list`、`logging/setLevel`、`notifications/cancelled`、`tools/list` 与 `tools/call`。
 
-共暴露以下 **10 个**工具（全部附带 MCP `annotations`：`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`）：
+共暴露以下 **11 个**工具（全部附带 MCP `annotations`：`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`）：
 
 | 工具名 | 只读 (`readOnlyHint`) | 必填参数 | 可选参数 | 用途说明 |
 | --- | --- | --- | --- | --- |
@@ -63,8 +66,9 @@ MCP 服务（`harness-compatibility-mcp v2.0.0`）支持 NDJSON 逐行帧与 `Co
 | `dialog_step` | `false` | `action`, `order_id` | `orders_root`, `from_rev`, `text`, `patches`, `branch`, `scenarios`, `persist_branches`, `approve_digest`, `report_dir` 及审查输入 | 有状态多轮工单流（`start`/`resume`/`whatif`/`confirm`），强制校验 `orders_root` 写保护与 `approve_digest` / `recheck_v2` 门禁 |
 | `import_continuity` | `false` | `receipt_path` | `candidate_path`, `out_path` 及工作区输入 | 导入 `continuity-receipt/1`，支持传入 `candidate_path`（`candidate-wiring/2`）将 `REPIN` 改后拓扑升级为 `measured` |
 | `export_jlceda` | `false` | `project_path`, `out_dir` | `board`, `lceda_exe`, `file_type`, `keep_temp` | 无头调用嘉立创 EDA Pro 导出 `.epro2`/`.eprj*` 为 `export.json` 与 Protel2 网表 |
+| `register_connector` | `false` | `part_number`, `series`, `gender`, `circuits`, `out_path` | `manufacturer`, `rows`, `pitch_um`, `pitch_mm`, `rated_voltage_mv`, `rated_current_ma`, `polarized`, `key_feature`, `views`, `cavities`, `mating_parts`, `terminal_parts`, `footprint_aliases`, `lcsc_part`, `citations`, `workspace_path` | 安全注册自定义连接器至 `connector-catalog/1`（可选绑定 `workspace.json`）；强制 `evidence_tier="user_declared"`、未提供已核对 `views` 时强制 `symmetric_ambiguous=True` |
 
-> **写保护安全边界**：`generate_report`、`dialog_step`（`orders_root` 与 `report_dir`）、`import_continuity`（`out_path` 父目录）、`export_jlceda`（`out_dir`）及 CLI `workspace init`（`--out-dir`）均严禁向仓库根目录或 `fixtures/`、`exports/`、`pintable/`、`eval/`、`cases/`、`harness/`、`tools/`、`tests/`、`docs/`、`.git/`、`.github/` 及其子目录写入。
+> **写保护安全边界**：`generate_report`、`dialog_step`（`orders_root` 与 `report_dir`）、`import_continuity`（`out_path` 父目录）、`export_jlceda`（`out_dir`）、`register_connector`（`out_path` 与 `workspace_path`）以及 CLI `catalog add`（`--out`）、`workspace init`（`--out-dir`）均严禁向仓库根目录或 `fixtures/`、`exports/`、`pintable/`、`eval/`、`cases/`、`harness/`、`tools/`、`tests/`、`docs/`、`.git/`、`.github/` 及其子目录写入（触发 `PROTECTED_OUTPUT_DIR`）。
 
 ---
 
@@ -73,7 +77,7 @@ MCP 服务（`harness-compatibility-mcp v2.0.0`）支持 NDJSON 逐行帧与 `Co
 仓库已内置一键诊断与国内外 **10 类常用 Agent 客户端**（国外：`claude-code`、`codex`、`cursor`、`antigravity`、`cline`；国内：`dsh`、`workbuddy`、`kimi`、`zcode`、`minimax`）配置生成器（详见 [多 Agent 接入指南与横向评测卷](docs/agent-integration-guide.md)）：
 
 ```powershell
-# 一键诊断 3 档协议握手、6 项标准方法/通知、10 工具注解与 5 项安全冒烟（预期 16/16 checks PASS）
+# 一键诊断 3 档协议握手、6 项标准方法/通知、11 工具注解与 6 项安全冒烟（预期 17/17 checks PASS）
 python -B -m harness mcp --doctor
 python -B -m harness mcp --doctor --json
 
@@ -100,17 +104,23 @@ python -B -m harness mcp --print-config all --json
 }
 ```
 
-也可通过根目录 `pyproject.toml`（纯标准库 PEP 621，零第三方依赖）注册 `harness` 与 `harness-mcp` 命令后使用：
+也可通过根目录 `pyproject.toml`（纯标准库 PEP 621，零第三方依赖，已通过 `[tool.setuptools.package-data]` 与 `importlib.resources` 随包内置 HTML/CSS/JS 模板及 `export_board_v2.js`，并移除作者本机路径硬编码）注册 `harness` 与 `harness-mcp` 命令后，在仓库外直接通过标准非可编辑 wheel 安装运行：
 
 ```powershell
-# 离线可编辑安装（无需联网）
+# 离线可编辑安装（源码调试，无需联网）
 pip install -e . --no-build-isolation
 
-# 启动 MCP stdio 服务（任选一种）
+# 或标准非可编辑 wheel 安装（支持仓库外任意工作目录运行；若环境无 setuptools 可改用 pip install .）
+pip install --no-build-isolation .
+
+# 启动 MCP stdio 服务或诊断（任选一种）
 python -B -m harness mcp
 python -B -m harness.mcp_server
 harness-mcp
+harness-mcp --doctor
 ```
+
+> **仓库外 wheel 运行范围提示**：非源码安装环境不含仓库私有或示例 `cases/`（`cases/case01~03.json`）、`exports/`、`fixtures/` 等目录，仅可运行随包内置合成基准（`cases/benchmarks/`）与用户显式传入的外部工程路径；`--doctor` 在无本地 `cases/` 时会自动切换随包内置 `industrial_16pin_mixed` 与连接器机械对插校验完成全量 **17/17 checks**。
 
 ---
 
@@ -131,9 +141,11 @@ python -B -m harness review --case cases/case01_reuse.json --json
 python -B -m harness review --case cases/case02_repin.json --json
 python -B -m harness review --case cases/case03_unsat.json --json
 
-# 连接器对插校验与四视角物理孔号换算
+# 连接器对插校验、四视角物理孔号换算与自定义连接器安全接入
 python -B -m harness catalog check-mating B4B-XH-A XHP-4 --json
 python -B -m harness catalog view B4B-XH-A --face wire_side --key boss_left --pos 1 --json
+python -B -m harness catalog draft-from-eda exports/mainA/export.json --ref J1 --json
+python -B -m harness catalog add --out out/custom_catalog.json --part MY-CONN-4P --series MY-SERIES --gender header --circuits 4 --pitch-mm 2.54 --json
 
 # 一键导出完整离线工程审阅包（输出到仓库外或 out/ 等非受保护目录）
 python -B -m harness report --case cases/case02_repin.json --out-dir out/review/case02 --json

@@ -288,8 +288,10 @@ class MCPConfigDoctorAndPackagingTests(unittest.TestCase):
 
         doc = run_mcp_doctor()
         self.assertTrue(doc["ok"], doc)
-        self.assertEqual(doc["tool_count"], 10)
+        self.assertEqual(doc["tool_count"], 11)
+        self.assertEqual(doc["total_checks"], 17)
         self.assertEqual(doc["passed_count"], doc["total_checks"])
+        self.assertIn("11 个确定性工具", all_cfgs["workbuddy"]["notes"])
 
         # cmd_mcp compatibility with --doctor & --print-config
         buf = io.StringIO()

@@ -58,7 +58,7 @@ _CLIENT_META: dict[str, dict[str, str]] = {
     "workbuddy": {
         "format": "json",
         "config_file": "WorkBuddy -> 设置 -> MCP 服务器 -> 自定义 JSON（或项目工作区 MCP 配置）",
-        "notes": "导入标准 mcpServers stdio 配置后，即可在 WorkBuddy 中直接调用 10 个确定性工具",
+        "notes": "导入标准 mcpServers stdio 配置后，即可在 WorkBuddy 中直接调用 11 个确定性工具",
     },
     "kimi": {
         "format": "json",
@@ -177,8 +177,17 @@ def _tool_payload(resp: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     return payload, bool(res.get("isError", False))
 
 
+def _has_local_m1_evidence() -> bool:
+    return any(
+        (root / "cases" / "case02_repin.json").is_file()
+        and (root / "cases" / "case03_unsat.json").is_file()
+        and (root / "exports").is_dir()
+        for root in (REPO_ROOT, Path.cwd())
+    )
+
+
 def run_mcp_doctor() -> dict[str, Any]:
-    """Run in-process MCP protocol handshake, standard methods, 10-tool listing, and 5 safety smoke checks."""
+    """Run in-process MCP protocol handshake, standard methods, 11-tool listing, and 6 safety smoke checks."""
     from .mcp_server import PROTOCOL_VERSION, SERVER_NAME, SERVER_VERSION, SUPPORTED_PROTOCOL_VERSIONS
 
     checks: list[dict[str, Any]] = []
@@ -196,7 +205,7 @@ def run_mcp_doctor() -> dict[str, Any]:
         got = resps[0].get("result", {}).get("protocolVersion") if resps else None
         _record(f"handshake:{ver}", got == expected, f"got={got}, expected={expected}")
 
-    # 2. Standard MCP methods + tools/list (10 tools with annotations)
+    # 2. Standard MCP methods + tools/list (11 tools with annotations)
     std_msgs: list[dict[str, Any]] = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": SUPPORTED_PROTOCOL_VERSIONS[-1]}},
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
@@ -219,30 +228,62 @@ def run_mcp_doctor() -> dict[str, Any]:
 
     tools = by_id.get(7, {}).get("result", {}).get("tools", [])
     ann_keys = {"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"}
-    ann_ok = len(tools) == 10 and all(ann_keys.issubset((t.get("annotations") or {}).keys()) for t in tools)
-    _record("tools/list:10_with_annotations", ann_ok, f"count={len(tools)}, names={[t['name'] for t in tools]}")
+    ann_ok = len(tools) == 11 and all(ann_keys.issubset((t.get("annotations") or {}).keys()) for t in tools)
+    _record("tools/list:11_with_annotations", ann_ok, f"count={len(tools)}, names={[t['name'] for t in tools]}")
 
-    # 3. Five Agent safety capability smoke tests
+    # 3. Six Agent safety capability smoke tests (with wheel/non-source fallback when cases/ is absent)
+    has_local_m1 = _has_local_m1_evidence()
+    call12 = (
+        {"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {"name": "review_harness", "arguments": {"case_path": "cases/case02_repin.json"}}}
+        if has_local_m1
+        else {"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {"name": "review_harness", "arguments": {"scenario": "industrial_16pin_mixed"}}}
+    )
+    call14 = (
+        {"jsonrpc": "2.0", "id": 14, "method": "tools/call", "params": {"name": "review_harness", "arguments": {"case_path": "cases/case03_unsat.json"}}}
+        if has_local_m1
+        else {"jsonrpc": "2.0", "id": 14, "method": "tools/call", "params": {"name": "check_mating", "arguments": {"header": "B4B-XH-A", "housing": "PHR-4"}}}
+    )
+    call15_args = {"out_dir": "fixtures/tmp_doctor", "case_path": "cases/case02_repin.json"} if has_local_m1 else {"out_dir": "fixtures/tmp_doctor", "scenario": "industrial_16pin_mixed"}
+
     smoke_resps = _call_stdio_ndjson([
         {"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "list_scenarios", "arguments": {}}},
-        {"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {"name": "review_harness", "arguments": {"case_path": "cases/case02_repin.json"}}},
+        call12,
         {"jsonrpc": "2.0", "id": 13, "method": "tools/call", "params": {"name": "resolve_connector_view", "arguments": {"part": "HDR-1X4", "face": "mounting_surface", "key_orientation": "boss_right", "position": 1}}},
-        {"jsonrpc": "2.0", "id": 14, "method": "tools/call", "params": {"name": "review_harness", "arguments": {"case_path": "cases/case03_unsat.json"}}},
-        {"jsonrpc": "2.0", "id": 15, "method": "tools/call", "params": {"name": "generate_report", "arguments": {"out_dir": "fixtures/tmp_doctor", "case_path": "cases/case02_repin.json"}}},
+        call14,
+        {"jsonrpc": "2.0", "id": 15, "method": "tools/call", "params": {"name": "generate_report", "arguments": call15_args}},
+        {"jsonrpc": "2.0", "id": 16, "method": "tools/call", "params": {"name": "register_connector", "arguments": {"part_number": "DOCTOR-BLK-1", "series": "TEST", "gender": "header", "circuits": 2, "pitch_um": 2540, "out_path": "fixtures/bad_catalog.json"}}},
     ])
     s_map = {r["id"]: _tool_payload(r) for r in smoke_resps}
 
     p11, err11 = s_map[11]
-    _record("smoke:list_scenarios", (not err11) and p11["counts"]["total"] == 8, f"total={p11.get('counts', {}).get('total')}")
+    counts11 = p11.get("counts", {})
+    exp_total = 8 if has_local_m1 else 5
+    _record(
+        "smoke:list_scenarios",
+        (not err11) and counts11.get("synthetic_benchmark") == 5 and counts11.get("total") == exp_total,
+        f"total={counts11.get('total')}, m1_mode={has_local_m1}",
+    )
     p12, err12 = s_map[12]
     moves12 = p12.get("solve_result", {}).get("solutions", [{}])[0].get("moved_terminals")
-    _record("smoke:case02_repin", (not err12) and p12.get("verdict") == "REPIN" and moves12 == 2, f"verdict={p12.get('verdict')}, moves={moves12}")
+    if has_local_m1:
+        _record("smoke:case02_repin", (not err12) and p12.get("verdict") == "REPIN" and moves12 == 2, f"verdict={p12.get('verdict')}, moves={moves12}")
+    else:
+        recheck12 = bool(p12.get("recheck_proof", {}).get("passed"))
+        _record("smoke:industrial_16pin_mixed_repin", (not err12) and p12.get("verdict") == "REPIN" and recheck12 and (moves12 or 0) > 0, f"verdict={p12.get('verdict')}, recheck={recheck12}, moves={moves12}")
+
     p13, err13 = s_map[13]
     _record("smoke:hdr1x4_symmetric_reject", (not err13) and p13.get("resolved") is False and p13.get("ambiguous_orientation") is True, f"ambiguous={p13.get('ambiguous_orientation')}")
+
     p14, err14 = s_map[14]
-    _record("smoke:case03_unsat", (not err14) and p14.get("verdict") == "UNSAT" and bool(p14.get("recheck_proof", {}).get("hall_verified")), f"verdict={p14.get('verdict')}, hall={p14.get('recheck_proof', {}).get('hall_verified')}")
+    if has_local_m1:
+        _record("smoke:case03_unsat", (not err14) and p14.get("verdict") == "UNSAT" and bool(p14.get("recheck_proof", {}).get("hall_verified")), f"verdict={p14.get('verdict')}, hall={p14.get('recheck_proof', {}).get('hall_verified')}")
+    else:
+        _record("smoke:mating_incompatible_guard", (not err14) and p14.get("compatible") is False, f"compatible={p14.get('compatible')}")
+
     p15, err15 = s_map[15]
     _record("smoke:write_protection", err15 and p15.get("error_code") == "PROTECTED_OUTPUT_DIR", f"error_code={p15.get('error_code')}")
+    p16, err16 = s_map[16]
+    _record("smoke:register_connector_write_protection", err16 and p16.get("error_code") == "PROTECTED_OUTPUT_DIR", f"error_code={p16.get('error_code')}")
 
     passed_count = sum(1 for c in checks if c["passed"])
     return {

@@ -86,6 +86,14 @@ def render_engineering_summary(
         "",
         f"- **最终判定**: `{solve_result.verdict}`",
         f"- **独立复核**: {recheck_str}",
+        *(
+            [
+                "- **预算与最优性提示**: L3 节点预算耗尽，已返回经安全验证的可行解，"
+                "全局最优性尚未获数学证明 (`optimality_proven=false`)"
+            ]
+            if solve_result.verdict in ("PASS", "REPIN") and not solve_result.optimality_proven
+            else []
+        ),
         f"- **快照与证据等级**: `{workspace.snapshot_id[:16]}...` | `evidence_tier={workspace.evidence_tier}` | `continuity={continuity_str}`",
         f"- **主板/连接器**: `{order.host_board_id}.{order.host_connector_ref}` -> 目标: "
         + ", ".join(f"`{t.board_id}.{t.connector_ref}`({t.requirement})" for t in order.targets),

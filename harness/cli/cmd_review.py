@@ -33,6 +33,15 @@ from .common import (
     solve_and_recheck,
 )
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _find_m1_root() -> Path | None:
+    for cand in (REPO_ROOT, Path.cwd()):
+        if (cand / "cases" / "case01_reuse.json").is_file() and (cand / "exports").is_dir() and (cand / "pintable").is_dir():
+            return cand
+    return None
+
 
 def _cmd_review(args: argparse.Namespace) -> int:
     workspace, default_order = _load_workspace_source(args)
@@ -175,54 +184,59 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
     entries: list[dict[str, Any]] = []
     all_ok = True
     out_root = validate_safe_output_dir(args.out_dir) if args.out_dir else None
+    m1_root = _find_m1_root()
+    m1_available = m1_root is not None
 
     # 1. Real M1 JLCEDA cases (evidence_tier = eda_verified)
-    for case_rel, expected_verdict in M1_BENCHMARK_CASES:
-        ws, order, _ = load_v1_case_order(case_rel)
-        t0 = time.perf_counter()
-        res = solve_v2(ws, order)
-        t1 = time.perf_counter()
-        with tempfile.TemporaryDirectory(prefix="bench-m1-") as tmp:
-            cand_path = None
-            written_sha = None
-            if res.primary_solution is not None:
-                cand_path = Path(tmp) / "candidate.json"
-                written_sha = write_candidate_v2(cand_path, res.primary_solution.candidate)
-            proof = recheck_v2(ws, order, cand_path, res, written_digest=written_sha, raise_on_fail=False)
-        t2 = time.perf_counter()
-        if out_root is not None:
-            m_cells = _compute_order_matrix_cells(ws, order, res)
-            export_review_bundle(out_root / Path(case_rel).stem, ws, order, res, proof, m_cells)
+    if m1_root is not None:
+        for case_rel, expected_verdict in M1_BENCHMARK_CASES:
+            if not (m1_root / case_rel).is_file():
+                continue
+            ws, order, _ = load_v1_case_order(case_rel, root=m1_root)
+            t0 = time.perf_counter()
+            res = solve_v2(ws, order)
+            t1 = time.perf_counter()
+            with tempfile.TemporaryDirectory(prefix="bench-m1-") as tmp:
+                cand_path = None
+                written_sha = None
+                if res.primary_solution is not None:
+                    cand_path = Path(tmp) / "candidate.json"
+                    written_sha = write_candidate_v2(cand_path, res.primary_solution.candidate)
+                proof = recheck_v2(ws, order, cand_path, res, written_digest=written_sha, raise_on_fail=False)
+            t2 = time.perf_counter()
+            if out_root is not None:
+                m_cells = _compute_order_matrix_cells(ws, order, res)
+                export_review_bundle(out_root / Path(case_rel).stem, ws, order, res, proof, m_cells)
 
-        sol = res.primary_solution
-        s0_s1 = sum(
-            1
-            for h in (*res.before_hazards, *res.after_hazards)
-            if h.max_severity in ("S0", "S1")
-        )
-        ok = proof.passed and (res.verdict == expected_verdict)
-        if not ok:
-            all_ok = False
-        entries.append(
-            {
-                "name": Path(case_rel).stem,
-                "kind": "real_m1_eda",
-                "evidence_tier": ws.evidence_tier,
-                "verdict": res.verdict,
-                "expected_verdict": expected_verdict,
-                "solver_level": res.solver_level,
-                "harness_id": sol.harness_id if sol else "-",
-                "moved_terminals": sol.moved_terminals if sol else None,
-                "total_cost": sol.total_cost if sol else None,
-                "solve_ms": round((t1 - t0) * 1000.0, 2),
-                "recheck_ms": round((t2 - t1) * 1000.0, 2),
-                "recheck_passed": proof.passed,
-                "dual_verified": proof.dual_verified,
-                "hall_verified": proof.hall_verified,
-                "s0_s1_hazards": s0_s1,
-                "ok": ok,
-            }
-        )
+            sol = res.primary_solution
+            s0_s1 = sum(
+                1
+                for h in (*res.before_hazards, *res.after_hazards)
+                if h.max_severity in ("S0", "S1")
+            )
+            ok = proof.passed and (res.verdict == expected_verdict)
+            if not ok:
+                all_ok = False
+            entries.append(
+                {
+                    "name": Path(case_rel).stem,
+                    "kind": "real_m1_eda",
+                    "evidence_tier": ws.evidence_tier,
+                    "verdict": res.verdict,
+                    "expected_verdict": expected_verdict,
+                    "solver_level": res.solver_level,
+                    "harness_id": sol.harness_id if sol else "-",
+                    "moved_terminals": sol.moved_terminals if sol else None,
+                    "total_cost": sol.total_cost if sol else None,
+                    "solve_ms": round((t1 - t0) * 1000.0, 2),
+                    "recheck_ms": round((t2 - t1) * 1000.0, 2),
+                    "recheck_passed": proof.passed,
+                    "dual_verified": proof.dual_verified,
+                    "hall_verified": proof.hall_verified,
+                    "s0_s1_hazards": s0_s1,
+                    "ok": ok,
+                }
+            )
 
     # 2. All 5 complex V2 synthetic scenarios (evidence_tier = synthetic_benchmark)
     for scen_name in list_scenarios():
@@ -273,8 +287,10 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
         )
 
     if args.json:
-        _emit_json({"all_passed": all_ok, "count": len(entries), "results": entries})
+        _emit_json({"all_passed": all_ok, "m1_cases_available": m1_available, "count": len(entries), "results": entries})
     else:
+        if not m1_available:
+            print("[提示] 当前为非源码包环境或工作目录缺少本地 cases/exports/pintable，已跳过 3 个本地 M1 真实案例，仅运行 5 套内置合成基准。")
         header = (
             f"{'场景名称':<28} {'证据等级':<20} {'判定':<7} {'层级':<4} {'线束':<16} "
             f"{'动针':>4} {'求解ms':>8} {'复核ms':>8} {'证书':<10} {'S0/S1':>5} {'认证':<4}"

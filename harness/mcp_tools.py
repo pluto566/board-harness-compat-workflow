@@ -172,7 +172,16 @@ def _prepare_review(
             "issues": [iss.to_dict() for iss in exc.issues],
             "summary_markdown": f"需要人工确认：{exc}",
         }
-    except (FileNotFoundError, KeyError, ValueError, TypeError) as exc:
+    except FileNotFoundError as exc:
+        raw_case = _opt_str(args, "case_path")
+        msg = str(exc)
+        if raw_case and not Path(raw_case).is_absolute():
+            msg = (
+                f"未找到本地相对路径文件 {raw_case!r}（非源码包环境不含本地 cases/，"
+                "请传入绝对路径或改用 list_scenarios 中的内置 scenario）"
+            )
+        raise ToolExecutionError(error_code, msg) from exc
+    except (KeyError, ValueError, TypeError) as exc:
         raise ToolExecutionError(error_code, str(exc)) from exc
 
     if order is None:
@@ -194,6 +203,10 @@ def tool_list_scenarios(args: dict[str, Any]) -> dict[str, Any]:
     m1_cases: list[dict[str, Any]] = []
     for case_rel, expected_verdict in M1_BENCHMARK_CASES:
         case_file = REPO_ROOT / case_rel
+        if not case_file.is_file():
+            case_file = Path.cwd() / case_rel
+        if not case_file.is_file():
+            continue
         raw = strict_json_object(case_file.read_bytes(), str(case_file))
         m1_cases.append({
             "name": case_file.stem,
@@ -219,8 +232,16 @@ def tool_list_scenarios(args: dict[str, Any]) -> dict[str, Any]:
             "harnesses": len(ws.inventory),
             "max_circuits": max_circuits,
         })
+    m1_avail = bool(m1_cases)
+    notice = (
+        f"已加载 {len(m1_cases)} 个本地 M1 真实案例。"
+        if m1_avail
+        else "非源码包环境或当前目录不含本地 cases/case01~03.json，已跳过 M1 案例；请改用以下 5 套内置 synthetic_benchmark 场景。"
+    )
     return {
         "m1_cases": m1_cases,
+        "m1_cases_available": m1_avail,
+        "m1_cases_notice": notice,
         "synthetic_benchmarks": synthetic,
         "scenarios": m1_cases + synthetic,
         "counts": {"m1_real_eda": len(m1_cases), "synthetic_benchmark": len(synthetic), "total": len(m1_cases) + len(synthetic)},
@@ -234,11 +255,7 @@ def tool_review_harness(args: dict[str, Any]) -> dict[str, Any]:
         return pending
     solve_result, recheck_proof = solve_and_recheck(workspace, order, backend=ns.backend)
     if not recheck_proof.passed:
-        raise ToolExecutionError(
-            "RECHECK_FAILED",
-            f"独立复核失败，严禁放行: {recheck_proof.detail}",
-            extra={"recheck_proof": recheck_proof.to_dict()},
-        )
+        raise ToolExecutionError("RECHECK_FAILED", f"独立复核失败，严禁放行: {recheck_proof.detail}", extra={"recheck_proof": recheck_proof.to_dict()})
     return {
         "verdict": solve_result.verdict,
         "snapshot_id": workspace.snapshot_id,
@@ -273,9 +290,7 @@ def tool_resolve_connector_view(args: dict[str, Any]) -> dict[str, Any]:
     spec = catalog.lookup(part)
     if spec is None:
         raise ToolExecutionError("PART_NOT_FOUND", f"知识库未找到料号/封装: {part!r}")
-    res = resolve_visual_position(
-        spec, face=face, key_orientation=key_orientation, position=position, reference_edge=reference_edge, row=row,
-    )
+    res = resolve_visual_position(spec, face=face, key_orientation=key_orientation, position=position, reference_edge=reference_edge, row=row)
     payload = res.to_dict()
     payload["part_number"] = spec.part_number
     return payload
@@ -291,11 +306,7 @@ def tool_generate_report(args: dict[str, Any]) -> dict[str, Any]:
 
     solve_result, recheck_proof = solve_and_recheck(workspace, order, None, backend=ns.backend)
     if not recheck_proof.passed:
-        raise ToolExecutionError(
-            "RECHECK_FAILED",
-            f"独立复核失败，拒绝导出审阅包: {recheck_proof.detail}",
-            extra={"recheck_proof": recheck_proof.to_dict()},
-        )
+        raise ToolExecutionError("RECHECK_FAILED", f"独立复核失败，拒绝导出审阅包: {recheck_proof.detail}", extra={"recheck_proof": recheck_proof.to_dict()})
 
     target_dir.mkdir(parents=True, exist_ok=True)
     if solve_result.primary_solution is not None:
@@ -306,9 +317,7 @@ def tool_generate_report(args: dict[str, Any]) -> dict[str, Any]:
     matrix_cells = _compute_order_matrix_cells(workspace, order, solve_result)
     fleet_cover: FleetCoverResultV2 | None = None
     h_conn, t_conn, h_end, t_end = _default_connector_refs(workspace, order)
-    active_hid = solve_result.primary_solution.harness_id if solve_result.primary_solution else (
-        order.candidate_harnesses[0] if order.candidate_harnesses else None
-    )
+    active_hid = solve_result.primary_solution.harness_id if solve_result.primary_solution else (order.candidate_harnesses[0] if order.candidate_harnesses else None)
     active_h = workspace.inventory_map().get(active_hid) if active_hid else None
     is_y_branch = active_h is not None and len(active_h.ends) > 2
     if not is_y_branch and (ns.with_fleet or len(order.targets) >= 3 or len(workspace.inventory) >= 3):
@@ -318,9 +327,7 @@ def tool_generate_report(args: dict[str, Any]) -> dict[str, Any]:
                 workspace, pairs, avoid_s0_mismating=bool(ns.avoid_s0_mismating),
                 host_connector_ref=h_conn, target_connector_ref=t_conn, host_end_id=h_end, target_end_id=t_end,
             )
-    summary = export_review_bundle(
-        target_dir, workspace, order, solve_result, recheck_proof, matrix_cells=matrix_cells, fleet_cover=fleet_cover,
-    )
+    summary = export_review_bundle(target_dir, workspace, order, solve_result, recheck_proof, matrix_cells=matrix_cells, fleet_cover=fleet_cover)
     summary["exported"] = True
     return summary
 

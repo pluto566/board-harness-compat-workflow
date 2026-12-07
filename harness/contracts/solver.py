@@ -252,6 +252,8 @@ class SolveResultV2(_ContractBase):
     issues: tuple[IssueV2, ...] = ()
     reason: str = ""
     alternative_optima_count: int = 0
+    budget_exhausted: bool = False
+    optimality_proven: bool = True
     schema: str = SCHEMA_SOLVE_RESULT_V2
 
     def __post_init__(self) -> None:

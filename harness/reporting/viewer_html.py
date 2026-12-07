@@ -7,7 +7,7 @@ import json
 import re
 from collections.abc import Sequence
 from functools import lru_cache
-from pathlib import Path
+from importlib import resources
 from typing import Any
 
 from ..contracts import (
@@ -20,12 +20,9 @@ from ..contracts import (
 from .viewer_payload import SIGNAL_PALETTE, build_viewer_payload
 from .wiring_svg import render_wiring_svg
 
-_TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
-
-
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=8)
 def _load_template(filename: str) -> str:
-    return (_TEMPLATES_DIR / filename).read_text(encoding="utf-8")
+    return resources.files("harness.reporting.templates").joinpath(filename).read_text(encoding="utf-8")
 
 
 def _safe_embedded_json(data: dict[str, Any]) -> str:

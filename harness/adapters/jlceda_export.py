@@ -8,15 +8,16 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import urllib.parse
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
 from ..io_utils import atomic_write_bytes, json_bytes, sha256_bytes
 
-DEFAULT_LCEDA_EXE = r"E:\lceda-pro\lceda-pro.exe"
 DEFAULT_FILE_TYPES: tuple[str, ...] = ("JLCEDA Pro", "EasyEDA Pro")
 SUPPORTED_EPRJ_SUFFIXES: tuple[str, ...] = (".eprj", ".eprj2", ".eprj3")
 
@@ -44,6 +45,18 @@ class LcedaExportError(RuntimeError):
     """Raised when JLCEDA Pro headless CLI export fails."""
 
 
+def _default_lceda_candidates() -> tuple[Path, ...]:
+    if sys.platform == "win32":
+        out: list[Path] = []
+        for base, sub in ((os.environ.get("ProgramFiles"), ()), (os.environ.get("LOCALAPPDATA"), ("Programs",))):
+            if base:
+                out.extend(Path(base, *sub, app, "lceda-pro.exe") for app in ("JLCEDA Pro", "EasyEDA Pro"))
+        return tuple(out)
+    if sys.platform == "darwin":
+        return tuple(Path(f"/Applications/{app}.app/Contents/MacOS/lceda-pro") for app in ("JLCEDA Pro", "EasyEDA Pro"))
+    return (Path("/opt/lceda-pro/lceda-pro"), Path("/usr/local/bin/lceda-pro"))
+
+
 def resolve_lceda_exe(lceda_exe: str | Path | None = None) -> str:
     """Resolve lceda-pro executable path in strict precedence order."""
     if lceda_exe is not None and str(lceda_exe).strip():
@@ -59,31 +72,33 @@ def resolve_lceda_exe(lceda_exe: str | Path | None = None) -> str:
             raise LcedaExportError(f"环境变量 LCEDA_PRO 指向的文件不存在: {candidate}")
         return str(candidate.resolve())
 
-    default_candidate = Path(DEFAULT_LCEDA_EXE)
-    if default_candidate.is_file():
-        return str(default_candidate.resolve())
-
     which_exe = shutil.which("lceda-pro")
-    if which_exe:
-        candidate = Path(which_exe)
+    if which_exe and Path(which_exe).is_file():
+        return str(Path(which_exe).resolve())
+
+    candidates = _default_lceda_candidates()
+    for candidate in candidates:
         if candidate.is_file():
             return str(candidate.resolve())
 
-    raise LcedaExportError(
-        "找不到嘉立创 EDA 可执行文件（已依次检查 --lceda-exe、LCEDA_PRO、"
-        f"{DEFAULT_LCEDA_EXE} 与 PATH 中的 lceda-pro）"
-    )
+    tried = ", ".join(str(p) for p in candidates) or "无平台默认路径"
+    raise LcedaExportError(f"找不到嘉立创 EDA 可执行文件（已依次检查 --lceda-exe、LCEDA_PRO、PATH 中的 lceda-pro 与默认安装路径: {tried}）")
 
 
 def locate_export_script(script_path: str | Path | None = None) -> Path:
-    """Locate tools/export_board_v2.js relative to repository root."""
+    """Locate packaged export_board_v2.js or fall back to tools/export_board_v2.js."""
     if script_path is not None:
         target = Path(script_path)
-    else:
-        target = Path(__file__).resolve().parents[2] / "tools" / "export_board_v2.js"
-    if not target.is_file():
-        raise LcedaExportError(f"找不到导出脚本: {target}")
-    return target.resolve()
+        if not target.is_file():
+            raise LcedaExportError(f"找不到导出脚本: {target}")
+        return target.resolve()
+    pkg_res = resources.files("harness.adapters.assets").joinpath("export_board_v2.js")
+    if pkg_res.is_file():
+        return Path(str(pkg_res)).resolve()
+    fallback = Path(__file__).resolve().parents[2] / "tools" / "export_board_v2.js"
+    if fallback.is_file():
+        return fallback.resolve()
+    raise LcedaExportError(f"找不到导出脚本: {pkg_res} / {fallback}")
 
 
 def _capture_command(command: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
@@ -406,10 +421,7 @@ def export_jlceda_project(
             "export_json": str(export_json_path),
             "netlist": str(net_path),
             "sha256sums": str(sums_path),
-            "sha256": {
-                "export.json": export_sha,
-                net_path.name: net_sha,
-            },
+            "sha256": {"export.json": export_sha, net_path.name: net_sha},
             "editor_version": editor_version,
             "project": export_payload.get("project"),
             "schematic_pages": len(export_payload.get("schematicPages") or []),
@@ -417,8 +429,7 @@ def export_jlceda_project(
             "sch_components": len(export_payload.get("schComponents") or []),
             "pcb_boards": [
                 {"name": b.get("name"), "components": len(b.get("components") or [])}
-                for b in (export_payload.get("pcbBoards") or [])
-                if isinstance(b, dict)
+                for b in (export_payload.get("pcbBoards") or []) if isinstance(b, dict)
             ],
             "protel2": export_payload.get("protel2"),
             "temp_dir": str(work_dir) if keep_temp else None,

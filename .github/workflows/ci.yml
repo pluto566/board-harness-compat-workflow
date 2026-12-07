@@ -8,7 +8,11 @@ on:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -29,3 +33,36 @@ jobs:
 
       - name: Run M1-M4 legacy core regression
         run: python -B -m harness legacy regress --suite core
+
+      - name: Run MCP doctor self-check
+        run: python -B -m harness mcp --doctor
+
+      - name: Run non-editable wheel packaging smoke test
+        run: |
+          python -B -c "
+          import os, subprocess, sys, tempfile
+          from pathlib import Path
+          repo_root = Path.cwd().resolve()
+          with tempfile.TemporaryDirectory() as td:
+              tmp_root = Path(td).resolve()
+              venv_dir = tmp_root / 'venv'
+              workdir = tmp_root / 'workdir'
+              report_dir = tmp_root / 'report_out'
+              workdir.mkdir()
+              subprocess.run([sys.executable, '-m', 'venv', '--system-site-packages', str(venv_dir)], check=True)
+              bin_dir = venv_dir / ('Scripts' if os.name == 'nt' else 'bin')
+              venv_py = bin_dir / ('python.exe' if os.name == 'nt' else 'python')
+              harness_exe = bin_dir / ('harness.exe' if os.name == 'nt' else 'harness')
+              mcp_exe = bin_dir / ('harness-mcp.exe' if os.name == 'nt' else 'harness-mcp')
+              has_st = subprocess.run([str(venv_py), '-c', 'import setuptools'], capture_output=True).returncode == 0
+              cmd = [str(venv_py), '-m', 'pip', 'install'] + (['--no-build-isolation'] if has_st else []) + [str(repo_root)]
+              subprocess.run(cmd, cwd=repo_root, check=True)
+              loc = subprocess.check_output([str(venv_py), '-B', '-c', 'import harness; print(harness.__file__)'], cwd=workdir, text=True).strip()
+              loc_path = Path(loc).resolve()
+              assert venv_dir in loc_path.parents, f'harness not in venv: {loc_path}'
+              assert repo_root not in loc_path.parents, f'harness loaded from repo: {loc_path}'
+              subprocess.run([str(harness_exe), 'benchmark'], cwd=workdir, check=True)
+              subprocess.run([str(harness_exe), 'report', '--scenario', 'industrial_16pin_mixed', '--out-dir', str(report_dir)], cwd=workdir, check=True)
+              assert (report_dir / 'wiring_viewer.html').is_file() and (report_dir / 'rework_sop.html').is_file()
+              subprocess.run([str(mcp_exe), '--doctor'], cwd=workdir, check=True)
+          "

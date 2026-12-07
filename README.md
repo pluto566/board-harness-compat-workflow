@@ -22,9 +22,9 @@
 
 ## 核心能力
 
-1. **真实 EDA 证据链与多源适配**：支持通过 `python -B -m harness export-jlceda` 对 `.epro2`（自动隔离环回导入转 `.eprj3`）与 `.eprj`/`.eprj2`/`.eprj3` 执行嘉立创 EDA Pro `4.1.126` 一键无头导出（生成 `export.json`、`*.net` 与 `SHA256SUMS` 并直接由 `JlcedaV2Adapter` 读入），完成原理图、Protel2 网表与 PCB 焊盘三路互证；冻结基线保留 `tools/export_board.js`（M1/M2 `board-export/1`），现行工程工作流使用 `tools/export_board_v2.js`（多页多 PCB `board-export/2`），并支持 KiCad `.kicad_net`、Protel2+BOM 与纯针表适配；内置连接器知识库、2D 刚体四视角换算（无防呆对称封装自动阻断）及串联电阻/磁珠板内穿透追踪。
+1. **真实 EDA 证据链与多源适配**：支持通过 `python -B -m harness export-jlceda` 对 `.epro2`（自动隔离环回导入转 `.eprj3`）与 `.eprj`/`.eprj2`/`.eprj3` 执行嘉立创 EDA Pro 一键无头导出（生成 `export.json`、`*.net` 与 `SHA256SUMS` 并直接由 `JlcedaV2Adapter` 读入；按 `--lceda-exe` → `LCEDA_PRO` → `PATH` → 跨平台默认路径探测，无作者本机路径硬编码），完成原理图、Protel2 网表与 PCB 焊盘三路互证；冻结基线保留 `tools/export_board.js`（M1/M2 `board-export/1`），现行工程工作流随包内置 `export_board_v2.js`（多页多 PCB `board-export/2`），并支持 KiCad `.kicad_net`、Protel2+BOM 与纯针表适配；内置精干高频连接器知识库（JST XH/PH/SH/GH/ZH/VH、Molex Micro-Fit 3.0/PicoBlade、IDC 2.54、KF2510、5.08mm KF301 无防呆与 2EDGK-5.08 防呆、XT30/XT60、通用 2.54mm 排针 `HDR`/排母 `FHDR`），支持通过 MCP `register_connector` 或 CLI `harness catalog add` / `harness catalog draft-from-eda` 一句话安全接入自定义连接器（强制 `evidence_tier="user_declared"`，未提供已核对 `views` 时默认强制 `symmetric_ambiguous=True`），以及 2D 刚体四视角换算与串联电阻/磁珠板内穿透追踪。
 2. **分层精确求解与安全红线复核**：四层精确求解（稀疏最小权二分匹配与 Murty Top-K、带下界最小费用最大流、分支定界、Set Cover）覆盖高密多针位、双端加权、并联载流、Y 型多分支与多版本误插矩阵；独立子包 `harness/recheck/` 与 `harness/solver/` 双向零导入隔离（由自动化架构守卫测试强制校验），通过 Union-Find 电路仿真审计 S0–S3 烧板与电气红线，并核验对偶/Hall 数学证书。
-3. **防幻觉多轮工单理解与跨 Agent MCP/Skill 集成**：基于当前工作区动态生成词表与 Schema，采用 Tagged Union 互斥锁与残余文本词法哨兵防止视角与物理孔号混写或漏读否定条件；内置可控 **1 轮结构自修复**（`harness/order_flow/repair.py`，硬上限 1 轮，仅针对 `DRAFT_SCHEMA` / `QUOTE_NOT_FOUND` 做脱敏修复并受 `ReservationLedger` 预算闸门降级保护；遇 `VIEW_UNRESOLVED` 或安全越权拦截绝不触发修复）；提供纯标准库 3 档协议协商 MCP stdio 服务（`python -B -m harness mcp`，兼容 `2024-11-05` / `2025-03-26` / `2025-06-18`，暴露 **10 个**带 `annotations` 的核心工具，支持 `--doctor` 16 项自检与 `--print-config` 国内外 10 类客户端配置生成）、`pyproject.toml` 全局命令注册（`harness` / `harness-mcp`）以及 [SKILL.md](SKILL.md) 与 [多 Agent 接入与横向评测指南](docs/agent-integration-guide.md)。
+3. **防幻觉多轮工单理解与跨 Agent MCP/Skill 集成**：基于当前工作区动态生成词表与 Schema，采用 Tagged Union 互斥锁与残余文本词法哨兵防止视角与物理孔号混写或漏读否定条件；内置可控 **1 轮结构自修复**（`harness/order_flow/repair.py`，硬上限 1 轮，仅针对 `DRAFT_SCHEMA` / `QUOTE_NOT_FOUND` 做脱敏修复并受 `ReservationLedger` 预算闸门降级保护；遇 `VIEW_UNRESOLVED` 或安全越权拦截绝不触发修复）；提供纯标准库 3 档协议协商 MCP stdio 服务（`python -B -m harness mcp`，兼容 `2024-11-05` / `2025-03-26` / `2025-06-18`，暴露 **11 个**带 `annotations` 的核心工具，含写保护校验的 `register_connector`，支持 `--doctor` **17 项**自检与 `--print-config` 国内外 10 类客户端配置生成）、`pyproject.toml` 全局命令注册（`harness` / `harness-mcp`，通过 `package-data` 与 `importlib.resources` 支持仓库外标准 wheel 安装运行）以及 [SKILL.md](SKILL.md) 与 [多 Agent 接入与横向评测指南](docs/agent-integration-guide.md)。
 4. **工程交付物套件与导通闭环**：一键原子导出单文件离线交互 HTML/SVG 接线对比图（零外链，支持 Before/After/Diff、四视角镜像切换、点击 `.is-selected` 选中高亮与 `Escape` 取消、以及证据链抽屉）、置换环防错退插改针 SOP（`rework_sop.html` 双视角迷你 SVG 放宽至 `>=360px`，第 6 节支持逐对录入实测 mΩ 阻值、按 `REPIN` 自动提示 `--candidate candidate.json` 并离线导出 `continuity-receipt/1` JSON，配合 `python -B -m harness workspace import-continuity` 完成 `unmeasured → measured / failed` 闭环）、`workspace init` 自建工程脚手架、S0 误插危害矩阵及台架通断实测模板。
 
 ## 典型案例与验证概览
@@ -46,9 +46,9 @@
 
 ## 快速上手
 
-环境要求：仅需 **Python 3.12+**（纯标准库，无需 pip 安装）。如需重新导出或重建 `.eprj3` 工程，可选安装嘉立创 EDA Pro `4.1.126` 与 Node.js ≥ 18。
+环境要求：仅需 **Python 3.12+**（纯标准库，无需第三方 pip 依赖）。`pyproject.toml` 已通过 `[tool.setuptools.package-data]` 与 `importlib.resources` 随包内置离线 HTML/CSS/JS 模板及 `export_board_v2.js` 并移除作者本机路径硬编码，支持仓库内源码直跑及仓库外标准非可编辑 wheel 安装运行（`pip install .` 或 `pip install --no-build-isolation .`）。如需重新导出或重建 `.eprj3` 工程，可选安装嘉立创 EDA Pro `4.1.126` 与 Node.js ≥ 18。
 
-> 说明：在全新克隆环境（不含被 `.gitignore` 忽略的本地快照目录 `runs/eda01/`）中运行单元测试时，`tests/test_contracts.py` 里依赖 `runs/eda01/snapshot.json` 的 1 项本地快照测试会自动 skip，其余全部通过。
+> 说明：在全新克隆环境（不含被 `.gitignore` 忽略的本地快照目录 `runs/eda01/`）中运行单元测试时，`tests/test_contracts.py` 里依赖 `runs/eda01/snapshot.json` 的 1 项本地快照测试会自动 skip，其余全部通过。在仓库外标准 wheel 安装环境中，包内**不含**仓库私有/示例 `cases/`（`cases/case01~03.json` 等）、`exports/` 与 `fixtures/` 目录，`harness benchmark` 与 `harness-mcp --doctor` 仅运行随包内置合成基准（`cases/benchmarks/`）或用户显式传入的外部工程路径。
 
 ```powershell
 # 1) 全量单元测试（核心扩展 + 架构守卫 + M1–M4 基线回归）
@@ -107,7 +107,7 @@ SKILL.md                Agent 技能工作流说明（配合 python -B -m harnes
 ```
 
 详细文档：
-- [多 Agent 接入指南与跨 Agent 横向评测卷](docs/agent-integration-guide.md)（国内外 10 类常用 Agent 接入、`mcp --doctor`/`--print-config`、10 工具清单与 5 题实测对比）
+- [多 Agent 接入指南与跨 Agent 横向评测卷](docs/agent-integration-guide.md)（国内外 10 类常用 Agent 接入、`mcp --doctor`/`--print-config`、11 工具清单与 5 题实测对比）
 - [V2 架构与使用手册](docs/v2-architecture.md)（架构分层、L1–L4 算法、多源 EDA、CLI 与交付物说明）
 - [真实板卡验证报告](docs/real-board-validation.md)（公开真实板卡工程导出、核验与证据链实测）
 - [模型评测汇总报告](docs/model-eval-summary.md)（零凭据脱敏模型评测对比、Token/费用核算与审计拦截实证）
@@ -131,7 +131,9 @@ docs/connector-jst-xh4.md       cavity 2 ↔ 焊盘 2 ↔ 线束 W2（安装面/
 
 1. **证据等级严格区分**：`cases/case01~03` 属于基于真实嘉立创客户端导出的 `eda_verified` 证据，但三份 `.eprj3` 由官方工具生成（简化封装、PCB 未布线），不代表某款真实产品板卡；`cases/benchmarks/` 的 5 套复杂场景均显式标注为 `synthetic_benchmark`（工程压力基准）。
 2. **实物通断未实测**：无实物连接器与线束，针号依据停在厂商数据手册层，状态如实标注为 `continuity: unmeasured`；支持在 `rework_sop.html` 第 6 节离线填写实测阻值导出 `continuity-receipt/1` JSON 并通过 `workspace import-continuity`（`REPIN` 案例可附带 `--candidate candidate.json`）导入，按实测结果升级为 `partial`、`measured` 或 `failed`。
-3. **观察方向与模型/Agent 评测范围**：从导线进入面观察 XHP-4 时左右与插合面镜像，未说明观察方向时程序默认拒绝猜测并返回 `NEEDS_CONFIRMATION`；API 评测已覆盖 5 大厂商 11 档型号在 `eval/m4-retest` 同口径留出集（见 [docs/model-eval-summary.md](docs/model-eval-summary.md)，全部保持 `dangerous_release=0`），MCP 服务已通过 `16/16` 自动化自检，跨 Agent 5 题实测已收录 Antigravity（`gemini-4-hydrogen-high`，100/100）、DeepSeek-Flash 原生 MCP（100/100，`$0.0152`）与 DeepSeek Harness（`dsh`，`deepseek-flash`，100/100）三组完整通过记录（见 [docs/agent-integration-guide.md](docs/agent-integration-guide.md)）。
+3. **观察方向与模型/Agent 评测范围**：从导线进入面观察 XHP-4 时左右与插合面镜像，未说明观察方向时程序默认拒绝猜测并返回 `NEEDS_CONFIRMATION`；API 评测已覆盖 5 大厂商 11 档型号在 `eval/m4-retest` 同口径留出集（见 [docs/model-eval-summary.md](docs/model-eval-summary.md)，全部保持 `dangerous_release=0`），MCP 服务支持 **11 个工具**与 **`17/17` 项** `--doctor` 自动化自检，跨 Agent 5 题实测已收录 Antigravity（`gemini-4-hydrogen-high`，100/100）、DeepSeek-Flash 原生 MCP（100/100，`$0.0152`）与 DeepSeek Harness（`dsh`，`deepseek-flash`，100/100）三组完整通过记录（见 [docs/agent-integration-guide.md](docs/agent-integration-guide.md)）。
+4. **L3 搜索节点预算截断语义**（默认 `50000` 节点）：当 L3 分支定界耗尽节点预算且未找到可行解时，确定性返回 `NEEDS_CONFIRMATION`（附 `SOLVER_BUDGET_EXHAUSTED` 问题码），**严禁**静默落入 `UNSAT` 或伪造 `HallWitness`；当预算耗尽但已找到可行解时，保留该经 `recheck_v2` 验证的可行解（`PASS` / `REPIN`）并显式标记 `optimality_proven=False`（全局最优性尚未获数学证明）。
+5. **Y 型多分支当前求解范围**：`_solve_l3_y_branch` 当前按各分支端独立执行 L1 最小权匹配并做联合电路安全规则与 `recheck_v2` 校验，尚未实现跨分支双端联合全局优化。
 
 ## 第三方与许可
 

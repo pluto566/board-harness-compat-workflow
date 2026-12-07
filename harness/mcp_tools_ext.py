@@ -421,3 +421,8 @@ EXT_TOOL_HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "import_continuity": tool_import_continuity,
     "export_jlceda": tool_export_jlceda,
 }
+
+from .mcp_tools_catalog import CATALOG_TOOL_DEFINITIONS, CATALOG_TOOL_HANDLERS  # noqa: E402
+
+EXT_TOOL_DEFINITIONS.extend(CATALOG_TOOL_DEFINITIONS)
+EXT_TOOL_HANDLERS.update(CATALOG_TOOL_HANDLERS)

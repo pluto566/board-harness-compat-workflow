@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from ..contracts import (
     BoardConnectorV2,
@@ -28,6 +29,18 @@ from .flow import min_cost_bipartite_matching
 from .l1_bipartite import _build_l1_bipartite
 from .l2_flow import _apply_dual_end_assignment
 from .mechanical import check_mechanical_mating
+
+DEFAULT_L3_NODE_BUDGET = 50000
+
+
+@dataclass(frozen=True)
+class L3SearchOutcome:
+    """Result of bounded Branch-and-Bound search with exact node-budget accounting."""
+
+    solutions: list[SolveSolutionV2]
+    budget_exhausted: bool
+    nodes_visited: int
+    node_budget: int
 
 
 def _solve_l3_y_branch(
@@ -108,8 +121,11 @@ def _solve_l3_constrained_bnb(
     target_end: str,
     *,
     is_primary_requested: bool,
-) -> list[SolveSolutionV2]:
+    node_budget: int = DEFAULT_L3_NODE_BUDGET,
+) -> L3SearchOutcome:
     """Exact Branch-and-Bound for twisted-pair coupling, dual-end non-block, and dual budgets."""
+    if not isinstance(node_budget, int) or isinstance(node_budget, bool) or node_budget < 1:
+        raise ValueError(f"node_budget 必须为 >= 1 的整数，收到 {node_budget!r}")
     catalog = workspace.connector_catalog_map()
     host_end = order.host_end_id
     move_a = host_end in order.movable_ends
@@ -158,7 +174,7 @@ def _solve_l3_constrained_bnb(
                     mb = 0 if b == b0 else 1
                     opts.append((a, b, ma * ca + mb * cb, ma, mb))
         if not opts:
-            return []
+            return L3SearchOutcome(solutions=[], budget_exhausted=False, nodes_visited=0, node_budget=node_budget)
         opts.sort(key=lambda x: (x[2], x[3] + x[4], x[0], x[1]))
         domains.append(opts)
 
@@ -184,13 +200,15 @@ def _solve_l3_constrained_bnb(
     used_a: set[str] = set()
     used_b: set[str] = set()
     chosen: dict[str, tuple[str, str]] = {}
-    node_budget = [50000]
+    nodes_visited = 0
+    budget_exhausted = False
 
     def _dfs(pos: int, cur_cost: int, cur_ma: int, cur_mb: int) -> None:
-        nonlocal best_key, best_assign
-        if node_budget[0] <= 0:
+        nonlocal best_key, best_assign, nodes_visited, budget_exhausted
+        if nodes_visited >= node_budget:
+            budget_exhausted = True
             return
-        node_budget[0] -= 1
+        nodes_visited += 1
 
         cur_moves = cur_ma + cur_mb
         if max_total_moves is not None and cur_moves + min_move_suffix[pos] > max_total_moves:
@@ -218,6 +236,8 @@ def _solve_l3_constrained_bnb(
 
         cond = ordered_conds[pos]
         for a, b, cost, ma, mb in ordered_domains[pos]:
+            if budget_exhausted:
+                break
             if a in used_a or b in used_b:
                 continue
             used_a.add(a)
@@ -227,25 +247,36 @@ def _solve_l3_constrained_bnb(
             del chosen[cond.conductor_id]
             used_a.remove(a)
             used_b.remove(b)
+            if budget_exhausted:
+                break
 
     _dfs(0, 0, 0, 0)
     if best_assign is None:
-        return []
+        return L3SearchOutcome(
+            solutions=[],
+            budget_exhausted=budget_exhausted,
+            nodes_visited=nodes_visited,
+            node_budget=node_budget,
+        )
 
     new_topo = _apply_dual_end_assignment(
         stock, host_end, target_end, order.host_connector_ref, required_targets[0].connector_ref, best_assign, []
     )
     moves, cyc, total_cost = build_moves_and_cycles(stock, new_topo, order)
-    return [
-        _make_solution(
-            workspace=workspace,
-            order=order,
-            stock=stock,
-            new_topo=new_topo,
-            moves=moves,
-            cycle_complexity=cyc,
-            total_cost=total_cost,
-            required_targets=required_targets,
-            is_primary_requested=is_primary_requested,
-        )
-    ]
+    sol = _make_solution(
+        workspace=workspace,
+        order=order,
+        stock=stock,
+        new_topo=new_topo,
+        moves=moves,
+        cycle_complexity=cyc,
+        total_cost=total_cost,
+        required_targets=required_targets,
+        is_primary_requested=is_primary_requested,
+    )
+    return L3SearchOutcome(
+        solutions=[sol],
+        budget_exhausted=budget_exhausted,
+        nodes_visited=nodes_visited,
+        node_budget=node_budget,
+    )

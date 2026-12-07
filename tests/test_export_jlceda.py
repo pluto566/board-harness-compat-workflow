@@ -273,18 +273,46 @@ class ExportJlcedaTests(unittest.TestCase):
         env_exe.write_text("env", encoding="utf-8")
         cli_exe = self.root / "cli_lceda.exe"
         cli_exe.write_text("cli", encoding="utf-8")
+        path_exe = self.root / "path_lceda.exe"
+        path_exe.write_text("path", encoding="utf-8")
+        cand_exe = self.root / "cand_lceda.exe"
+        cand_exe.write_text("cand", encoding="utf-8")
 
-        with mock.patch.dict(os.environ, {"LCEDA_PRO": str(env_exe)}, clear=False):
+        with (
+            mock.patch.dict(os.environ, {"LCEDA_PRO": str(env_exe)}, clear=False),
+            mock.patch("shutil.which", return_value=str(path_exe)),
+            mock.patch("harness.adapters.jlceda_export._default_lceda_candidates", return_value=(cand_exe,)),
+        ):
             self.assertEqual(resolve_lceda_exe(cli_exe), str(cli_exe.resolve()))
             self.assertEqual(resolve_lceda_exe(None), str(env_exe.resolve()))
 
         with (
             mock.patch.dict(os.environ, {}, clear=False),
-            mock.patch("harness.adapters.jlceda_export.DEFAULT_LCEDA_EXE", str(self.root / "missing-default.exe")),
-            mock.patch("shutil.which", return_value=str(env_exe)),
+            mock.patch("shutil.which", return_value=str(path_exe)),
+            mock.patch("harness.adapters.jlceda_export._default_lceda_candidates", return_value=(cand_exe,)),
         ):
             os.environ.pop("LCEDA_PRO", None)
-            self.assertEqual(resolve_lceda_exe(None), str(env_exe.resolve()))
+            self.assertEqual(resolve_lceda_exe(None), str(path_exe.resolve()))
+
+        with (
+            mock.patch.dict(os.environ, {}, clear=False),
+            mock.patch("shutil.which", return_value=None),
+            mock.patch("harness.adapters.jlceda_export._default_lceda_candidates", return_value=(cand_exe,)),
+        ):
+            os.environ.pop("LCEDA_PRO", None)
+            self.assertEqual(resolve_lceda_exe(None), str(cand_exe.resolve()))
+
+        with (
+            mock.patch.dict(os.environ, {}, clear=False),
+            mock.patch("shutil.which", return_value=None),
+            mock.patch(
+                "harness.adapters.jlceda_export._default_lceda_candidates",
+                return_value=(self.root / "missing-cand.exe",),
+            ),
+        ):
+            os.environ.pop("LCEDA_PRO", None)
+            with self.assertRaises(LcedaExportError):
+                resolve_lceda_exe(None)
 
         with self.assertRaises(LcedaExportError):
             resolve_lceda_exe(self.root / "does-not-exist.exe")

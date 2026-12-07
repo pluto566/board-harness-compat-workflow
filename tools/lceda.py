@@ -6,7 +6,7 @@
 2. 管理会话（``open --headless`` / ``session close``）；
 3. 用 ``invoke --code-file`` 在编辑器命令空间里执行导出脚本。
 
-CLI 可执行文件位置可用环境变量 ``LCEDA_PRO`` 覆盖，默认 ``E:/lceda-pro/lceda-pro.exe``。
+CLI 可执行文件位置可用环境变量 ``LCEDA_PRO`` 覆盖，否则依次查找 ``PATH`` 中的 ``lceda-pro`` 与各平台默认安装路径。
 所有命令的实际输出都原样保留在返回值里，便于在报告里回查。
 """
 
@@ -19,20 +19,43 @@ import subprocess
 import sys
 from pathlib import Path
 
-DEFAULT_EXE = r"E:\lceda-pro\lceda-pro.exe"
-
-
 class LcedaError(RuntimeError):
     """CLI 返回 ok:false 或输出不是合法 JSON 时抛出。"""
 
 
+def _default_candidates() -> tuple[Path, ...]:
+    if sys.platform == "win32":
+        out: list[Path] = []
+        for base, sub in ((os.environ.get("ProgramFiles"), ()), (os.environ.get("LOCALAPPDATA"), ("Programs",))):
+            if base:
+                out.extend(Path(base, *sub, app, "lceda-pro.exe") for app in ("JLCEDA Pro", "EasyEDA Pro"))
+        return tuple(out)
+    if sys.platform == "darwin":
+        return tuple(Path(f"/Applications/{app}.app/Contents/MacOS/lceda-pro") for app in ("JLCEDA Pro", "EasyEDA Pro"))
+    return (Path("/opt/lceda-pro/lceda-pro"), Path("/usr/local/bin/lceda-pro"))
+
+
 def exe_path() -> str:
-    p = os.environ.get("LCEDA_PRO")
-    if p is None:
-        p = DEFAULT_EXE if Path(DEFAULT_EXE).is_file() else shutil.which("lceda-pro") or DEFAULT_EXE
-    if not Path(p).is_file():
-        raise LcedaError(f"找不到嘉立创 EDA 可执行文件: {p}（可用环境变量 LCEDA_PRO 指定）")
-    return str(Path(p).resolve())
+    env_exe = os.environ.get("LCEDA_PRO")
+    if env_exe is not None and env_exe.strip():
+        candidate = Path(env_exe)
+        if not candidate.is_file():
+            raise LcedaError(f"环境变量 LCEDA_PRO 指向的文件不存在: {candidate}")
+        return str(candidate.resolve())
+
+    which_exe = shutil.which("lceda-pro")
+    if which_exe and Path(which_exe).is_file():
+        return str(Path(which_exe).resolve())
+
+    candidates = _default_candidates()
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate.resolve())
+
+    tried = ", ".join(str(p) for p in candidates) or "无平台默认路径"
+    raise LcedaError(
+        f"找不到嘉立创 EDA 可执行文件（已依次检查 LCEDA_PRO、PATH 中的 lceda-pro 与默认安装路径: {tried}）"
+    )
 
 
 def capture(command: list[str], timeout: int):

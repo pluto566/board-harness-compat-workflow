@@ -306,7 +306,6 @@ def build_builtin_specs() -> list[ConnectorSpec]:
             f"PinHeader_1x{n:02d}_P2.54mm_Vertical",
             f"HDR-M-2.54_1x{n}",
             f"HDR-TH_{n}P-P2.54-V-M",
-            f"HDR-TH_{n}P-P2.54-V-F",
             f"HDR-{n}X1/2.54",
             f"DIP-1X{n}P-2.54MM-M",
             f"HDR2.54-LI-{n}P",
@@ -317,7 +316,6 @@ def build_builtin_specs() -> list[ConnectorSpec]:
             f"PinHeader_2x{n:02d}_P2.54mm_Vertical",
             f"HDR-M-2.54_2x{n}",
             f"HDR-TH_{2 * n}P-P2.54-V-M-R2-C{n}-S2.54",
-            f"HDR-TH_{2 * n}P-P2.54-V-F-R2-C{n}-S2.54",
         )
         for rows, circuits, cavs, tag, fp_aliases in (
             (1, n, _single_row_cavities(n, 2540, pin1_on_right=False, rated_current_ma=3000, min_awg=22, max_awg=28), "1", aliases_1),
@@ -329,11 +327,14 @@ def build_builtin_specs() -> list[ConnectorSpec]:
                     gender="header", mounting="tht_vertical", pitch_um=2540, rows=rows, circuits=circuits,
                     cavities=cavs,
                     keying=KeyingSpec(f"PINHDR-{tag}X{n}", "symmetric_unkeyed", False, False, True, ("DUPONT-2.54",)),
-                    mating_parts=(f"DUPONT-{tag}X{n}",),
+                    mating_parts=(f"DUPONT-{tag}X{n}", f"FHDR-{tag}X{n}"),
                     footprint_aliases=fp_aliases,
                     rated_voltage_mv=250000, rated_current_ma=3000,
                     evidence_tier="datasheet_verified",
                     citations=(f"Generic 2.54mm {tag}xN Pin Header (unkeyed)",),
                 )
             )
+    from .builtins_ext import build_builtin_ext_specs
+
+    specs.extend(build_builtin_ext_specs())
     return specs

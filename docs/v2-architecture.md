@@ -40,16 +40,16 @@ harness/
 ├── io_utils.py         # 严格 JSON(禁重复键/NaN/孤立代理项)、原子写+fsync、ReadOnceStore、PID/超时目录锁
 ├── contracts/          # 31 个不可变 @dataclass(frozen=True)，按 base/connector/board/topology/order/workspace/solver 拆分
 ├── legacy_bridge.py    # M1/M2 快照、Order 与 case01~03 无损投影至 WorkspaceEvidenceV2 / WorkOrderV2（辅以 _legacy_bridge_parts.py）
-├── catalog/            # ConnectorCatalog(connector-catalog/1，builtins/registry) + 2D 刚体旋转/镜像与四视角几何引擎
-├── adapters/           # SourceAdapter: jlceda-v2 (+ tools/export_board_v2.js)、kicad、protel-bom、table-only、parsers
+├── catalog/            # ConnectorCatalog(connector-catalog/1，builtins/builtins_ext/registry/onboarding) + 2D 刚体四视角几何引擎
+├── adapters/           # SourceAdapter: jlceda-v2 (+ importlib.resources 内置 assets/export_board_v2.js)、kicad、protel-bom、table-only、parsers
 ├── evidence/           # harness-workspace/2 增量 CAS 缓存(cache)、本地信任锚点(workspace)、串联件穿透(tracer)、通断回执(continuity)
 ├── solver/             # L1/L2/L3/L4 精确图原语与求解引擎(matching/mcmf/set_cover/l1_bipartite/l2_flow/l3_bnb/engine/matrix)、电气红线(electrical/net_eval/protocols/mechanical)与 UNSAT 诊断(diagnostics/relaxation)
 ├── recheck/            # 独立零共享认证复核子包：circuit(Union-Find)、rules(S0-S3)、certificates(对偶/Hall)、verifier（严禁导入 solver）
 ├── providers/          # DeepSeek / OpenAI 兼容(json_schema→tool→json_object 协商) / Local(环回白名单) + http_client + ledger
 ├── order_flow/         # 动态词表(vocabulary)、Schema、规则/LLM 抽取、四层防幻觉审计(audit)、单轮澄清(clarify)、增量对话(dialog/dialog_store)、受控解释(explainer)与评测(eval_v2)
 ├── reporting/          # 8+1 件确定性审阅包（bundle/matrix_report/sop_*/viewer_*/wiring_svg*/stock_report/continuity_template）
-│   └── templates/      # 离线静态资源模板（wiring_viewer.html/.css/.js、rework_sop.css），确保生成产物零外链
-├── cli/                # 模块化命令行子命令（cmd_review/cmd_matrix/cmd_dialog/cmd_catalog/cmd_workspace/cmd_legacy/common）
+│   └── templates/      # 离线静态资源模板（通过 importlib.resources 读取，随包打包，确保生成产物零外链）
+├── cli/                # 模块化命令行子命令（cmd_review/cmd_matrix/cmd_dialog/cmd_catalog/cmd_workspace/cmd_legacy/cmd_mcp/common）与 11 工具 MCP stdio 服务
 ├── legacy/             # 冻结的 M1–M4 基线包（snapshot/evidence/m2_snapshot/orders/solver/recheck/workflow/dialog/draft/providers/export/m1_cli/evaluation）
 └── __main__.py         # 统一命令行入口 `python -B -m harness <subcommand>`
 cases/
@@ -67,7 +67,7 @@ tests/
 ### 3.1 分层精确求解架构（`harness/solver/`）
 - **L1（单端改针 / 多 GND / 空孔 / 锁空孔 / 非等权 / Top-K）**：`flow.min_cost_bipartite_matching`（最短增广路 + Dijkstra + Johnson 精确整数对偶势能）与 `flow.murty_top_k_matching`（Murty 分区 Top-K）；支持 `allow_fix_miswired_protected` 区分“保护正常电源/地线”与“允许拔除错插在电源孔的故障线”。
 - **L2（双端 `A+B` 不等权改针 / 并联供电载流下界 / 补线或停靠）**：`flow.min_cost_max_flow`（需求平衡循环流归约 + SSP），按分层整数代价向量 `(action_tier, total_weighted_cost, moved_terminals, cycle_complexity, tie_key)` 全局择优。
-- **L3（强耦合约束与复杂拓扑）**：覆盖 Y 型 1 对多分支线束（`len(terminals) >= 3`）、差分对双绞线归属、`max_moved` + 非等权双预算，采用约束传播 + Branch-and-Bound（以 L1/L2 下界剪枝）。
+- **L3（强耦合约束与复杂拓扑）**：覆盖 Y 型 1 对多分支线束（`len(terminals) >= 3`，`_solve_l3_y_branch` 按各分支端独立执行 L1 最小权匹配并做联合电路规则与 `recheck_v2` 校验）、差分对双绞线归属、`max_moved` + 非等权双预算，采用约束传播 + Branch-and-Bound（以 L1/L2 下界剪枝，默认节点预算 `DEFAULT_L3_NODE_BUDGET = 50000`；预算耗尽无可行解返回 `NEEDS_CONFIRMATION` + `SOLVER_BUDGET_EXHAUSTED` 且绝不落入 `UNSAT`，预算耗尽已得可行解则保留可行解并标记 `optimality_proven=False`）。
 - **L4（多版本矩阵与最小 SKU 线束族覆盖）**：`matrix.compute_compat_matrix` 评估全量 `Host × Target × Harness` 兼容与跨版本误插风险；`matrix.solve_fleet_cover` 调用 `flow.exact_set_cover`（固定点支配归约 + Bitmask B&B），支持 `--avoid-s0-mismating` 自动剔除会引发跨板烧板的线束。
 - **精确 UNSAT 诊断（`diagnostics.py`）**：阶段 1 输出紧致 `HallWitness`（`|N(S)| < |S|`）+ QuickXplain 最小冲突板卡子集 + 无源转接板跳线表建议；阶段 2 通过弹性惩罚边输出按工程代价排序的 MCS 松弛建议（换库存 / 提高动针上限 / 开放端别 / 最小解锁孔位）与原子级 MUS。
 
@@ -104,10 +104,19 @@ tests/
 
 ## 4. 连接器知识库、EDA 适配器与证据引擎
 
-### 4.1 Connector Catalog 与 2D 刚体几何（`harness/catalog/`）
-- **内置规格**：JST XH 2–10 针（含 `B4B-XH-A` / `XHP-4`）、JST PH 2–10 针、Molex Micro-Fit 3.0 2×2…2×8、IDC 牛角座 2×5/2×10/2×20、通用无防呆 1×N / 2×N 排针。支持 `connector-catalog/1` 自定义 JSON 合并（含 `A1..B20`、`SHIELD` 等字母数字孔号）；MPN / LCSC 编号 / 封装别名均可检索；`check_mating` 校验公母、孔数、节距与键位配对。
-- **几何换算**：`verify_pcb_pad_geometry` 以整数 µm 校验顶/底层贴装镜像与 0/90/180/270° 旋转（已用 M1 `exports/mainA/export.json` 真实焊盘坐标核对通过）；`resolve_visual_position` 支持 4 个观察面（`mounting_surface / solder_side / mating_face / wire_side`）× 4 个参考边（`left / right / top / bottom`）。
-- **防呆保护**：无防呆对称封装（如通用排针）一律返回 `ambiguous_orientation=True` 并拒绝仅凭视角解析，强制要求丝印 1 脚或物理孔号。
+### 4.1 Connector Catalog、2D 刚体几何与动态安全接入（`harness/catalog/`）
+- **精干高频内置规格**（`builtins.py` + `builtins_ext.py`，均为 `evidence_tier="datasheet_verified"`）：
+  - **JST 系列**：`XH`（2.50 mm，2–10P，`B*B-XH-A` ↔ `XHP-*`）、`PH`（2.00 mm，2–10P，`B*B-PH-K-S` ↔ `PHR-*`）、`SH`（1.00 mm，2–10P，`SM*B-SRSS-TB` ↔ `SHR-*V-S-B`）、`GH`（1.25 mm，2–10P，`BM*B-GHS-TBT` ↔ `GHR-*V-S`）、`ZH`（1.50 mm，2–10P，`B*B-ZR` ↔ `ZHR-*`）、`VH`（3.96 mm，2–6P，`B*P-VH` ↔ `VHR-*N`）；
+  - **Molex 系列**：`Micro-Fit 3.0`（3.00 mm，2×2–2×8，`43045-*` ↔ `43025-*`）、`PicoBlade`（1.25 mm，2–10P，`53047-*` ↔ `51021-*`）；
+  - **IDC & KF2510**：`IDC 2.54`（2×5/2×10/2×20，`DC3-*P` ↔ `FC-*P`）、`KF2510`（2.54 mm，2–8P，`KF2510-*A` ↔ `KF2510-*Y`）；
+  - **5.08 mm 接线端子**：`KF301`（2–8P 螺钉端子，无防呆对称 `symmetric_ambiguous=True`）与 `2EDGK-5.08`（2–8P 带防呆插拔，`2EDGR-5.08-*P` ↔ `2EDGK-5.08-*P`）；
+  - **XT 电源连接器**：`XT30`（`XT30-M` ↔ `XT30-F`）与 `XT60`（`XT60-M` ↔ `XT60-F`）；
+  - **通用 2.54 mm 排针 / 排母**：`HDR`（`HDR-1XN` / `HDR-2XN`，2–20P）与 `FHDR`（`FHDR-1XN` / `FHDR-2XN`，2–20P，`symmetric_ambiguous=True`）。
+  - 支持 `connector-catalog/1` 自定义 JSON 合并（含 `A1..B20`、`SHIELD` 等字母数字孔号）；MPN / LCSC 编号 / 封装别名均可检索；`check_mating` 校验公母、孔数、节距与键位配对。
+- **一句话 / AI 安全接入自定义连接器（`onboarding.py`）**：
+  - 支持通过 MCP 第 11 个工具 `register_connector`（`readOnlyHint=false`）或 CLI `harness catalog add` / `harness catalog draft-from-eda`（从嘉立创 `export.json` 或 KiCad `.kicad_net` 抽取焊盘/引脚生成结构化草案与 `needs_confirmation` 列表）将任意自定义连接器写入 `connector-catalog/1` JSON（可选绑定 `workspace.json` 的 `catalogs` 列表），随后即可直接被 `check_mating` / `resolve_connector_view` / `review_harness` 使用。
+  - **安全红线**：写入路径严格受 `PROTECTED_OUTPUT_DIR` 写保护；动态接入规格强制打标 `evidence_tier="user_declared"`；未显式提供已核对 `views`（或 `polarized=False`）时默认强制 `symmetric_ambiguous=True` 并附告警，绝不靠模型猜测视角方向。
+- **几何换算与防呆保护**：`verify_pcb_pad_geometry` 以整数 µm 校验顶/底层贴装镜像与 0/90/180/270° 旋转（已用 M1 `exports/mainA/export.json` 真实焊盘坐标核对通过）；`resolve_visual_position` 支持 4 个观察面（`mounting_surface / solder_side / mating_face / wire_side`）× 4 个参考边（`left / right / top / bottom`）。无防呆对称封装（如通用排针/排母、`KF301` 或缺省视角的用户声明连接器）一律返回 `ambiguous_orientation=True` 并拒绝仅凭视角解析，强制要求丝印 1 脚或物理孔号。
 
 ### 4.2 多源 EDA 适配器（`harness/adapters/`）
 | 适配器 | 输入 | 证据等级 | 要点 |
@@ -160,9 +169,15 @@ python -B -m harness report --scenario industrial_16pin_mixed --report-dir <输�
 python -B -m harness matrix --scenario fleet_set_cover_matrix
 python -B -m harness fleet  --scenario fleet_set_cover_matrix --avoid-s0-mismating
 
-# 连接器知识库与视角换算
+# 连接器知识库、视角换算与自定义连接器接入
 python -B -m harness catalog check-mating B4B-XH-A XHP-4
 python -B -m harness catalog view B4B-XH-A --face mounting_surface --key boss_right --pos 1
+python -B -m harness catalog draft-from-eda exports/mainA/export.json --ref J1 --json
+python -B -m harness catalog add --out out/custom_catalog.json --part MY-CONN-4P --series MY-SERIES --gender header --circuits 4 --pitch-mm 2.54 --json
+
+# MCP 自检与服务（11 工具，17/17 checks）
+python -B -m harness mcp --doctor
+python -B -m harness mcp
 
 # 增量工单对话与通断回执导入
 python -B -m harness dialog start --order-id T01 --text "<工单文本>"
@@ -172,6 +187,8 @@ python -B -m harness workspace import-continuity <receipt.json>
 python -B -m harness legacy regress --suite core
 python -B -m harness legacy regress --suite dialog
 ```
+
+> **打包分发与仓库外运行**：`pyproject.toml` 已通过 `[tool.setuptools.package-data]` 与 `importlib.resources` 随包内置 HTML/CSS/JS 模板与 `export_board_v2.js` 并移除作者本机路径硬编码（改为按 `--lceda-exe` → `LCEDA_PRO` → `PATH` → 跨平台默认路径探测），支持在仓库外通过标准非可编辑 wheel 安装（`pip install .` 或 `pip install --no-build-isolation .`）直接运行 `harness` 与 `harness-mcp`。非源码安装环境不含仓库私有/示例 `cases/`、`exports/`、`fixtures/` 等目录，仅运行随包内置合成基准（`cases/benchmarks/`）与用户传入的外部工程路径。
 
 ### 6.3 历史独立验收记录（2026-12-06 合包前，Python 3.13.15 纯标准库）
 > 下表保留合包重构前双包阶段（`harness/` + `harness_v2/`）的原始验收记录；合包后新机全量复验见 §7.5。
@@ -190,6 +207,8 @@ python -B -m harness legacy regress --suite dialog
 - `synthetic_benchmark` 为工程压力基准，不对应任何真实产品，不得作为真实板卡结论引用。
 - `fleet --scenario fleet_set_cover_matrix --avoid-s0-mismating` 返回退出码 `3`（INFEASIBLE）属预期：共享胶壳在 5V/12V 反接板间使全部库存线束触发 S0 过滤；不带该开关则 4 个 SKU 覆盖 6 组板卡并标注 S0 误插风险。
 - `python -B -m harness legacy replay --run runs/orders/T08-m3-accept/r003` 在 M4 及后续 HEAD 上返回 `1`，根因是 M4 变更了旧版解析源码致 `_engine_id()` 与 M3 录制时不同（需按 [里程碑验收与历史回放手册](milestones-and-replay.md) 从 `runs/m4/remediation/history/m3` 归档目录回放），与现行主包无关。
+- **L3 搜索节点预算截断语义**（默认 `50000` 节点）：预算耗尽且未找到可行解时返回 `NEEDS_CONFIRMATION`（附 `SOLVER_BUDGET_EXHAUSTED`），严禁静默落入 `UNSAT` 或伪造 `HallWitness`；预算耗尽但已找到可行解时保留可行解并显式标记 `optimality_proven=False`（全局最优性尚未获数学证明）。
+- **Y 型多分支当前求解范围**：`_solve_l3_y_branch` 当前按各分支端独立执行 L1 最小权匹配并做联合电路规则与 `recheck_v2` 校验，尚未实现跨分支双端联合全局优化。
 
 ## 7. 异机交接复验（2026-12-06，新机器）
 

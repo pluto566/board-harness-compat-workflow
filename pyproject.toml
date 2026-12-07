@@ -16,3 +16,7 @@ harness-mcp = "harness.mcp_server:main"
 
 [tool.setuptools.packages.find]
 include = ["harness*", "cases*"]
+
+[tool.setuptools.package-data]
+"harness.reporting.templates" = ["*.html", "*.css", "*.js"]
+"harness.adapters.assets" = ["*.js"]
