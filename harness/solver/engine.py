@@ -17,7 +17,9 @@ from ..contracts import (
 )
 from ..io_utils import IssueV2
 from .common import (
+    DEFAULT_MAX_Y_BRANCH_COMBOS,
     SolverBackend,
+    YBranchComboLimitExceeded,
     build_moves_and_cycles,
     get_backend,
     move_cost_for_conductor,
@@ -128,9 +130,16 @@ class StdlibExactBackend:
         order: WorkOrderV2,
         *,
         l3_node_budget: int = DEFAULT_L3_NODE_BUDGET,
+        max_y_branch_combos: int = DEFAULT_MAX_Y_BRANCH_COMBOS,
     ) -> SolveResultV2:
         if not isinstance(l3_node_budget, int) or isinstance(l3_node_budget, bool) or l3_node_budget < 1:
             raise ValueError(f"l3_node_budget 必须为 >= 1 的整数，收到 {l3_node_budget!r}")
+        if (
+            not isinstance(max_y_branch_combos, int)
+            or isinstance(max_y_branch_combos, bool)
+            or max_y_branch_combos < 1
+        ):
+            raise ValueError(f"max_y_branch_combos 必须为 >= 1 的整数，收到 {max_y_branch_combos!r}")
         issues, harnesses, required_targets = _validate_order_inputs(workspace, order)
         if issues:
             return SolveResultV2(
@@ -155,6 +164,7 @@ class StdlibExactBackend:
         any_budget_exhausted = False
         any_heuristic_path = False
         budget_exhausted_harnesses: list[str] = []
+        y_combo_overflow: YBranchComboLimitExceeded | None = None
 
         def _run_l3_bnb(
             stock_item: HarnessTopologyV2,
@@ -190,9 +200,19 @@ class StdlibExactBackend:
             if is_y_branch:
                 used_level = "L3"
                 any_heuristic_path = True
-                sols = _solve_l3_y_branch(
-                    workspace, order, stock, host_conn, required_targets, is_primary_requested=is_primary
-                )
+                try:
+                    sols = _solve_l3_y_branch(
+                        workspace,
+                        order,
+                        stock,
+                        host_conn,
+                        required_targets,
+                        is_primary_requested=is_primary,
+                        max_y_branch_combos=max_y_branch_combos,
+                    )
+                except YBranchComboLimitExceeded as exc:
+                    y_combo_overflow = exc
+                    sols = []
                 all_solutions.extend(sols)
                 continue
 
@@ -321,10 +341,43 @@ class StdlibExactBackend:
                 optimality_proven=False,
             )
 
+        def _y_combo_downgrade_result(exc: YBranchComboLimitExceeded) -> SolveResultV2:
+            mat = _build_order_matrix(
+                workspace, order, primary_stock, None, None, fallback_verdict="NEEDS_CONFIRMATION"
+            )
+            msg = str(exc)
+            return SolveResultV2(
+                verdict="NEEDS_CONFIRMATION",
+                snapshot_id=workspace.snapshot_id,
+                order_id=order.order_id,
+                solver_backend=self.name,
+                solver_level="L3",
+                solutions=(),
+                unsat_certificate=None,
+                before_hazards=before_hazards,
+                after_hazards=(),
+                matrix=mat,
+                issues=(IssueV2("Y_BRANCH_COMBO_LIMIT_EXCEEDED", f"{order.order_id}#solver", msg),),
+                reason=msg,
+                budget_exhausted=False,
+                optimality_proven=False,
+            )
+
+        if y_combo_overflow is not None:
+            return _y_combo_downgrade_result(y_combo_overflow)
+
         # UNSAT: produce structured MUS / Hall witness / ranked MCS diagnostics.
-        unsat_cert = diagnose_unsat(
-            workspace, order, harnesses, required_targets, mechanical_findings=tuple(mechanical_failures)
-        )
+        try:
+            unsat_cert = diagnose_unsat(
+                workspace,
+                order,
+                harnesses,
+                required_targets,
+                mechanical_findings=tuple(mechanical_failures),
+                max_y_branch_combos=max_y_branch_combos,
+            )
+        except YBranchComboLimitExceeded as exc:
+            return _y_combo_downgrade_result(exc)
         matrix = _build_order_matrix(workspace, order, primary_stock, None, None)
         return SolveResultV2(
             verdict="UNSAT",
@@ -352,12 +405,16 @@ def solve_v2(
     *,
     backend: str = "stdlib_exact",
     l3_node_budget: int | None = None,
+    max_y_branch_combos: int | None = None,
 ) -> SolveResultV2:
     """Run the deterministic V2 solver on a verified workspace and work order."""
     solver = get_backend(backend)
+    kwargs: dict[str, Any] = {}
     if l3_node_budget is not None:
-        return solver.solve(workspace, order, l3_node_budget=l3_node_budget)
-    return solver.solve(workspace, order)
+        kwargs["l3_node_budget"] = l3_node_budget
+    if max_y_branch_combos is not None:
+        kwargs["max_y_branch_combos"] = max_y_branch_combos
+    return solver.solve(workspace, order, **kwargs)
 
 
 __all__ = [

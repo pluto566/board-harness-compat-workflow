@@ -16,7 +16,6 @@ from ..contracts import (
     BoardConnectorV2,
     BoardPinV2,
     CandidateWiringV2,
-    CompatibilityFinding,
     ConductorV2,
     ConnectorSpec,
     CostModel,
@@ -29,7 +28,14 @@ from ..contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
-from .electrical import evaluate_assembly_rules, pins_compatible
+from .assembly_check import (
+    DEFAULT_MAX_Y_BRANCH_COMBOS,
+    YBranchComboLimitExceeded,
+    _assembly_findings_for_targets,
+    _cavity_max_crimps_multi,
+    _cavity_max_crimps_single,
+)
+from .electrical import pins_compatible
 
 
 class SolverBackend(Protocol):
@@ -404,41 +410,22 @@ def _make_solution(
     )
 
 
-def _assembly_findings_for_targets(
-    workspace: WorkspaceEvidenceV2,
-    order: WorkOrderV2,
-    topology: HarnessTopologyV2,
-    required_targets: Sequence[TargetSpec],
-) -> tuple[CompatibilityFinding, ...]:
-    catalog = workspace.connector_catalog_map()
-    host_conn = workspace.get_board(order.host_board_id).get_connector(order.host_connector_ref)
-    findings: list[CompatibilityFinding] = []
-    by_end: dict[str, list[TargetSpec]] = defaultdict(list)
-    for t in required_targets:
-        by_end[t.end_id].append(t)
-
-    if len(by_end) == 1:
-        for t in required_targets:
-            t_conn = workspace.get_board(t.board_id).get_connector(t.connector_ref)
-            findings.extend(evaluate_assembly_rules(
-                host_connector=host_conn, target_connectors={t.end_id: t_conn},
-                harness=topology, host_end_id=order.host_end_id, catalog=catalog, board_id=t.board_id,
-            ))
-    else:
-        first_combo = {
-            end_id: workspace.get_board(tlist[0].board_id).get_connector(tlist[0].connector_ref)
-            for end_id, tlist in by_end.items()
-        }
-        findings.extend(evaluate_assembly_rules(
-            host_connector=host_conn, target_connectors=first_combo,
-            harness=topology, host_end_id=order.host_end_id, catalog=catalog,
-        ))
-        for end_id, tlist in by_end.items():
-            for t in tlist[1:]:
-                combo = dict(first_combo)
-                combo[end_id] = workspace.get_board(t.board_id).get_connector(t.connector_ref)
-                findings.extend(evaluate_assembly_rules(
-                    host_connector=host_conn, target_connectors=combo,
-                    harness=topology, host_end_id=order.host_end_id, catalog=catalog, board_id=t.board_id,
-                ))
-    return tuple(findings)
+__all__ = [
+    "DEFAULT_MAX_Y_BRANCH_COMBOS",
+    "SolverBackend",
+    "YBranchComboLimitExceeded",
+    "_action_tier_for_solution",
+    "_apply_single_end_assignment",
+    "_assembly_findings_for_targets",
+    "_cavity_max_crimps_multi",
+    "_cavity_max_crimps_single",
+    "_check_move_limits",
+    "_compatible_across_targets",
+    "_compute_end_locks",
+    "_connector_cavities",
+    "_make_solution",
+    "build_moves_and_cycles",
+    "get_backend",
+    "move_cost_for_conductor",
+    "register_backend",
+]

@@ -296,7 +296,10 @@ def _rc_verify_dual_certificate(
         cond = stock_map[cid]
         orig_term = next(t for t in cond.terminals if t.end_id == movable_end and not t.parked)
         orig_cav = orig_term.cavity_id
-        other_term = next(t for t in cond.terminals if t.end_id != movable_end and not t.parked)
+        if is_host_movable:
+            other_term = next(t for t in cond.terminals if t.end_id != movable_end and not t.parked)
+        else:
+            other_term = next(t for t in cond.terminals if t.end_id == order.host_end_id and not t.parked)
         other_cav = other_term.cavity_id
         wire_locked = (not end_allowed) or (cid in locked_c)
         unit_cost = _rc_move_cost(order, cond, movable_end)
@@ -363,11 +366,48 @@ def _rc_verify_hall_witness(
     if len(set(witness.right_neighbors)) >= len(set(witness.left_set)):
         raise RecheckErrorV2("Hall 见证集不满足 |N(S)| < |S|")
 
-    ts_by_board = {t.board_id: t for t in order.targets}
+    ts_by_slot: dict[str, TargetSpec] = {}
+    req_by_board: dict[str, list[TargetSpec]] = defaultdict(list)
+    all_by_board: dict[str, list[TargetSpec]] = defaultdict(list)
+    for t in order.targets:
+        ts_by_slot[f"{t.board_id}.{t.connector_ref}"] = t
+        all_by_board[t.board_id].append(t)
+        if t.requirement == "required":
+            req_by_board[t.board_id].append(t)
+
+    board_map = workspace.board_map()
+    ws_by_slot = {
+        f"{b.board_id}.{c.connector_ref}": (b.board_id, c.connector_ref)
+        for b in workspace.boards
+        for c in b.connectors
+    }
     t_conns: list[BoardConnectorV2] = []
-    for b_id in witness.target_boards:
-        cref = ts_by_board[b_id].connector_ref if b_id in ts_by_board else "J1"
-        t_conns.append(workspace.get_board(b_id).get_connector(cref))
+    seen_tc: set[tuple[str, str]] = set()
+
+    def _add_tc(b_id: str, c_ref: str) -> None:
+        key = (b_id, c_ref)
+        if key not in seen_tc:
+            seen_tc.add(key)
+            t_conns.append(workspace.get_board(b_id).get_connector(c_ref))
+
+    for entry in witness.target_boards:
+        if entry in ts_by_slot:
+            t = ts_by_slot[entry]
+            _add_tc(t.board_id, t.connector_ref)
+        elif entry in req_by_board:
+            for t in req_by_board[entry]:
+                _add_tc(t.board_id, t.connector_ref)
+        elif entry in all_by_board:
+            for t in all_by_board[entry]:
+                _add_tc(t.board_id, t.connector_ref)
+        elif entry in board_map:
+            b = board_map[entry]
+            cref = "J1" if "J1" in b.connector_map() else (b.connectors[0].connector_ref if b.connectors else "J1")
+            _add_tc(entry, cref)
+        elif entry in ws_by_slot:
+            _add_tc(*ws_by_slot[entry])
+        else:
+            raise RecheckErrorV2(f"Hall 见证集引用未知目标板/连接器 {entry!r}")
     if not t_conns:
         raise RecheckErrorV2("Hall 见证集缺少 target_boards")
 

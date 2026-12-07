@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable, Sequence
 
 from ..contracts import (
@@ -14,7 +15,11 @@ from ..contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
-from .common import _apply_single_end_assignment, _assembly_findings_for_targets
+from .common import (
+    DEFAULT_MAX_Y_BRANCH_COMBOS,
+    _apply_single_end_assignment,
+    _assembly_findings_for_targets,
+)
 from .flow import min_cost_bipartite_matching
 from .l1_bipartite import _build_l1_bipartite
 from .mechanical import check_mechanical_mating
@@ -65,6 +70,7 @@ def diagnose_unsat(
     required_targets: Sequence[TargetSpec],
     *,
     mechanical_findings: tuple[CompatibilityFinding, ...] = (),
+    max_y_branch_combos: int = DEFAULT_MAX_Y_BRANCH_COMBOS,
 ) -> UnsatCertificate:
     """Two-stage exact UNSAT diagnostic engine producing Hall witnesses, MUS and ranked MCS."""
     catalog = workspace.connector_catalog_map()
@@ -128,16 +134,25 @@ def diagnose_unsat(
         left_ids = tuple(conds[u].conductor_id for u in hard_res.hall_left)
         right_cavs = tuple(r2c[v] for v in hard_res.hall_right if r2c[v] is not None)
 
-        # QuickXplain over target boards to isolate minimal conflicting board subset.
-        board_keys = [ts.board_id for ts in targets_on_end]
-        ts_by_board = {ts.board_id: ts for ts in targets_on_end}
+        # QuickXplain over target (board_id, connector_ref) slots to isolate minimal conflict subset.
+        refs_per_board: dict[str, set[str]] = defaultdict(set)
+        for ts in order.targets:
+            refs_per_board[ts.board_id].add(ts.connector_ref)
 
-        def _boards_hard_consistent(sub_boards: list[str]) -> bool:
-            if not sub_boards:
+        slot_keys: list[str] = []
+        ts_by_slot: dict[str, TargetSpec] = {}
+        for ts in targets_on_end:
+            key = f"{ts.board_id}.{ts.connector_ref}" if len(refs_per_board[ts.board_id]) > 1 else ts.board_id
+            if key not in ts_by_slot:
+                slot_keys.append(key)
+                ts_by_slot[key] = ts
+
+        def _slots_hard_consistent(sub_slots: list[str]) -> bool:
+            if not sub_slots:
                 return True
             sub_conns = [
-                workspace.get_board(b).get_connector(ts_by_board[b].connector_ref)
-                for b in sub_boards
+                workspace.get_board(ts_by_slot[k].board_id).get_connector(ts_by_slot[k].connector_ref)
+                for k in sub_slots
             ]
             c_sub, rl_sub, e_sub, _ = _build_l1_bipartite(
                 workspace, order, stock, host_conn, sub_conns, target_end,
@@ -145,7 +160,25 @@ def diagnose_unsat(
             )
             return min_cost_bipartite_matching(len(c_sub), len(rl_sub), e_sub).feasible
 
-        min_conflict = tuple(quickxplain([], board_keys, _boards_hard_consistent)) if len(board_keys) > 1 else tuple(board_keys)
+        min_conflict = (
+            tuple(quickxplain([], slot_keys, _slots_hard_consistent))
+            if len(slot_keys) > 1
+            else tuple(slot_keys)
+        )
+        if len(min_conflict) < len(slot_keys) and min_conflict:
+            min_conns = [
+                workspace.get_board(ts_by_slot[k].board_id).get_connector(ts_by_slot[k].connector_ref)
+                for k in min_conflict
+            ]
+            min_conds, min_rlabels, min_edges, min_r2c = _build_l1_bipartite(
+                workspace, order, stock, host_conn, min_conns, target_end,
+                is_host_movable=False, ignore_soft_policy=True,
+            )
+            min_res = min_cost_bipartite_matching(len(min_conds), len(min_rlabels), min_edges, canonical_lex=True)
+            if not min_res.feasible and min_res.hall_left:
+                left_ids = tuple(min_conds[u].conductor_id for u in min_res.hall_left)
+                right_cavs = tuple(min_r2c[v] for v in min_res.hall_right if min_r2c[v] is not None)
+
         witness_reason = (
             f"导线集 {list(left_ids)}（共 {len(left_ids)} 根）在目标板 {list(min_conflict)} 下"
             f"仅共有 {len(right_cavs)} 个可用目标孔位 {list(right_cavs)}（|N(S)| < |S|）"
@@ -157,7 +190,7 @@ def diagnose_unsat(
             reason=witness_reason,
         )
 
-        conflict_specs = [ts_by_board[b] for b in min_conflict if b in ts_by_board]
+        conflict_specs = [ts_by_slot[b] for b in min_conflict if b in ts_by_slot]
         raw_mcs: list[tuple[int, str, str, tuple[str, ...], str | None, int | None]] = [
             (
                 order.cost_model.new_harness_cost,
@@ -202,7 +235,9 @@ def diagnose_unsat(
     assert hard_res.assignment is not None
     hard_cav_map = {conds[u].conductor_id: r2c[v] for u, v in enumerate(hard_res.assignment)}
     hard_topo = _apply_single_end_assignment(stock, target_end, hard_cav_map)
-    asm_findings = _assembly_findings_for_targets(workspace, order, hard_topo, required_targets)
+    asm_findings = _assembly_findings_for_targets(
+        workspace, order, hard_topo, required_targets, max_y_branch_combos=max_y_branch_combos
+    )
     if asm_findings:
         relax_list: list[RelaxationSuggestion] = []
         if any(f.code in ("CURRENT_CAPACITY_EXCEEDED", "UNWIRED_SIGNAL_PIN", "MISSING_COMMON_GROUND") for f in asm_findings):

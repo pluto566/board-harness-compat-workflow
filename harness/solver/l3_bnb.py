@@ -15,8 +15,11 @@ from ..contracts import (
     WorkspaceEvidenceV2,
 )
 from .common import (
+    DEFAULT_MAX_Y_BRANCH_COMBOS,
     _apply_single_end_assignment,
     _assembly_findings_for_targets,
+    _cavity_max_crimps_multi,
+    _cavity_max_crimps_single,
     _check_move_limits,
     _compatible_across_targets,
     _compute_end_locks,
@@ -51,6 +54,7 @@ def _solve_l3_y_branch(
     required_targets: Sequence[TargetSpec],
     *,
     is_primary_requested: bool,
+    max_y_branch_combos: int = DEFAULT_MAX_Y_BRANCH_COMBOS,
 ) -> list[SolveSolutionV2]:
     """Solve multi-end / Y-branch harness by per-end exact L1 matching + joint verification."""
     catalog = workspace.connector_catalog_map()
@@ -93,7 +97,9 @@ def _solve_l3_y_branch(
     moves, cyc, total_cost = build_moves_and_cycles(stock, current_topo, order)
     if not _check_move_limits(order, moves):
         return []
-    if _assembly_findings_for_targets(workspace, order, current_topo, required_targets):
+    if _assembly_findings_for_targets(
+        workspace, order, current_topo, required_targets, max_y_branch_combos=max_y_branch_combos
+    ):
         return []
 
     return [
@@ -151,6 +157,20 @@ def _solve_l3_constrained_bnb(
         common_b &= set(cs)
     all_b = tuple(c for c in cav_sets_b[0] if c in common_b)
 
+    host_cav_specs = host_spec.cavity_map() if host_spec is not None else {}
+    target_cav_specs_list = [
+        (catalog[tc.part_number].cavity_map() if tc.part_number in catalog else {})
+        for tc in target_conns
+    ]
+    orig_cavs_a = {
+        t.cavity_id for c in conductors for t in c.terminals if t.end_id == host_end and not t.parked
+    }
+    orig_cavs_b = {
+        t.cavity_id for c in conductors for t in c.terminals if t.end_id == target_end and not t.parked
+    }
+    max_crimps_a = {a: _cavity_max_crimps_single(a, host_cav_specs) for a in set(all_a) | orig_cavs_a}
+    max_crimps_b = {b: _cavity_max_crimps_multi(b, target_cav_specs_list) for b in set(all_b) | orig_cavs_b}
+
     prefer_cost = order.cost_model.objective in ("min_cost", "prefer_reuse")
 
     # Precompute legal (a_cav, b_cav, cost, move_a_flag, move_b_flag) per conductor.
@@ -167,10 +187,14 @@ def _solve_l3_constrained_bnb(
         cand_b = (b0,) if lock_b_w else tuple(b for b in all_b if b == b0 or b not in forbidden_b)
         opts: list[tuple[str, str, int, int, int]] = []
         for a in cand_a:
+            if max_crimps_a.get(a, 1) <= 0:
+                continue
             hp = host_conn.pin_by_cavity(a)
             if hp is None:
                 continue
             for b in cand_b:
+                if max_crimps_b.get(b, 1) <= 0:
+                    continue
                 if _compatible_across_targets(hp, target_conns, b, cond, host_spec, catalog):
                     ma = 0 if a == a0 else 1
                     mb = 0 if b == b0 else 1
@@ -202,8 +226,8 @@ def _solve_l3_constrained_bnb(
 
     best_key: tuple[int, int] | None = None
     best_assign: dict[str, tuple[str, str]] | None = None
-    used_a: set[str] = set()
-    used_b: set[str] = set()
+    used_a: dict[str, int] = defaultdict(int)
+    used_b: dict[str, int] = defaultdict(int)
     chosen: dict[str, tuple[str, str]] = {}
     nodes_visited = 0
     budget_exhausted = False
@@ -248,15 +272,15 @@ def _solve_l3_constrained_bnb(
         for a, b, cost, ma, mb in ordered_domains[pos]:
             if budget_exhausted:
                 break
-            if a in used_a or b in used_b:
+            if used_a[a] >= max_crimps_a.get(a, 1) or used_b[b] >= max_crimps_b.get(b, 1):
                 continue
-            used_a.add(a)
-            used_b.add(b)
+            used_a[a] += 1
+            used_b[b] += 1
             chosen[cond.conductor_id] = (a, b)
             _dfs(pos + 1, cur_cost + cost, cur_ma + ma, cur_mb + mb)
             del chosen[cond.conductor_id]
-            used_a.remove(a)
-            used_b.remove(b)
+            used_a[a] -= 1
+            used_b[b] -= 1
             if budget_exhausted:
                 break
 

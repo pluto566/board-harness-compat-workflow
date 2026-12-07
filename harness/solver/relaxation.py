@@ -32,7 +32,7 @@ def _adapter_jumper_hint(
     if len(conflict_targets) < 2:
         return "为冲突目标板加装无源转接板"
 
-    per_board_map: dict[str, dict[str, str]] = {}
+    per_slot_map: dict[tuple[str, str], dict[str, str]] = {}
     for ts in conflict_targets[:2]:
         tc = workspace.get_board(ts.board_id).get_connector(ts.connector_ref)
         conds, rlabels, edges, r2c = _build_l1_bipartite(
@@ -41,18 +41,22 @@ def _adapter_jumper_hint(
         )
         m_res = min_cost_bipartite_matching(len(conds), len(rlabels), edges, canonical_lex=True)
         if m_res.feasible and m_res.assignment is not None:
-            per_board_map[ts.board_id] = {
+            per_slot_map[(ts.board_id, ts.connector_ref)] = {
                 conds[u].conductor_id: (r2c[v] or "PARK") for u, v in enumerate(m_res.assignment)
             }
-    if len(per_board_map) < 2:
+    if len(per_slot_map) < 2:
         return "为冲突目标板加装无源转接板"
 
-    b1, b2 = conflict_targets[0].board_id, conflict_targets[1].board_id
-    m1, m2 = per_board_map[b1], per_board_map[b2]
+    t1, t2 = conflict_targets[0], conflict_targets[1]
+    k1, k2 = (t1.board_id, t1.connector_ref), (t2.board_id, t2.connector_ref)
+    same_board = t1.board_id == t2.board_id
+    lbl1 = f"{t1.board_id}.{t1.connector_ref}" if same_board else t1.board_id
+    lbl2 = f"{t2.board_id}.{t2.connector_ref}" if same_board else t2.board_id
+    m1, m2 = per_slot_map[k1], per_slot_map[k2]
     diffs = [f"{m1[cid]}→{m2[cid]}({cid})" for cid in sorted(m1) if cid in m2 and m1[cid] != m2[cid]]
     if not diffs:
-        return f"为 {b1}/{b2} 加装无源转接板"
-    return f"加装无源转接板跳线适配 {b1}→{b2}: " + "、".join(diffs)
+        return f"为 {lbl1}/{lbl2} 加装无源转接板"
+    return f"加装无源转接板跳线适配 {lbl1}→{lbl2}: " + "、".join(diffs)
 
 
 def _soft_order_with_atoms(

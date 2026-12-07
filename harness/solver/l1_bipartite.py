@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Sequence
 
 from ..contracts import (
@@ -17,6 +18,8 @@ from ..contracts import (
 from .common import (
     _apply_single_end_assignment,
     _assembly_findings_for_targets,
+    _cavity_max_crimps_multi,
+    _cavity_max_crimps_single,
     _check_move_limits,
     _compatible_across_targets,
     _compute_end_locks,
@@ -93,10 +96,16 @@ def _build_l1_bipartite(
     for u, cond in enumerate(conductors):
         orig_end_term = next(t for t in cond.terminals if t.end_id == movable_end and not t.parked)
         orig_cav = orig_end_term.cavity_id
-        other_terms = [t for t in cond.terminals if t.end_id != movable_end and not t.parked]
-        if not other_terms:
-            continue
-        other_cav = other_terms[0].cavity_id
+        if is_host_movable:
+            other_terms = [t for t in cond.terminals if t.end_id != movable_end and not t.parked]
+            if not other_terms:
+                continue
+            other_cav = other_terms[0].cavity_id
+        else:
+            host_term = next((t for t in cond.terminals if t.end_id == order.host_end_id and not t.parked), None)
+            if host_term is None:
+                continue
+            other_cav = host_term.cavity_id
 
         wire_locked = (not end_allowed) or (cond.conductor_id in locked_conds)
         unit_move_cost = move_cost_for_conductor(order.cost_model, cond, movable_end)
@@ -157,6 +166,30 @@ def _solve_l1_single_end(
         movable_end,
         is_host_movable=is_host_movable,
     )
+    catalog = workspace.connector_catalog_map()
+    occ_on_movable: dict[str, int] = defaultdict(int)
+    for cond in conductors:
+        for term in cond.terminals:
+            if term.end_id == movable_end and not term.parked:
+                occ_on_movable[term.cavity_id] += 1
+    if is_host_movable:
+        h_spec = catalog.get(host_conn.part_number)
+        h_cmaps = h_spec.cavity_map() if h_spec is not None else {}
+        has_multi_crimp_cap = any(
+            _cavity_max_crimps_single(c, h_cmaps) > 1 for c in _connector_cavities(host_conn, catalog)
+        )
+    else:
+        t_cmaps = [
+            (catalog[tc.part_number].cavity_map() if tc.part_number in catalog else {})
+            for tc in target_conns
+        ]
+        cavs_t = set(right_idx_to_cav.values()) - {None}
+        has_multi_crimp_cap = any(
+            _cavity_max_crimps_multi(c, t_cmaps) > 1 for c in cavs_t if c is not None
+        )
+    if any(cnt > 1 for cnt in occ_on_movable.values()):
+        return [], 0, True
+
     num_l = len(conductors)
     num_r = len(right_labels)
     left_keys = tuple(f"{c.conductor_id}@{movable_end}" for c in conductors)
@@ -171,7 +204,7 @@ def _solve_l1_single_end(
         matchings = [first] if first.feasible else []
 
     if not matchings:
-        return [], 0, False
+        return [], 0, has_multi_crimp_cap
 
     opt_cost = matchings[0].total_cost
     assert opt_cost is not None
@@ -232,4 +265,4 @@ def _solve_l1_single_end(
         if len(solutions) >= order.top_k:
             break
 
-    return solutions, alt_opt_count, (needs_escalation and not solutions)
+    return solutions, alt_opt_count, ((needs_escalation or has_multi_crimp_cap) and not solutions)

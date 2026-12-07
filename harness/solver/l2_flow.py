@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import replace
 
 from ..contracts import (
     BoardConnectorV2,
@@ -19,8 +18,9 @@ from ..contracts import (
 )
 from .common import (
     _assembly_findings_for_targets,
+    _cavity_max_crimps_multi,
+    _cavity_max_crimps_single,
     _check_move_limits,
-    _compatible_across_targets,
     _compute_end_locks,
     _connector_cavities,
     _make_solution,
@@ -29,125 +29,27 @@ from .common import (
 )
 from .electrical import _is_nc, _norm_protocol, _norm_role, check_cavity_mechanical
 from .flow import min_cost_max_flow
+from .l2_helpers import (
+    _apply_dual_end_assignment,
+    _block_signal_lower_bound,
+    _connector_non_nc_net_counts,
+    _decompose_compat_blocks,
+    _reconstruct_l2_block_assignments,
+)
 
-
-def _apply_dual_end_assignment(
-    stock: HarnessTopologyV2,
-    host_end: str,
-    target_end: str,
-    host_connector_ref: str,
-    target_connector_ref: str,
-    wire_assignments: dict[str, tuple[str, str] | None],
-    added_wires: list[tuple[str, str, int, int]],
-) -> HarnessTopologyV2:
-    """Build updated HarnessTopologyV2 for dual-end moves, parked wires and added wires."""
-    new_conductors: list[ConductorV2] = []
-    for cond in stock.conductors:
-        if cond.conductor_id not in wire_assignments:
-            new_conductors.append(cond)
-            continue
-        assigned = wire_assignments[cond.conductor_id]
-        new_terms: list[TerminalRef] = []
-        for term in cond.terminals:
-            if assigned is None:
-                new_terms.append(replace(term, parked=(term.end_id == target_end)))
-            elif term.end_id == host_end:
-                new_terms.append(replace(term, cavity_id=assigned[0], parked=False))
-            elif term.end_id == target_end:
-                new_terms.append(replace(term, cavity_id=assigned[1], parked=False))
-            else:
-                new_terms.append(term)
-        new_conductors.append(replace(cond, terminals=tuple(new_terms)))
-
-    existing_ids = {c.conductor_id for c in new_conductors}
-    add_seq = 1
-    for a_cav, b_cav, awg, rated_ma in added_wires:
-        cid = f"{stock.harness_id}-ADD{add_seq}"
-        while cid in existing_ids:
-            add_seq += 1
-            cid = f"{stock.harness_id}-ADD{add_seq}"
-        existing_ids.add(cid)
-        add_seq += 1
-        new_conductors.append(
-            ConductorV2(
-                conductor_id=cid,
-                terminals=(
-                    TerminalRef(end_id=host_end, cavity_id=a_cav, connector_ref=host_connector_ref),
-                    TerminalRef(end_id=target_end, cavity_id=b_cav, connector_ref=target_connector_ref),
-                ),
-                awg=awg,
-                rated_current_ma=rated_ma,
-                length_mm=stock.conductors[0].length_mm if stock.conductors else 200,
-                repin_cost_weight=100,
-                signal_hint="added_wire",
-            )
-        )
-
-    return replace(stock, conductors=tuple(new_conductors))
-
-
-def _decompose_compat_blocks(
-    workspace: WorkspaceEvidenceV2,
-    host_conn: BoardConnectorV2,
-    target_conns: Sequence[BoardConnectorV2],
-    avail_a: Sequence[str],
-    avail_b: Sequence[str],
-    rep_conductor: ConductorV2,
-) -> tuple[list[tuple[list[str], list[str]]], bool]:
-    """Decompose compatible (a_cav, b_cav) pairs into connected components.
-
-    Returns (blocks, all_complete_bipartite).
-    """
-    catalog = workspace.connector_catalog_map()
-    host_spec = catalog.get(host_conn.part_number)
-    compat_pairs: set[tuple[str, str]] = set()
-    adj_a: dict[str, set[str]] = defaultdict(set)
-    adj_b: dict[str, set[str]] = defaultdict(set)
-
-    for a in avail_a:
-        hp = host_conn.pin_by_cavity(a)
-        if hp is None:
-            continue
-        for b in avail_b:
-            if _compatible_across_targets(hp, target_conns, b, rep_conductor, host_spec, catalog):
-                compat_pairs.add((a, b))
-                adj_a[a].add(b)
-                adj_b[b].add(a)
-
-    seen_a: set[str] = set()
-    seen_b: set[str] = set()
-    blocks: list[tuple[list[str], list[str]]] = []
-    all_complete = True
-
-    for a0 in avail_a:
-        if a0 in seen_a or a0 not in adj_a:
-            continue
-        comp_a: list[str] = []
-        comp_b: list[str] = []
-        stack: list[tuple[str, str]] = [("A", a0)]
-        seen_a.add(a0)
-        while stack:
-            side, node = stack.pop()
-            if side == "A":
-                comp_a.append(node)
-                for nb in sorted(adj_a[node]):
-                    if nb not in seen_b:
-                        seen_b.add(nb)
-                        stack.append(("B", nb))
-            else:
-                comp_b.append(node)
-                for na in sorted(adj_b[node]):
-                    if na not in seen_a:
-                        seen_a.add(na)
-                        stack.append(("A", na))
-        # Preserve connector cavity ordering deterministically.
-        a_order = [a for a in avail_a if a in set(comp_a)]
-        b_order = [b for b in avail_b if b in set(comp_b)]
-        if sum(1 for a in a_order for b in b_order if (a, b) in compat_pairs) != len(a_order) * len(b_order):
-            all_complete = False
-        blocks.append((a_order, b_order))
-
-    return blocks, all_complete
+_L2_ESCALATE_FINDING_CODES = frozenset(
+    {
+        "DIFF_PAIR_TWISTED_MISMATCH",
+        "CURRENT_CAPACITY_EXCEEDED",
+        "POWER_SOURCE_CURRENT_INSUFFICIENT",
+        "POWER_SOURCE_CONTENTION",
+        "PUSH_PULL_CONTENTION",
+        "OVERVOLTAGE_INJECTION",
+        "UNWIRED_SIGNAL_PIN",
+        "UNWIRED_POWER_RAIL",
+        "MISSING_COMMON_GROUND",
+    }
+)
 
 
 def _solve_l2_dual_or_flow(
@@ -187,20 +89,42 @@ def _solve_l2_dual_or_flow(
 
     orig_a: dict[str, str] = {}
     orig_b: dict[str, str] = {}
+    occ_count_a: dict[str, int] = defaultdict(int)
+    occ_count_b: dict[str, int] = defaultdict(int)
     for c in conductors:
-        orig_a[c.conductor_id] = next(t.cavity_id for t in c.terminals if t.end_id == host_end and not t.parked)
-        orig_b[c.conductor_id] = next(t.cavity_id for t in c.terminals if t.end_id == target_end and not t.parked)
+        ca = next(t.cavity_id for t in c.terminals if t.end_id == host_end and not t.parked)
+        cb = next(t.cavity_id for t in c.terminals if t.end_id == target_end and not t.parked)
+        orig_a[c.conductor_id] = ca
+        orig_b[c.conductor_id] = cb
+        occ_count_a[ca] += 1
+        occ_count_b[cb] += 1
 
     empty_a = order.empty_locks_for_end(host_end)
     empty_b = order.empty_locks_for_end(target_end)
-    all_a = [c for c in _connector_cavities(host_conn, catalog) if c not in empty_a or c in set(orig_a.values())]
+    all_a = [c for c in _connector_cavities(host_conn, catalog) if c not in empty_a or c in occ_count_a]
     cav_sets_b = [_connector_cavities(tc, catalog) for tc in target_conns]
     common_b = set(cav_sets_b[0])
     for cs in cav_sets_b[1:]:
         common_b &= set(cs)
-    all_b = [c for c in cav_sets_b[0] if c in common_b and (c not in empty_b or c in set(orig_b.values()))]
+    all_b = [c for c in cav_sets_b[0] if c in common_b and (c not in empty_b or c in occ_count_b)]
 
     if len({c.awg for c in conductors}) > 1 or len({c.rated_current_ma for c in conductors}) > 1:
+        return [], True
+
+    host_spec = catalog.get(host_conn.part_number)
+    host_cav_specs = host_spec.cavity_map() if host_spec is not None else {}
+    target_cav_specs_list = [
+        (catalog[tc.part_number].cavity_map() if tc.part_number in catalog else {})
+        for tc in target_conns
+    ]
+    max_crimps_a = {a: _cavity_max_crimps_single(a, host_cav_specs) for a in set(all_a) | set(occ_count_a)}
+    max_crimps_b = {b: _cavity_max_crimps_multi(b, target_cav_specs_list) for b in set(all_b) | set(occ_count_b)}
+
+    # If stock itself already overflows a cavity's max_crimps, escalate to L3 for exact min-cost evacuation.
+    if not order.allow_add_wire and (
+        any(cnt > max_crimps_a.get(a, 1) for a, cnt in occ_count_a.items())
+        or any(cnt > max_crimps_b.get(b, 1) for b, cnt in occ_count_b.items())
+    ):
         return [], True
 
     rep_cond = conductors[0] if conductors else ConductorV2(
@@ -213,13 +137,6 @@ def _solve_l2_dual_or_flow(
     if not all_complete:
         return [], True
 
-    # Compute per-block capacity & lower-bound (including parallel power current sharing!).
-    host_spec = catalog.get(host_conn.part_number)
-    host_cav_specs = host_spec.cavity_map() if host_spec is not None else {}
-    target_cav_specs_list = [
-        (catalog[tc.part_number].cavity_map() if tc.part_number in catalog else {})
-        for tc in target_conns
-    ]
     default_wire_ma = rep_cond.rated_current_ma
     active_sig_domains: set[str] = set()
     for a_grp, _ in blocks:
@@ -227,21 +144,29 @@ def _solve_l2_dual_or_flow(
         if hp0 is not None and _norm_protocol(hp0) not in ("PWR", "GND", "SHIELD", "NC"):
             active_sig_domains.add(hp0.electrical.isolation_domain)
 
+    host_net_counts = _connector_non_nc_net_counts(host_conn)
+    target_net_counts_list = [_connector_non_nc_net_counts(tc) for tc in target_conns]
+
     block_caps: list[int] = []
     block_lbs: list[int] = []
+    any_same_net_multi_pin = False
     phys_a = order.physical_locks_for_end(host_end)
     phys_b = order.physical_locks_for_end(target_end)
     add_forb_a = empty_a | phys_a
     add_forb_b = empty_b | phys_b
-    occ_a = set(orig_a.values())
-    occ_b = set(orig_b.values())
     eff_forb_a = add_forb_a if order.allow_add_wire else forbidden_a
     eff_forb_b = add_forb_b if order.allow_add_wire else forbidden_b
 
     for a_grp, b_grp in blocks:
-        usable_a = [a for a in a_grp if a in occ_a or a not in eff_forb_a]
-        usable_b = [b for b in b_grp if b in occ_b or b not in eff_forb_b]
-        cap_g = min(len(usable_a), len(usable_b))
+        cap_a_g = sum(
+            min(occ_count_a.get(a, 0), max_crimps_a.get(a, 1)) if a in eff_forb_a else max_crimps_a.get(a, 1)
+            for a in a_grp
+        )
+        cap_b_g = sum(
+            min(occ_count_b.get(b, 0), max_crimps_b.get(b, 1)) if b in eff_forb_b else max_crimps_b.get(b, 1)
+            for b in b_grp
+        )
+        cap_g = min(cap_a_g, cap_b_g)
         hp0 = host_conn.pin_by_cavity(a_grp[0])
         if hp0 is None or _is_nc(hp0):
             lb_g = 0
@@ -269,10 +194,14 @@ def _solve_l2_dual_or_flow(
         elif _norm_protocol(hp0) == "SHIELD":
             lb_g = 0
         else:
-            lb_g = min(len(a_grp), len(b_grp))
+            lb_g, multi_pin_here = _block_signal_lower_bound(
+                host_conn, target_conns, a_grp, b_grp, host_net_counts, target_net_counts_list
+            )
+            if multi_pin_here:
+                any_same_net_multi_pin = True
 
         if lb_g > cap_g:
-            return [], False
+            return [], any_same_net_multi_pin
         block_caps.append(cap_g)
         block_lbs.append(lb_g)
 
@@ -302,7 +231,6 @@ def _solve_l2_dual_or_flow(
         if max_add > 0:
             flow_edges.append((src, add_node, max_add, 0))
             flow_lbs.append(0)
-            # Zero-cost bypass so MCMF only creates the exact minimum number of added wires.
             flow_edges.append((add_node, snk, max_add, 0))
             flow_lbs.append(0)
             for g in range(num_g):
@@ -323,9 +251,9 @@ def _solve_l2_dual_or_flow(
             in_b = b0 in set(b_grp)
             if (lock_a_w and not in_a) or (lock_b_w and not in_b):
                 continue
-            if not in_a and not any(a not in forbidden_a for a in a_grp):
+            if not in_a and not any(a not in forbidden_a and max_crimps_a.get(a, 1) > 0 for a in a_grp):
                 continue
-            if not in_b and not any(b not in forbidden_b for b in b_grp):
+            if not in_b and not any(b not in forbidden_b and max_crimps_b.get(b, 1) > 0 for b in b_grp):
                 continue
             if any(a in host_cav_specs and check_cavity_mechanical(cond, host_cav_specs[a]) for a in a_grp):
                 continue
@@ -351,9 +279,8 @@ def _solve_l2_dual_or_flow(
 
     fres = min_cost_max_flow(num_nodes, flow_edges, src, snk, lower_bounds=flow_lbs)
     if not fres.feasible:
-        return [], False
+        return [], any_same_net_multi_pin
 
-    # Reconstruct exact concrete (a_cav, b_cav) inside each equivalence block.
     wires_in_g: dict[int, list[ConductorV2]] = defaultdict(list)
     wire_assign: dict[str, tuple[str, str] | None] = {}
     for i, cond in enumerate(conductors):
@@ -372,45 +299,33 @@ def _solve_l2_dual_or_flow(
         n_add = fres.edge_flows[add_to_g_idx[g]] if g in add_to_g_idx else 0
         if not assigned_conds and n_add == 0:
             continue
-
-        a_set, b_set = set(a_grp), set(b_grp)
-        chosen_a: dict[str, str] = {}
-        chosen_b: dict[str, str] = {}
-        used_a: set[str] = set()
-        used_b: set[str] = set()
-
-        # First keep all conductors already sitting inside a_grp / b_grp at zero cost!
-        for c in assigned_conds:
-            a0, b0 = orig_a[c.conductor_id], orig_b[c.conductor_id]
-            if a0 in a_set and a0 not in used_a:
-                chosen_a[c.conductor_id] = a0
-                used_a.add(a0)
-            if b0 in b_set and b0 not in used_b:
-                chosen_b[c.conductor_id] = b0
-                used_b.add(b0)
-
-        free_a = [a for a in a_grp if a not in used_a and a not in forbidden_a]
-        free_b = [b for b in b_grp if b not in used_b and b not in forbidden_b]
-
-        for c in assigned_conds:
-            if c.conductor_id not in chosen_a:
-                if not free_a:
-                    return [], True
-                chosen_a[c.conductor_id] = free_a.pop(0)
-            if c.conductor_id not in chosen_b:
-                if not free_b:
-                    return [], True
-                chosen_b[c.conductor_id] = free_b.pop(0)
-            wire_assign[c.conductor_id] = (chosen_a[c.conductor_id], chosen_b[c.conductor_id])
-
-        used_a.update(chosen_a.values())
-        used_b.update(chosen_b.values())
-        free_add_a = [a for a in a_grp if a not in used_a and a not in add_forb_a]
-        free_add_b = [b for b in b_grp if b not in used_b and b not in add_forb_b]
-        for _ in range(n_add):
-            if not free_add_a or not free_add_b:
-                return [], True
-            added_wires.append((free_add_a.pop(0), free_add_b.pop(0), rep_cond.awg, rep_cond.rated_current_ma))
+        reconstructed = _reconstruct_l2_block_assignments(
+            order=order,
+            host_end=host_end,
+            target_end=target_end,
+            move_a=move_a,
+            move_b=move_b,
+            locked_a=locked_a,
+            locked_b=locked_b,
+            forbidden_a=forbidden_a,
+            forbidden_b=forbidden_b,
+            add_forb_a=add_forb_a,
+            add_forb_b=add_forb_b,
+            orig_a=orig_a,
+            orig_b=orig_b,
+            max_crimps_a=max_crimps_a,
+            max_crimps_b=max_crimps_b,
+            a_grp=a_grp,
+            b_grp=b_grp,
+            assigned_conds=assigned_conds,
+            n_add=n_add,
+            rep_cond=rep_cond,
+        )
+        if reconstructed is None:
+            return [], True
+        block_assign, added_here = reconstructed
+        wire_assign.update(block_assign)
+        added_wires.extend(added_here)
 
     target_conn_ref = required_targets[0].connector_ref
     new_topo = _apply_dual_end_assignment(
@@ -421,7 +336,7 @@ def _solve_l2_dual_or_flow(
         return [], True
     asm_findings = _assembly_findings_for_targets(workspace, order, new_topo, required_targets)
     if asm_findings:
-        if any(f.code in ("DIFF_PAIR_TWISTED_MISMATCH", "CURRENT_CAPACITY_EXCEEDED") for f in asm_findings):
+        if any_same_net_multi_pin or any(f.code in _L2_ESCALATE_FINDING_CODES for f in asm_findings):
             return [], True
         return [], False
 
@@ -437,3 +352,10 @@ def _solve_l2_dual_or_flow(
         is_primary_requested=is_primary_requested,
     )
     return [sol], False
+
+
+__all__ = [
+    "_apply_dual_end_assignment",
+    "_decompose_compat_blocks",
+    "_solve_l2_dual_or_flow",
+]

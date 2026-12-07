@@ -7,9 +7,10 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from harness.contracts import (
-    BoardArtifactV2, BoardConnectorV2, BoardPinV2, CavitySpec, ConductorV2,
+    ACTION_TIER_REUSE,
+    BoardArtifactV2, BoardConnectorV2, BoardPinV2, CandidateWiringV2, CavitySpec, ConductorV2,
     ConnectorSpec, ElectricalAttr, HarnessEndV2, HarnessTopologyV2, KeyingSpec,
-    TargetSpec, TerminalRef, WorkOrderV2, WorkspaceEvidenceV2,
+    SolveResultV2, SolveSolutionV2, TargetSpec, TerminalRef, WorkOrderV2, WorkspaceEvidenceV2,
 )
 from harness.recheck import RecheckErrorV2, recheck_v2
 from harness.recheck.circuit import _rc_simulate_assembly
@@ -356,21 +357,49 @@ class YBranchCartesianAndL2MixedGaugeTests(unittest.TestCase):
         return ws, order
 
     def test_y_branch_cartesian_product_catches_cross_branch_conflict_and_cap_downgrades(self) -> None:
-        # 3000 mA passes (LO,LO)=2A, (HI,LO)=3A, (LO,HI)=3A, but FAILS (HI,HI)=4A -> caught only by full product!
+        # 3000 mA passes (LO,LO)=2A, (HI,LO)=3A, (LO,HI)=3A, but FAILS (HI,HI)=4A -> caught by full product!
         ws_fail, order_fail = self._build_y_branch_2x2(host_src_ma=3000, wire_ma=3000)
         res_fail = solve_v2(ws_fail, order_fail)
-        self.assertEqual(res_fail.verdict, "PASS")
-        assert res_fail.primary_solution is not None
+        self.assertEqual(res_fail.verdict, "UNSAT")
+        self.assertIsNotNone(res_fail.unsat_certificate)
+        assert res_fail.unsat_certificate is not None
+        self.assertEqual(res_fail.unsat_certificate.stage, "ELECTRICAL_REDLINE")
+        self.assertTrue(
+            any(
+                f.code in ("CURRENT_CAPACITY_EXCEEDED", "POWER_SOURCE_CURRENT_INSUFFICIENT")
+                for f in res_fail.unsat_certificate.findings
+            )
+        )
+        self.assertTrue(recheck_v2(ws_fail, order_fail, None, res_fail).passed)
+
+        # Synthetic forged PASS result for the overloaded 2x2 Y-branch MUST still be blocked by recheck_v2!
+        stock_fail = ws_fail.get_harness("HY_2X2")
+        forged_cand = CandidateWiringV2(ws_fail.snapshot_id, stock_fail.harness_id, stock_fail, (), order_fail.order_id)
+        forged_sol = SolveSolutionV2(
+            1, stock_fail.harness_id, "PASS", ACTION_TIER_REUSE, 0, 0, 0, forged_cand, (),
+            compatible_boards=("D1_LO", "D1_HI", "D2_LO", "D2_HI"),
+        )
+        forged_res = SolveResultV2(
+            verdict="PASS", snapshot_id=ws_fail.snapshot_id, order_id=order_fail.order_id,
+            solver_level="L3", solutions=(forged_sol,), optimality_proven=False,
+        )
         with self.assertRaisesRegex(RecheckErrorV2, "CURRENT_CAPACITY_EXCEEDED|POWER_SOURCE_CURRENT_INSUFFICIENT"):
-            recheck_v2(ws_fail, order_fail, res_fail.primary_solution.candidate, res_fail)
+            recheck_v2(ws_fail, order_fail, forged_cand, forged_res)
 
         # 4000 mA passes all 4 Cartesian combinations.
         ws_ok, order_ok = self._build_y_branch_2x2(host_src_ma=4000, wire_ma=4000)
         res_ok = solve_v2(ws_ok, order_ok)
+        self.assertEqual(res_ok.verdict, "PASS")
         assert res_ok.primary_solution is not None
         self.assertTrue(recheck_v2(ws_ok, order_ok, res_ok.primary_solution.candidate, res_ok).passed)
 
-        # Exceeding max_y_branch_combos explicitly downgrades to NEEDS_CONFIRMATION (never silently skips!).
+        # Exceeding max_y_branch_combos explicitly downgrades BOTH solve_v2 and recheck_v2 to NEEDS_CONFIRMATION.
+        res_cap = solve_v2(ws_ok, order_ok, max_y_branch_combos=3)
+        self.assertEqual(res_cap.verdict, "NEEDS_CONFIRMATION")
+        self.assertEqual(res_cap.solutions, ())
+        self.assertIn("NEEDS_CONFIRMATION", res_cap.reason)
+        self.assertTrue(recheck_v2(ws_ok, order_ok, None, res_cap).passed)
+
         proof_cap = recheck_v2(ws_ok, order_ok, res_ok.primary_solution.candidate, res_ok, max_y_branch_combos=3)
         self.assertFalse(proof_cap.passed)
         self.assertEqual(proof_cap.verdict, "NEEDS_CONFIRMATION")
@@ -382,6 +411,11 @@ class YBranchCartesianAndL2MixedGaugeTests(unittest.TestCase):
             targets=(tuple(TargetSpec("D1_LO", "J1", "B1", "required") for _ in range(17))
                      + tuple(TargetSpec("D2_LO", "J1", "B2", "required") for _ in range(17))),
         )
+        res_huge = solve_v2(ws_ok, order_huge)
+        self.assertEqual(res_huge.verdict, "NEEDS_CONFIRMATION")
+        self.assertIn(str(DEFAULT_MAX_Y_BRANCH_COMBOS), res_huge.reason)
+        self.assertTrue(recheck_v2(ws_ok, order_huge, None, res_huge).passed)
+
         proof_huge = recheck_v2(ws_ok, order_huge, res_ok.primary_solution.candidate, res_ok)
         self.assertFalse(proof_huge.passed)
         self.assertEqual(proof_huge.verdict, "NEEDS_CONFIRMATION")
