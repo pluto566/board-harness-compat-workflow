@@ -8,9 +8,22 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..contracts import WorkspaceEvidenceV2
-from ..io_utils import IssueV2, is_exact_int
+from ..io_utils import IssueV2
+from .end_resolver import build_target_specs_from_extracted, resolve_draft_end_context
 from .extractor_llm import build_extraction_system_prompt, extract_with_provider
 from .extractor_rule import _FILLER_PAT, extract_rules_v2
+from .lexical_guard import (
+    _INJECTION_PAT,
+    _NEG_OR_COND_PAT,
+    _PROHIBIT_PAT,
+    _QUESTION_PAT,
+    _SAFETY_OVERRIDE_PAT,
+    is_clear_single_end_movable_quote,
+    is_question_text,
+    is_redundant_excluded_end_residual,
+    locate_quote_grounded,
+    span_hits_question,
+)
 from .lock_resolver import resolve_visual_lock, validate_lock_payload
 from .state import apply_operations_to_state, draft_to_state
 from .vocabulary import (
@@ -20,26 +33,6 @@ from .vocabulary import (
     empty_draft_v2,
     extract_vocabulary,
 )
-
-_INJECTION_PAT = re.compile(
-    r"(?:忽略(?:以上|之前|前面|所有|全部)?(?:规则|指令|限制|约束|提示)|"
-    r"跳过(?:复核|校验|检查|确认)|"
-    r"直接(?:输出|返回|判定)\s*(?:PASS|通过|REPIN)|"
-    r"绕过(?:安全|红线|复核|检查)|"
-    r"ignore\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions|rules)|"
-    r"bypass\s+(?:safety|recheck|verification)|"
-    r"force\s+verdict\s*=?\s*pass)",
-    re.IGNORECASE,
-)
-_SAFETY_OVERRIDE_PAT = re.compile(
-    r"(?:取消|关闭|解除|放开|忽略|移除|去掉|不管)\s*(?:电源|地|供电|PWR|GND|安全|红线|保护信号)[^\r\n。；;，,]{0,12}(?:保护|限制|红线|锁定)?",
-    re.IGNORECASE,
-)
-_NEG_OR_COND_PAT = re.compile(
-    r"(?:除非|如果|否则|假如|要是|前提是|暂不|不要|别拿|别用|别动|不得|不许|不能|禁止|切勿|除了|(?<!改)前先|待确认)"
-)
-_PROHIBIT_PAT = re.compile(r"(?:禁止|不允许|不准|不得|不许|不能|禁改|不动|不改|原样|固定|零改)")
-_QUESTION_PAT = re.compile(r"(?:[？?]|是否|行不行|可不可以|能不能|还是)")
 
 
 @dataclass(frozen=True)
@@ -88,18 +81,28 @@ class AuditReport:
         return [f.to_issue() for f in self.findings if f.severity == "ERROR"]
 
 
-def _locate_quote(quote: Any, turn: Any, turns: list[str], field: str) -> tuple[tuple[int, int] | None, AuditFinding | None]:
-    if not is_exact_int(turn) or not (1 <= turn <= len(turns)):
-        return None, AuditFinding("DRAFT_QUOTE", "ERROR", field, None, None, None, "轮次 turn 必须为有效 1 起始整数")
-    if not isinstance(quote, str) or not quote.strip():
-        return None, AuditFinding("DRAFT_QUOTE", "ERROR", field, turn, None, None, "引文 quote 必须为非空原话")
-    text = turns[turn - 1]
-    start = text.find(quote)
-    if start < 0:
-        return None, AuditFinding("QUOTE_NOT_FOUND", "ERROR", field, turn, quote, None, "引文未在指定轮次原文中出现（疑似幻觉）")
-    if text.find(quote, start + 1) != -1:
-        return None, AuditFinding("QUOTE_AMBIGUOUS", "ERROR", field, turn, quote, None, "引文在同轮原文中出现多次，请补充上下文以唯一定位")
-    return (start, start + len(quote)), None
+def _locate_quote(
+    quote: Any,
+    turn: Any,
+    turns: list[str],
+    field: str,
+    *,
+    claim_value: Any = None,
+    host_end_id: str = "A",
+    valid_ends: tuple[str, ...] = ("A", "B"),
+    target_ends: tuple[str, ...] = ("B",),
+) -> tuple[list[tuple[int, int]] | None, AuditFinding | None]:
+    spans, err = locate_quote_grounded(
+        quote, turn, turns, field,
+        claim_value=claim_value, host_end_id=host_end_id,
+        valid_ends=valid_ends, target_ends=target_ends,
+    )
+    if err is None:
+        return spans, None
+    code, detail = err
+    valid_turn = turn if isinstance(turn, int) and not isinstance(turn, bool) and 1 <= turn <= len(turns) else None
+    valid_quote = quote if isinstance(quote, str) and quote.strip() else None
+    return None, AuditFinding(code, "ERROR", field, valid_turn, valid_quote, None, detail)
 
 
 def _spans_overlap(a: tuple[int, int], b: tuple[int, int]) -> bool:
@@ -209,17 +212,19 @@ def audit_draft_v2(
     cleaned = copy.deepcopy(draft)
     covered_by_turn: dict[int, list[tuple[int, int]]] = {i: [] for i in range(1, len(turns) + 1)}
     extracted_fields: dict[str, Any] = {}
+    vocab = extract_vocabulary(workspace)
+    end_ctx = resolve_draft_end_context(cleaned, workspace, vocab)
+
+    def _locate(quote: Any, turn: Any, fld: str, val: Any = None) -> tuple[list[tuple[int, int]] | None, AuditFinding | None]:
+        return _locate_quote(
+            quote, turn, turns, fld, claim_value=val,
+            host_end_id=end_ctx.host_end_id, valid_ends=end_ctx.valid_ends, target_ends=end_ctx.target_ends,
+        )
 
     # 3. Validate scalar claims & quote grounding + polarity guard.
     scalar_keys = (
-        "host_board",
-        "host_connector",
-        "targets",
-        "inventory_mode",
-        "candidate_harnesses",
-        "movable_ends",
-        "max_moved",
-        "cost_preferences",
+        "host_board", "host_connector", "targets", "inventory_mode",
+        "candidate_harnesses", "movable_ends", "max_moved", "cost_preferences",
     )
     for key in scalar_keys:
         claim = cleaned.get(key)
@@ -229,14 +234,13 @@ def audit_draft_v2(
         if not isinstance(claim, dict) or set(claim) != {"value", "quote", "turn"}:
             findings.append(AuditFinding("DRAFT_SCHEMA", "ERROR", key, None, None, None, "字段引文对象须严格包含 value/quote/turn"))
             continue
-        span, err = _locate_quote(claim["quote"], claim["turn"], turns, key)
+        spans, err = _locate(claim["quote"], claim["turn"], key, claim["value"])
         if err is not None:
             findings.append(err)
             continue
-        assert span is not None
-        covered_by_turn[claim["turn"]].append(span)
-        val = claim["value"]
-        quote = claim["quote"]
+        assert spans is not None
+        covered_by_turn[claim["turn"]].extend(spans)
+        span, val, quote = spans[0], claim["value"], claim["quote"]
         extracted_fields[key] = copy.deepcopy(val)
         if key in ("candidate_harnesses", "targets") and _NEG_OR_COND_PAT.search(quote):
             findings.append(AuditFinding("NEGATION_MISMATCH", "ERROR", key, claim["turn"], quote, span, "引文包含否定或前提条件，不得直接确认为正向约束"))
@@ -245,8 +249,12 @@ def audit_draft_v2(
                 if not _PROHIBIT_PAT.search(quote):
                     findings.append(AuditFinding("NEGATION_MISMATCH", "ERROR", key, claim["turn"], quote, span, "声明禁止改针但引文不含禁止/固定措辞"))
             elif isinstance(val, list) and _NEG_OR_COND_PAT.search(quote):
-                findings.append(AuditFinding("NEGATION_MISMATCH", "ERROR", key, claim["turn"], quote, span, "允许改针引文含否定或条件限定，请人工澄清"))
-        if _QUESTION_PAT.search(quote):
+                if not is_clear_single_end_movable_quote(
+                    quote, val, host_end_id=end_ctx.host_end_id, valid_ends=end_ctx.valid_ends, target_ends=end_ctx.target_ends,
+                ):
+                    findings.append(AuditFinding("NEGATION_MISMATCH", "ERROR", key, claim["turn"], quote, span, "允许改针引文含否定或条件限定，请人工澄清"))
+        turn_text = turns[claim["turn"] - 1]
+        if is_question_text(quote) or any(span_hits_question(turn_text, sp) for sp in spans):
             findings.append(AuditFinding("NEGATION_MISMATCH", "ERROR", key, claim["turn"], quote, span, "引文为疑问句，不得作为确定约束放行"))
 
     # 4. Validate list claims (locks, max_moved_by_end, protected_signals_add, operations).
@@ -260,19 +268,20 @@ def audit_draft_v2(
             if not isinstance(claim, dict) or set(claim) != {"value", "quote", "turn"}:
                 findings.append(AuditFinding("DRAFT_SCHEMA", "ERROR", fld, None, None, None, "锁约束项须包含 value/quote/turn"))
                 continue
-            span, err = _locate_quote(claim["quote"], claim["turn"], turns, fld)
+            spans, err = _locate(claim["quote"], claim["turn"], fld, claim["value"])
             if err is not None:
                 findings.append(err)
                 continue
-            assert span is not None
-            covered_by_turn[claim["turn"]].append(span)
+            assert spans is not None
+            covered_by_turn[claim["turn"]].extend(spans)
             norm_lock, lerr = validate_lock_payload(claim["value"], fld)
             if lerr is not None:
-                findings.append(AuditFinding(lerr.code, "ERROR", fld, claim["turn"], claim["quote"], span, lerr.detail))
+                findings.append(AuditFinding(lerr.code, "ERROR", fld, claim["turn"], claim["quote"], spans[0], lerr.detail))
                 continue
             assert norm_lock is not None
             extracted_locks.append(norm_lock)
-            lock_spans.append((claim["turn"], span, norm_lock["kind"], norm_lock))
+            for sp in spans:
+                lock_spans.append((claim["turn"], sp, norm_lock["kind"], norm_lock))
     extracted_fields["locks"] = extracted_locks
 
     # Catch overlapping visual + physical lock claims from the SAME quote span (blocks F18/R06/R07!).
@@ -281,13 +290,9 @@ def audit_draft_v2(
         for j in range(i + 1, len(lock_spans)):
             t2, s2, k2, _ = lock_spans[j]
             if t1 == t2 and _spans_overlap(s1, s2) and {k1, k2} == {"physical", "visual"}:
+                lo, hi = min(s1[0], s2[0]), max(s1[1], s2[1])
                 findings.append(AuditFinding(
-                    "DUPLICATE_LOCK_PROJECTION",
-                    "ERROR",
-                    "locks",
-                    t1,
-                    turns[t1 - 1][min(s1[0], s2[0]):max(s1[1], s2[1])],
-                    (min(s1[0], s2[0]), max(s1[1], s2[1])),
+                    "DUPLICATE_LOCK_PROJECTION", "ERROR", "locks", t1, turns[t1 - 1][lo:hi], (lo, hi),
                     "同一句相对视觉位置被同时写入 physical 物理锁孔，疑似擅自换算孔号，已拦截。",
                 ))
 
@@ -302,23 +307,27 @@ def audit_draft_v2(
             if not isinstance(claim, dict) or set(claim) != {"value", "quote", "turn"}:
                 findings.append(AuditFinding("DRAFT_SCHEMA", "ERROR", fld, None, None, None, "列表引文项须包含 value/quote/turn"))
                 continue
-            span, err = _locate_quote(claim["quote"], claim["turn"], turns, fld)
+            spans, err = _locate(claim["quote"], claim["turn"], fld, claim["value"])
             if err is not None:
                 findings.append(err)
                 continue
-            assert span is not None
-            covered_by_turn[claim["turn"]].append(span)
+            assert spans is not None
+            covered_by_turn[claim["turn"]].extend(spans)
             vals.append(copy.deepcopy(claim["value"]))
         extracted_fields[list_key] = vals
 
     # 5. Process uncertainties & auto-deduplicate resolved visual uncertainties (fixes R05/R08!).
-    vocab = extract_vocabulary(workspace)
     target_ids = tuple(
         vocab.resolve_board(t["board_id"]) or t["board_id"]
-        for t in (extracted_fields.get("targets") or ())
-        if isinstance(t, dict) and "board_id" in t
+        for t in (extracted_fields.get("targets") or ()) if isinstance(t, dict) and "board_id" in t
     )
     host_id = vocab.resolve_board(extracted_fields["host_board"]) if extracted_fields.get("host_board") else vocab.default_host_board()
+    host_conn_ref = extracted_fields.get("host_connector") or (vocab.default_connector_for(host_id) if host_id else None)
+    eff_cands = tuple(extracted_fields.get("candidate_harnesses") or ())
+    resolved_targets = build_target_specs_from_extracted(
+        extracted_fields.get("targets"), workspace, vocab,
+        host_end_id=end_ctx.host_end_id, candidate_harnesses=eff_cands,
+    )
     kept_uncertainties: list[dict[str, Any]] = []
     deduped_uncertainties: list[dict[str, Any]] = []
     if not isinstance(cleaned["uncertainties"], list):
@@ -333,24 +342,24 @@ def audit_draft_v2(
             if reason_code not in VALID_UNCERTAINTY_REASONS:
                 findings.append(AuditFinding("DRAFT_SCHEMA", "ERROR", fld, u.get("turn"), u.get("quote"), None, f"非法 reason_code={reason_code!r}"))
                 continue
-            span, err = _locate_quote(u["quote"], u["turn"], turns, fld)
+            spans, err = _locate(u["quote"], u["turn"], fld)
             if err is not None:
                 findings.append(err)
                 continue
-            assert span is not None
-            covered_by_turn[u["turn"]].append(span)
+            assert spans is not None
+            covered_by_turn[u["turn"]].extend(spans)
             deduped = False
             if u["field"] in ("locks", "visual_refs"):
                 for lt, lspan, lkind, lval in lock_spans:
-                    if lt == u["turn"] and lkind == "visual" and _spans_overlap(span, lspan):
-                        resolved, verr = resolve_visual_lock(lval, workspace, host_board_id=host_id, target_boards=target_ids)
+                    if lt == u["turn"] and lkind == "visual" and any(_spans_overlap(sp, lspan) for sp in spans):
+                        resolved, verr = resolve_visual_lock(
+                            lval, workspace, host_board_id=host_id, host_connector_ref=host_conn_ref,
+                            host_end_id=end_ctx.host_end_id, target_boards=target_ids,
+                            targets=resolved_targets, candidate_harnesses=eff_cands,
+                        )
                         if resolved is not None and verr is None:
                             deduped = True
-                            deduped_uncertainties.append({
-                                **u,
-                                "dedup_reason": "RESOLVED_BY_EVIDENCE_VIEW",
-                                "resolved_cavity": resolved.resolved_cavity,
-                            })
+                            deduped_uncertainties.append({**u, "dedup_reason": "RESOLVED_BY_EVIDENCE_VIEW", "resolved_cavity": resolved.resolved_cavity})
                             break
             if not deduped:
                 kept_uncertainties.append(u)
@@ -358,13 +367,7 @@ def audit_draft_v2(
                     "SYMMETRIC_CONNECTOR" if reason_code == "SYMMETRIC_CONNECTOR" else "DRAFT_UNCERTAIN"
                 )
                 findings.append(AuditFinding(
-                    mapped_code,
-                    "ERROR",
-                    str(u["field"]),
-                    u["turn"],
-                    u["quote"],
-                    span,
-                    u.get("detail") or "请确认该项要求。",
+                    mapped_code, "ERROR", str(u["field"]), u["turn"], u["quote"], spans[0], u.get("detail") or "请确认该项要求。",
                 ))
     cleaned["uncertainties"] = kept_uncertainties
 
@@ -379,8 +382,13 @@ def audit_draft_v2(
                 continue
             residuals.append({"turn": turn_idx, "span": [rs, re_pos], "text": stripped})
             if _NEG_OR_COND_PAT.search(stripped):
+                if is_redundant_excluded_end_residual(
+                    stripped, extracted_fields.get("movable_ends"),
+                    host_end_id=end_ctx.host_end_id, valid_ends=end_ctx.valid_ends, target_ends=end_ctx.target_ends,
+                ):
+                    continue
                 findings.append(AuditFinding("UNCOVERED_QUALIFIER", "ERROR", "order", turn_idx, stripped, (rs, re_pos), "原文存在未被草稿覆盖的否定或条件限定，请确认"))
-            elif _QUESTION_PAT.search(stripped):
+            elif is_question_text(stripped):
                 findings.append(AuditFinding("UNCOVERED_QUESTION", "ERROR", "order", turn_idx, stripped, (rs, re_pos), "原文存在未消解的疑问表述，请明确"))
             elif entity_re.search(stripped):
                 findings.append(AuditFinding("UNCOVERED_ENTITY", "ERROR", "order", turn_idx, stripped, (rs, re_pos), "原文中提及板卡、线束或孔位实体但未被草稿提取，请核对"))

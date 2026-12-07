@@ -8,11 +8,13 @@ from ..contracts import (
     LOCK_KINDS,
     LockConstraint,
     REFERENCE_EDGES,
+    TargetSpec,
     VIEW_FACES,
     ViewTransform,
     WorkspaceEvidenceV2,
 )
 from ..io_utils import IssueV2, is_exact_int
+from .end_resolver import infer_part_for_end
 
 
 def validate_lock_payload(value: Any, source: str) -> tuple[dict[str, Any] | None, IssueV2 | None]:
@@ -106,23 +108,25 @@ def _infer_part_for_end(
     workspace: WorkspaceEvidenceV2,
     end_id: str,
     *,
+    host_end_id: str | None = None,
     host_board_id: str | None,
-    target_boards: tuple[str, ...],
-    connector_ref: str | None,
+    host_connector_ref: str | None = None,
+    target_boards: tuple[str, ...] = (),
+    targets: tuple[TargetSpec, ...] = (),
+    connector_ref: str | None = None,
+    candidate_harnesses: tuple[str, ...] = (),
 ) -> str | None:
-    candidates: set[str] = set()
-    board_ids = (host_board_id,) if end_id == "A" and host_board_id else target_boards
-    bmap = workspace.board_map()
-    for bid in board_ids:
-        board = bmap.get(bid)
-        if board is None:
-            continue
-        for conn in board.connectors:
-            if connector_ref is None or conn.connector_ref == connector_ref:
-                candidates.add(conn.part_number)
-    if len(candidates) == 1:
-        return next(iter(candidates))
-    return None
+    return infer_part_for_end(
+        workspace,
+        end_id,
+        host_end_id=host_end_id,
+        host_board_id=host_board_id,
+        host_connector_ref=host_connector_ref,
+        target_boards=target_boards,
+        targets=targets,
+        connector_ref=connector_ref,
+        candidate_harnesses=candidate_harnesses,
+    )
 
 
 def resolve_visual_lock(
@@ -130,7 +134,11 @@ def resolve_visual_lock(
     workspace: WorkspaceEvidenceV2,
     *,
     host_board_id: str | None = None,
+    host_connector_ref: str | None = None,
+    host_end_id: str | None = None,
     target_boards: tuple[str, ...] = (),
+    targets: tuple[TargetSpec, ...] = (),
+    candidate_harnesses: tuple[str, ...] = (),
     source: str = "order#locks",
     quote: str | None = None,
     turn: int | None = None,
@@ -139,7 +147,15 @@ def resolve_visual_lock(
     end_id = lock_data["end_id"]
     connector_ref = lock_data.get("connector_ref")
     part_number = lock_data.get("part_number") or _infer_part_for_end(
-        workspace, end_id, host_board_id=host_board_id, target_boards=target_boards, connector_ref=connector_ref
+        workspace,
+        end_id,
+        host_end_id=host_end_id,
+        host_board_id=host_board_id,
+        host_connector_ref=host_connector_ref,
+        target_boards=target_boards,
+        targets=targets,
+        connector_ref=connector_ref,
+        candidate_harnesses=candidate_harnesses,
     )
     face = lock_data.get("face")
     key_orientation = lock_data.get("key_orientation")

@@ -12,6 +12,12 @@ from ..contracts import (
     WorkspaceEvidenceV2,
 )
 from ..io_utils import IssueV2, is_exact_int
+from .end_resolver import (
+    infer_cavities_for_end,
+    infer_host_end_id,
+    infer_target_end_id,
+    workspace_end_ids,
+)
 from .lock_resolver import resolve_visual_lock, validate_lock_payload
 from .vocabulary import VALID_INVENTORY_MODES, VALID_OBJECTIVES, extract_vocabulary
 
@@ -20,26 +26,23 @@ def _valid_cavities_for_end(
     workspace: WorkspaceEvidenceV2,
     end_id: str,
     *,
+    host_end_id: str = "A",
     host_board_id: str | None,
     host_connector_ref: str,
     targets: list[TargetSpec],
+    connector_ref: str | None = None,
+    candidate_harnesses: tuple[str, ...] = (),
 ) -> set[str]:
-    cavities: set[str] = set()
-    bmap = workspace.board_map()
-    if end_id == "A" and host_board_id and host_board_id in bmap:
-        conn = bmap[host_board_id].connector_map().get(host_connector_ref)
-        if conn is not None:
-            cavities.update(p.cavity_id for p in conn.pins)
-    else:
-        for tgt in targets:
-            if tgt.end_id == end_id and tgt.board_id in bmap:
-                conn = bmap[tgt.board_id].connector_map().get(tgt.connector_ref)
-                if conn is not None:
-                    cavities.update(p.cavity_id for p in conn.pins)
-    if not cavities:
-        for spec in workspace.connectors:
-            cavities.update(spec.cavity_ids())
-    return cavities
+    return infer_cavities_for_end(
+        workspace,
+        end_id,
+        host_end_id=host_end_id,
+        host_board_id=host_board_id,
+        host_connector_ref=host_connector_ref,
+        targets=targets,
+        connector_ref=connector_ref,
+        candidate_harnesses=candidate_harnesses,
+    )
 
 
 def build_work_order_v2(
@@ -71,9 +74,25 @@ def build_work_order_v2(
         elif host_conn not in conns:
             issues.append(IssueV2("UNKNOWN_CONNECTOR", f"{source}#host_connector", f"主板 {host_board_id} 不存在连接器 {host_conn!r}"))
     host_conn_ref = host_conn or "J1"
+    raw_cand_hints = tuple(
+        hid for hid in (state.get("candidate_harnesses") or ()) if isinstance(hid, str) and hid in imap
+    )
+    raw_targets = state.get("targets")
+    explicit_target_ends = tuple(
+        str(item["end_id"]).strip().upper()
+        for item in (raw_targets or ())
+        if isinstance(item, dict) and isinstance(item.get("end_id"), str) and item["end_id"].strip()
+    )
+    host_end_id = infer_host_end_id(
+        workspace,
+        state=state,
+        host_board_id=host_board_id,
+        host_connector_ref=host_conn_ref,
+        candidate_harnesses=raw_cand_hints,
+        target_end_hints=explicit_target_ends,
+    )
 
     # 2. Target boards
-    raw_targets = state.get("targets")
     parsed_targets: list[TargetSpec] = []
     if not raw_targets:
         issues.append(IssueV2("TARGET_BOARDS", f"{source}#targets", "缺少明确的目标子板版本"))
@@ -96,7 +115,18 @@ def build_work_order_v2(
             elif cref not in conns:
                 issues.append(IssueV2("UNKNOWN_CONNECTOR", f"{source}#targets[{idx}]", f"目标板 {resolved_bid} 不存在连接器 {cref!r}"))
                 continue
-            end_id = ((item.get("end_id") if isinstance(item, dict) else None) or "B").upper()
+            raw_end_id = item.get("end_id") if isinstance(item, dict) else None
+            end_id = (
+                str(raw_end_id).strip().upper()
+                if isinstance(raw_end_id, str) and raw_end_id.strip()
+                else infer_target_end_id(
+                    workspace,
+                    board_id=resolved_bid,
+                    connector_ref=cref,
+                    host_end_id=host_end_id,
+                    candidate_harnesses=raw_cand_hints,
+                )
+            )
             req_level = (item.get("requirement") if isinstance(item, dict) else None) or "required"
             group = (item.get("compat_group") if isinstance(item, dict) else None) or "default"
             key = (resolved_bid, cref, group)
@@ -149,10 +179,13 @@ def build_work_order_v2(
     # 4. Movable ends
     movable_raw = state.get("movable_ends")
     movable_ends: frozenset[str] = frozenset()
+    scoped_cands = tuple(cand_harnesses) if cand_harnesses else raw_cand_hints
+    valid_ends = set(workspace_end_ids(workspace, candidate_harnesses=scoped_cands))
+    valid_ends.add(host_end_id)
+    valid_ends.update(t.end_id for t in parsed_targets)
     if movable_raw is None:
         issues.append(IssueV2("MOVE_SCOPE", f"{source}#movable_ends", "请明确禁止改针或允许改针的端别"))
     else:
-        valid_ends = set(vocab.end_ids)
         normalized_ends = [str(e).strip().upper() for e in movable_raw]
         bad_ends = [e for e in normalized_ends if e not in valid_ends]
         if bad_ends:
@@ -185,13 +218,25 @@ def build_work_order_v2(
             continue
         assert norm_lock is not None
         kind = norm_lock["kind"]
+        if kind in ("physical", "empty", "visual") and norm_lock["end_id"] not in valid_ends:
+            issues.append(
+                IssueV2(
+                    "LOCK_CAVITY" if kind != "visual" else "VIEW_UNRESOLVED",
+                    f"{source}#locks[{idx}]",
+                    f"未知锁孔端别 {norm_lock['end_id']!r}，可用端别为 {sorted(valid_ends)}",
+                )
+            )
+            continue
         if kind in ("physical", "empty"):
             valid_cavs = _valid_cavities_for_end(
                 workspace,
                 norm_lock["end_id"],
+                host_end_id=host_end_id,
                 host_board_id=host_board_id,
                 host_connector_ref=host_conn_ref,
                 targets=parsed_targets,
+                connector_ref=norm_lock.get("connector_ref"),
+                candidate_harnesses=scoped_cands,
             )
             bad_cavs = [c for c in norm_lock["cavities"] if c not in valid_cavs]
             if bad_cavs:
@@ -219,7 +264,11 @@ def build_work_order_v2(
                 norm_lock,
                 workspace,
                 host_board_id=host_board_id,
+                host_connector_ref=host_conn_ref,
+                host_end_id=host_end_id,
                 target_boards=target_board_ids,
+                targets=tuple(parsed_targets),
+                candidate_harnesses=scoped_cands,
                 source=f"{source}#locks[{idx}]",
                 quote=lquote,
                 turn=lturn,
@@ -281,7 +330,7 @@ def build_work_order_v2(
         host_board_id=host_board_id,
         targets=tuple(parsed_targets),
         host_connector_ref=host_conn_ref,
-        host_end_id="A",
+        host_end_id=host_end_id,
         inventory_mode=inv_mode,
         candidate_harnesses=tuple(cand_harnesses),
         movable_ends=movable_ends,
