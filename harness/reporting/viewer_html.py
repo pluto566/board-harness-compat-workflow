@@ -17,6 +17,7 @@ from ..contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
+from .sop_continuity import continuity_badge_class
 from .viewer_payload import SIGNAL_PALETTE, build_viewer_payload
 from .wiring_svg import render_wiring_svg
 
@@ -45,7 +46,7 @@ def render_wiring_viewer_html(
     verdict = payload["verdict"]
     v_cls = {"PASS": "b-pass", "REPIN": "b-repin", "UNSAT": "b-unsat"}.get(verdict, "b-warn")
     cont_status = payload["workspace"]["continuity_status"]
-    cont_cls = {"measured": "b-pass", "partial": "b-repin"}.get(cont_status, "b-warn")
+    cont_cls = continuity_badge_class(cont_status, viewer=True)
     ev_tier = payload["workspace"]["evidence_tier"]
     ev_cls = "b-pass" if ev_tier == "eda_verified" else ("b-synth" if ev_tier == "synthetic_benchmark" else "b-warn")
 

@@ -495,11 +495,22 @@
     const c = ac || bc;
     const mv = (sol.moves || []).filter(m => m.conductor_id === cid);
     const fmtTerms = x => x ? x.terminals.map(t => t.end_id + ":" + t.cavity_id + (t.parked ? "(parked)" : "")).join(" -> ") : "-";
-    let contTxt = DATA.workspace.continuity_status + " (未台架实测)";
+    const statusLabelMap = {
+      failed: "failed (通断实测未通过 · 禁止放行)",
+      partial: "partial (仅部分实测 · 未完全验证)",
+      measured: "measured (已完成台架通断实测)",
+      unmeasured: "unmeasured (未台架实测)"
+    };
+    let contTxt = statusLabelMap[DATA.workspace.continuity_status] || (DATA.workspace.continuity_status + " (未台架实测)");
     if (c && c.terminals.length >= 2) {
       const k = c.terminals[0].end_id + ":" + c.terminals[0].cavity_id + "->" + c.terminals[1].end_id + ":" + c.terminals[1].cavity_id;
       const rec = (DATA.workspace.continuity_pairs || {})[k];
-      if (rec) contTxt = `已实测 ${rec.resistance_mohm != null ? rec.resistance_mohm + " mΩ" : "-"} (${rec.instrument} / ${rec.operator})`;
+      if (rec) {
+        const resTxt = rec.resistance_mohm != null ? rec.resistance_mohm + " mΩ" : "-";
+        contTxt = rec.all_passed
+          ? `已实测 ${resTxt} (${rec.instrument} / ${rec.operator})`
+          : `实测未通过 (FAILED) ${resTxt} (${rec.instrument} / ${rec.operator})`;
+      }
     }
     let htmlStr = `<h3>导线证据链：<code>${esc(cid)}</code></h3>` + kvTable([
       ["线规 / 载流 / 线长", `${c.awg} AWG ｜ ${c.rated_current_ma} mA ｜ ${c.length_mm} mm`],

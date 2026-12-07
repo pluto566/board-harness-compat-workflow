@@ -11,6 +11,7 @@ from ..contracts import (
     HazardAssessment, MoveOperation, RecheckProofV2, SolveResultV2,
     WorkOrderV2, WorkspaceEvidenceV2,
 )
+from .sop_scheduler import compute_static_cavities, schedule_end_moves
 from .sop_views import cavity_sort_key, format_mv_as_v, format_um_as_mm, resolve_connector_views
 
 
@@ -53,16 +54,19 @@ def _infer_moves_from_topologies(
                 inferred.append(MoveOperation(cid, t.end_id, "remove", t.cavity_id, None, 0, order_idx))
         elif b_cond is not None and a_cond is not None:
             for eid in sorted({t.end_id for t in b_cond.terminals} | {t.end_id for t in a_cond.terminals}):
-                b_cavs = [t.cavity_id for t in b_cond.terminals_on_end(eid)]
-                a_cavs = [t.cavity_id for t in a_cond.terminals_on_end(eid)]
+                b_terms = b_cond.terminals_on_end(eid)
+                a_terms = a_cond.terminals_on_end(eid)
+                b_cavs = [t.cavity_id for t in b_terms if not t.parked]
+                a_cavs = [t.cavity_id for t in a_terms if not t.parked]
                 if b_cavs == a_cavs:
                     continue
                 if len(b_cavs) == 1 and len(a_cavs) == 1:
                     order_idx += 1
                     inferred.append(MoveOperation(cid, eid, "move", b_cavs[0], a_cavs[0], 0, order_idx))
                 else:
+                    parked_after = {t.cavity_id for t in a_terms if t.parked}
                     for action, src_c, dst_c in (
-                        *[("remove", c, None) for c in b_cavs if c not in a_cavs],
+                        *[("park" if c in parked_after else "remove", c, None) for c in b_cavs if c not in a_cavs],
                         *[("add", None, c) for c in a_cavs if c not in b_cavs],
                     ):
                         order_idx += 1
@@ -85,10 +89,10 @@ def plan_rework_steps(
     *,
     catalog: Any = None,
 ) -> tuple[ReworkStep, ...]:
-    """Decompose terminal moves into error-proof bench steps with 2-cycle/k-cycle temp staging.
+    """Decompose terminal moves into error-proof bench steps with cycle/rho/multi-crimp staging.
 
-    Guarantees that at every step the target cavity is strictly vacant before insertion,
-    and at most one wire occupies temporary staging (`TEMP_PARK`) at any time.
+    Guarantees that at every insertion step the target cavity has zero departing old residents
+    occupying it, breaking cycles and rho-shaped multi-crimp chains via `TEMP_PARK` as needed.
     """
     color_map: dict[str, str] = {}
     awg_map: dict[str, int] = {}
@@ -150,62 +154,9 @@ def plan_rework_steps(
             _emit(m.action, end_id, m.conductor_id, m.from_cavity or "-", dest, "VACATE",
                   "确认已断电，退针后立即套绝缘热缩管/标识牌防短路", m.note)
 
-        # Phase 2: iterative peeling of open chains (target cavity vacant)
-        remaining: dict[str, MoveOperation] = {}
-        extra_moves: list[MoveOperation] = []
-        for m in sorted(move_ops, key=lambda x: (x.step_order, cavity_sort_key(x.from_cavity or ""), x.conductor_id)):
-            assert m.from_cavity is not None
-            if m.from_cavity not in remaining:
-                remaining[m.from_cavity] = m
-            else:
-                extra_moves.append(m)
-
-        chain_idx = 0
-        while remaining:
-            vacant_ready = [m for m in remaining.values() if m.to_cavity not in remaining]
-            if not vacant_ready:
-                break
-            chain_idx += 1
-            vacant_ready.sort(key=lambda x: (x.step_order, cavity_sort_key(x.from_cavity or ""), x.conductor_id))
-            chosen = vacant_ready[0]
-            assert chosen.from_cavity is not None and chosen.to_cavity is not None
-            _emit("move_to_vacant", end_id, chosen.conductor_id, chosen.from_cavity, chosen.to_cavity,
-                  f"CHAIN-{chain_idx}", "目标孔位已确认空置；插针听到卡扣清脆声后轻拉复核自锁", chosen.note)
-            del remaining[chosen.from_cavity]
-
-        # Phase 3: remaining moves are disjoint directed cycles (2-cycle / k-cycle)
-        cycle_idx = 0
-        while remaining:
-            cycle_idx += 1
-            start_cav = min(remaining.keys(), key=lambda c: (cavity_sort_key(c), remaining[c].conductor_id))
-            cycle_moves: list[MoveOperation] = []
-            cur, visited = start_cav, set()
-            while cur in remaining and cur not in visited:
-                visited.add(cur)
-                op = remaining[cur]
-                cycle_moves.append(op)
-                cur = op.to_cavity or ""
-            for op in cycle_moves:
-                if op.from_cavity in remaining:
-                    del remaining[op.from_cavity]
-
-            label = f"CYCLE-{cycle_idx} ({len(cycle_moves)}-cycle)"
-            first = cycle_moves[0]
-            assert first.from_cavity is not None and first.to_cavity is not None
-            _emit("extract_to_temp", end_id, first.conductor_id, first.from_cavity, "TEMP_PARK", label,
-                  f"置换环破环：先将 {first.conductor_id} 退至绝缘暂存位并挂标签，空出 {end_id}:{first.from_cavity}",
-                  first.note or f"目标孔 {end_id}:{first.to_cavity} 当前被占，先暂存防错插")
-            for op in reversed(cycle_moves[1:]):
-                assert op.from_cavity is not None and op.to_cavity is not None
-                _emit("move_to_vacant", end_id, op.conductor_id, op.from_cavity, op.to_cavity, label,
-                      f"直接移入刚腾空的 {end_id}:{op.to_cavity}，插到位后轻拉复核自锁", op.note)
-            _emit("insert_from_temp", end_id, first.conductor_id, "TEMP_PARK", first.to_cavity, label,
-                  f"核对暂存标签 {first.conductor_id} 后插入刚腾空的 {end_id}:{first.to_cavity}，轻拉复核自锁",
-                  first.note or "完成置换环闭环回插")
-
-        for m in extra_moves:
-            _emit("move_to_vacant", end_id, m.conductor_id, m.from_cavity or "-", m.to_cavity or "-",
-                  "MULTI-CRIMP", "同孔多压接端子移位，核对线规压接上限并轻拉复核", m.note)
+        # Phase 2 & 3: schedule open chains, pure k-cycles, rho-shaped chains, and multi-crimp moves
+        static_cavities = compute_static_cavities(before_topology, end_id, [*remove_park, *move_ops])
+        schedule_end_moves(end_id, move_ops, static_cavities, _emit)
 
         # Phase 4: add / rehouse operations
         for m in sorted(add_ops, key=lambda x: (x.step_order, cavity_sort_key(x.to_cavity or ""), x.conductor_id)):
@@ -217,7 +168,7 @@ def plan_rework_steps(
 
     group_awgs: dict[tuple[str, str], set[int]] = {}
     for st in steps:
-        if st.awg is not None and st.cycle_group.startswith(("CYCLE-", "MULTI-CRIMP")):
+        if st.awg is not None and st.cycle_group.startswith(("CYCLE-", "MULTI-CRIMP", "RHO-")):
             group_awgs.setdefault((st.end_id, st.cycle_group), set()).add(st.awg)
     group_warnings = {
         key: f"异线径对调告警：同组涉及 {' / '.join(f'AWG{a}' for a in sorted(awgs))} 互换，请核对压接端子规格与退针器"

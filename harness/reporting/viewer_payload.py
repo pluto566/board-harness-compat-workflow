@@ -10,6 +10,7 @@ from ..contracts import (
     HazardAssessment, MatrixCellV2, RecheckProofV2, SolveResultV2,
     WorkOrderV2, WorkspaceEvidenceV2,
 )
+from ..evidence.continuity import workspace_continuity_status
 from .matrix_report import collect_matrix_cells
 from .sop_planner import format_mv_as_v, format_um_as_mm, resolve_connector_views
 
@@ -96,9 +97,15 @@ def compute_continuity_status(
             pair_readings[f"{ea}:{ca}->{eb}:{cb}"] = rec
             pair_readings[f"{eb}:{cb}->{ea}:{ca}"] = rec
 
+    inv_map = workspace.inventory_map()
+    ws_status = workspace_continuity_status(workspace, harness_id) if harness_id in inv_map else "unmeasured"
+    if ws_status != "unmeasured":
+        return ws_status, pair_readings
+
     if not relevant:
-        if topology is not None and topology.continuity_tier in ("measured", "partial", "failed"):
-            return topology.continuity_tier, pair_readings
+        if topology is not None and topology.continuity_tier in ("measured", "lab_measured", "partial", "failed"):
+            tier = "measured" if topology.continuity_tier == "lab_measured" else topology.continuity_tier
+            return tier, pair_readings
         return "unmeasured", pair_readings
     if any((not m.all_passed) and (m.open_faults or m.short_faults) for m in relevant):
         return "failed", pair_readings

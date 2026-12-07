@@ -12,6 +12,7 @@ from ..contracts import (
     WorkspaceEvidenceV2,
 )
 from .continuity_template import build_continuity_receipt_template
+from .sop_continuity import render_continuity_alert_md, resolve_continuity_status
 from .sop_planner import ReworkStep, _build_sop_context
 
 
@@ -32,16 +33,22 @@ def render_rework_sop_md(
     after_hazards: list[HazardAssessment] = ctx["after_hazards"]
     locked_rows: list[dict[str, str]] = ctx["locked_rows"]
     receipt: dict[str, Any] = build_continuity_receipt_template(workspace, order, solve_result)
+    continuity_status = resolve_continuity_status(
+        workspace,
+        ctx["harness_id"],
+        ctx["after_topo"] or ctx["before_topo"],
+    )
 
     lines: list[str] = [
         f"# 现场改针作业指导书（Rework SOP — {order.order_id}）",
         "",
         f"- **工单号**: `{order.order_id}`" + (f" — {order.title}" if order.title else ""),
         f"- **线束编号**: `{ctx['harness_id']}` | **判定结果**: `{solve_result.verdict}`",
-        f"- **证据等级**: `{workspace.evidence_tier}` | **通断状态**: `{'measured' if workspace.continuity_measurements else 'unmeasured'}`",
+        f"- **证据等级**: `{workspace.evidence_tier}` | **通断状态**: `{continuity_status}`",
         f"- **快照 ID**: `{workspace.snapshot_id}` | **独立复核**: `{'PASSED' if (recheck_proof and recheck_proof.passed) else ('FAILED' if recheck_proof else 'NOT_RUN')}`",
         "",
     ]
+    lines.extend(render_continuity_alert_md(workspace, ctx["harness_id"], continuity_status))
 
     if solve_result.verdict in ("UNSAT", "NEEDS_CONFIRMATION"):
         lines.extend(
