@@ -40,7 +40,7 @@
 关键实测结果：
 - 嘉立创 EDA Pro `4.1.126` 实测导出三块 M1 板卡并完成三路网表/焊盘核验（全部 PASS）；
 - **10 套真实开源硬件（23 块板卡）实测**：涵盖 `Arduino-SimpleFOCShield v4`（MIT 可复现案例入库 `evidence/boards/simplefoc_shield_v4/`）、OSHWHub 6 套 `.epro2`、OpenEMG 与 VESC `BLDC_4.net`，22/23 全链路通过、1 块精确拦截原工程原理图/PCB 命名网络不同步缺陷（详见[真实板卡验证报告](docs/real-board-validation.md)）；`export-jlceda` CLI 已实测一键无头导出 `04_stm32f411_car_expansion.epro2`（60 器件 / 51 网络）并由 `JlcedaV2Adapter` 读入通过；
-- 全量单元测试全部通过（涵盖核心扩展单测、`export-jlceda` 无头导出单测、`rework_sop.html` 导通回执导出闭环与 Playwright 浏览器实测、V2 1 轮结构自修复单测、MCP stdio 单测、自动化架构边界守卫、`tests/legacy/` M1–M4 基线回归及 2,304 组合穷举零差异对拍）；
+- 全量单元测试 **289 项全部通过**（Windows `cp1252` 与 `UTF-8` 双编码环境均全过；涵盖核心扩展单测、确定性三方（求解/复核/SOP）一致性模糊回归、`export-jlceda` 无头导出单测、`rework_sop.html` 导通回执导出闭环与 Playwright 浏览器实测、V2 1 轮结构自修复单测、MCP stdio 单测、自动化架构边界守卫、`tests/legacy/` M1–M4 基线回归及 2,304 组合穷举零差异对拍）；
 - **五大模型厂商 11 档同口径留出集实测**（DeepSeek / Kimi / 智谱 4 梯度 / 阿里百炼 3 梯度 / 小米 MiMo 双梯度，共 264 次实测调用）：全梯度危险放行、错误通过与错误改针均为 **0**，8/11 型号全数通过发布门禁（最高可解 9/10、双轮补料 4/4；详见[模型评测汇总](docs/model-eval-summary.md)）；新增 V2 结构自修复在 `deepseek-flash` 低成本抽检（3 例合计 `$0.00145`）中验证 `R05/R06` 首轮过审且 `VIEW_UNRESOLVED` 反例不被放宽；
 - 全链路基准 **8/8 认证通过**（3 项真实 M1 工程 + 5 套高密/混压/Y 分支/Set Cover 合成基准），离线 HTML/SVG 审阅包零外链。
 
@@ -65,7 +65,7 @@ python -B -m harness export-jlceda <project_path> --out out/eda-export --json
 
 # 5) 从嘉立创 / KiCad 导出（自动探测同目录 .kicad_pcb）生成自建工作区脚手架，逐引脚显式确认 roles_*.csv 并导入 REPIN 导通回执升级通断状态
 python -B -m harness workspace init --out-dir out/my_ws --host main=exports/mainA --target sub=exports/subB0 --harness-id H01 --json
-python -B -m harness confirm-roles --workspace out/my_ws --board main --pin J1:1=source,current_ma=500 --pin J1:2=tx,voltage_nom_mv=3300,max_tolerant_mv=3600 --pin J1:3=rx,voltage_nom_mv=3300,max_tolerant_mv=3600 --json
+python -B -m harness confirm-roles --workspace out/my_ws --board main --pin J1:1=source,current_ma=500 --pin J1:2=tx,voltage_nom_mv=3300,max_tolerant_mv=3600 --pin J1:3=rx,voltage_nom_mv=3300,max_tolerant_mv=3600 --pin J1:4=gnd --json
 python -B -m harness workspace import-continuity <receipt.json> --case cases/case02_repin.json --candidate out/review/m1-case02/candidate.json --out out/review/m1-case02/workspace_measured.json --json
 
 # 6) 零工单板卡改版对比（支持跨位号改版 --old-target-conn / --new-target-conn，兼容 --target-conn）
