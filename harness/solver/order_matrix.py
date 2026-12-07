@@ -1,0 +1,113 @@
+"""Order-level multi-board / multi-connector compatibility matrix builder."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+
+from ..contracts import (
+    HarnessTopologyV2,
+    HazardAssessment,
+    MatrixCellV2,
+    SolveSolutionV2,
+    TargetSpec,
+    WorkOrderV2,
+    WorkspaceEvidenceV2,
+)
+from .electrical import evaluate_board_pair_hazard
+
+
+def _build_order_matrix(
+    workspace: WorkspaceEvidenceV2,
+    order: WorkOrderV2,
+    stock: HarnessTopologyV2,
+    after_topo: HarnessTopologyV2 | None,
+    primary_sol: SolveSolutionV2 | None,
+    *,
+    fallback_verdict: str = "UNSAT",
+) -> tuple[MatrixCellV2, ...]:
+    """Build before/after compatibility matrix across all target connectors and sibling boards."""
+    req_slots = {
+        (t.board_id, t.connector_ref, t.end_id)
+        for t in order.targets
+        if t.requirement == "required"
+    }
+    targets_by_board: dict[str, list[TargetSpec]] = defaultdict(list)
+    for t in order.targets:
+        targets_by_board[t.board_id].append(t)
+
+    stock_ends = stock.end_map()
+    other_ends = [e.end_id for e in stock.ends if e.end_id != order.host_end_id]
+    default_end = order.targets[0].end_id if order.targets else (other_ends[0] if other_ends else "")
+    default_conn = order.targets[0].connector_ref if order.targets else ""
+
+    cells: list[MatrixCellV2] = []
+    for board in workspace.boards:
+        b_conns = board.connector_map()
+        explicit_targets = targets_by_board.get(board.board_id)
+        if explicit_targets:
+            slots: list[tuple[str, str, str, str, bool]] = []
+            seen_slots: set[tuple[str, str, str, str]] = set()
+            for t in explicit_targets:
+                host_b = t.host_board_id or order.host_board_id
+                host_c = t.host_connector_ref or order.host_connector_ref
+                key = (host_b, host_c, t.connector_ref, t.end_id)
+                if key in seen_slots:
+                    continue
+                seen_slots.add(key)
+                is_req = (board.board_id, t.connector_ref, t.end_id) in req_slots
+                slots.append((host_b, host_c, t.connector_ref, t.end_id, is_req))
+        else:
+            if board.board_id == order.host_board_id:
+                continue
+            conn_ref = default_conn or (board.connectors[0].connector_ref if board.connectors else "")
+            if not conn_ref or not default_end:
+                continue
+            slots = [(order.host_board_id, order.host_connector_ref, conn_ref, default_end, False)]
+
+        for host_b, host_c, conn_ref, end_id, is_req in slots:
+            if conn_ref not in b_conns or end_id not in stock_ends:
+                continue
+            before_h = evaluate_board_pair_hazard(
+                workspace,
+                host_b,
+                board.board_id,
+                stock,
+                host_connector_ref=host_c,
+                target_connector_ref=conn_ref,
+                host_end_id=order.host_end_id,
+                target_end_id=end_id,
+                state="before",
+            )
+            after_h: HazardAssessment | None = None
+            after_compat: bool | None = None
+            if after_topo is not None:
+                after_h = evaluate_board_pair_hazard(
+                    workspace,
+                    host_b,
+                    board.board_id,
+                    after_topo,
+                    host_connector_ref=host_c,
+                    target_connector_ref=conn_ref,
+                    host_end_id=order.host_end_id,
+                    target_end_id=end_id,
+                    state="after",
+                )
+                after_compat = after_h.compatible
+            regression = bool(before_h.compatible and after_compat is False and not is_req)
+            cells.append(
+                MatrixCellV2(
+                    host_board_id=host_b,
+                    target_board_id=board.board_id,
+                    harness_id=stock.harness_id,
+                    required=is_req,
+                    before_compatible=before_h.compatible,
+                    after_compatible=after_compat,
+                    verdict=primary_sol.verdict if primary_sol is not None else fallback_verdict,
+                    moved_terminals=primary_sol.moved_terminals if primary_sol is not None else None,
+                    total_cost=primary_sol.total_cost if primary_sol is not None else None,
+                    before_hazard=before_h,
+                    after_hazard=after_h,
+                    regression_risk=regression,
+                )
+            )
+    return tuple(cells)

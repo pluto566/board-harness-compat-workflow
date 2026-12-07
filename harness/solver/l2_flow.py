@@ -200,6 +200,9 @@ def _solve_l2_dual_or_flow(
         common_b &= set(cs)
     all_b = [c for c in cav_sets_b[0] if c in common_b and (c not in empty_b or c in set(orig_b.values()))]
 
+    if len({c.awg for c in conductors}) > 1 or len({c.rated_current_ma for c in conductors}) > 1:
+        return [], True
+
     rep_cond = conductors[0] if conductors else ConductorV2(
         conductor_id="REP",
         terminals=(TerminalRef(host_end, all_a[0]), TerminalRef(target_end, all_b[0])),
@@ -253,12 +256,11 @@ def _solve_l2_dual_or_flow(
                 if s_ma > max_sink_ma:
                     max_sink_ma = s_ma
             if max_sink_ma > 0:
-                per_wire_ma = default_wire_ma
-                if a_grp[0] in host_cav_specs:
-                    per_wire_ma = min(per_wire_ma, host_cav_specs[a_grp[0]].rated_current_ma)
-                for tmap in target_cav_specs_list:
-                    if b_grp[0] in tmap:
-                        per_wire_ma = min(per_wire_ma, tmap[b_grp[0]].rated_current_ma)
+                a_rates = {host_cav_specs[a].rated_current_ma for a in a_grp if a in host_cav_specs}
+                b_rates = {tmap[b].rated_current_ma for tmap in target_cav_specs_list for b in b_grp if b in tmap}
+                if len(a_rates) > 1 or len(b_rates) > 1:
+                    return [], True
+                per_wire_ma = min((default_wire_ma, *a_rates, *b_rates))
                 lb_g = math.ceil(max_sink_ma / max(1, per_wire_ma))
             else:
                 lb_g = 1
@@ -325,9 +327,9 @@ def _solve_l2_dual_or_flow(
                 continue
             if not in_b and not any(b not in forbidden_b for b in b_grp):
                 continue
-            if a_grp[0] in host_cav_specs and check_cavity_mechanical(cond, host_cav_specs[a_grp[0]]):
+            if any(a in host_cav_specs and check_cavity_mechanical(cond, host_cav_specs[a]) for a in a_grp):
                 continue
-            if any(b_grp[0] in tmap and check_cavity_mechanical(cond, tmap[b_grp[0]]) for tmap in target_cav_specs_list):
+            if any(b in tmap and check_cavity_mechanical(cond, tmap[b]) for tmap in target_cav_specs_list for b in b_grp):
                 continue
             edge_cost = (0 if in_a else cost_a) + (0 if in_b else cost_b)
             w_to_g_idx[(i, g)] = len(flow_edges)

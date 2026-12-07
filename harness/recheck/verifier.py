@@ -35,6 +35,11 @@ from .certificates import (
     _rc_verify_moves_locks_cost,
 )
 from .circuit import _rc_simulate_assembly
+from .matrix_check import (
+    DEFAULT_MAX_Y_BRANCH_COMBOS,
+    _rc_resolve_matrix_slot,
+    _rc_verify_y_branch_combos,
+)
 from .rules import RecheckErrorV2, _rc_hazard_class, _rc_max_sev
 
 
@@ -158,6 +163,7 @@ def recheck_v2(
     *,
     written_digest: str | None = None,
     raise_on_fail: bool = True,
+    max_y_branch_combos: int = DEFAULT_MAX_Y_BRANCH_COMBOS,
 ) -> RecheckProofV2:
     """Certifying independent verifier for SolveResultV2 (PASS/REPIN/UNSAT)."""
 
@@ -194,9 +200,11 @@ def recheck_v2(
             stock = workspace.get_harness(stock_id)
             before_hazards: list[HazardAssessment] = []
             for t in order.targets:
+                host_b = t.host_board_id or order.host_board_id
+                host_c = t.host_connector_ref or order.host_connector_ref
                 tc = workspace.get_board(t.board_id).get_connector(t.connector_ref)
                 _, fds = _rc_simulate_assembly(
-                    workspace, order.host_board_id, order.host_connector_ref, order.host_end_id,
+                    workspace, host_b, host_c, order.host_end_id,
                     {t.end_id: tc}, stock, report_board_id=t.board_id,
                 )
                 sev = _rc_max_sev(fds)
@@ -210,23 +218,23 @@ def recheck_v2(
                     _rc_verify_hall_witness(workspace, order, stock, hw)
                 hall_verified = True
             elif cert is not None and cert.stage == "SOFT_POLICY":
-                all_before_ok = all(h.compatible for h in before_hazards if h.board_id in {t.board_id for t in required_targets})
+                req_keys = {(t.board_id, t.connector_ref) for t in required_targets}
+                all_before_ok = all(h.compatible for h in before_hazards if (h.board_id, h.connector_ref) in req_keys)
                 if all_before_ok:
                     raise RecheckErrorV2("虚假 UNSAT 被拦截: 原库存线束经独立并查集仿真已直接兼容全部必选目标")
 
             mat_ok = True
+            consumed_unsat: set[int] = set()
             for cell in solve_result.matrix:
                 h_cell = workspace.get_harness(cell.harness_id)
-                t_conn = workspace.get_board(cell.target_board_id).get_connector(
-                    next((t.connector_ref for t in order.targets if t.board_id == cell.target_board_id), "J1")
-                )
-                t_end = next((t.end_id for t in order.targets if t.board_id == cell.target_board_id), "B")
+                h_ref, t_ref, t_end = _rc_resolve_matrix_slot(workspace, order, h_cell, cell, consumed_unsat)
+                t_conn = workspace.get_board(cell.target_board_id).get_connector(t_ref)
                 _, fds = _rc_simulate_assembly(
-                    workspace, cell.host_board_id, order.host_connector_ref, order.host_end_id,
+                    workspace, cell.host_board_id, h_ref, order.host_end_id,
                     {t_end: t_conn}, h_cell, report_board_id=cell.target_board_id,
                 )
                 if (len(fds) == 0) != cell.before_compatible:
-                    raise RecheckErrorV2(f"矩阵复核失败: {cell.target_board_id} before_compatible 不一致")
+                    raise RecheckErrorV2(f"矩阵复核失败: {cell.target_board_id}.{t_ref} before_compatible 不一致")
 
             return RecheckProofV2(
                 passed=True,
@@ -263,36 +271,37 @@ def recheck_v2(
 
         all_findings: list[CompatibilityFinding] = []
         total_merged = 0
-        if len(by_end_req) == 1:
+        if len(by_end_req) <= 1:
             for t in required_targets:
+                host_b = t.host_board_id or order.host_board_id
+                host_c = t.host_connector_ref or order.host_connector_ref
                 tc = workspace.get_board(t.board_id).get_connector(t.connector_ref)
                 mc, fds = _rc_simulate_assembly(
-                    workspace, order.host_board_id, order.host_connector_ref, order.host_end_id,
+                    workspace, host_b, host_c, order.host_end_id,
                     {t.end_id: tc}, candidate.topology, report_board_id=t.board_id,
                 )
                 total_merged += mc
                 all_findings.extend(fds)
         else:
-            first_combo = {
-                eid: workspace.get_board(tl[0].board_id).get_connector(tl[0].connector_ref)
-                for eid, tl in by_end_req.items()
-            }
-            mc, fds = _rc_simulate_assembly(
-                workspace, order.host_board_id, order.host_connector_ref, order.host_end_id,
-                first_combo, candidate.topology,
+            mc, fds, overflow = _rc_verify_y_branch_combos(
+                workspace, order, by_end_req, candidate.topology, max_combos=max_y_branch_combos
             )
+            if overflow is not None:
+                return RecheckProofV2(
+                    passed=False,
+                    snapshot_id=workspace.snapshot_id,
+                    verdict="NEEDS_CONFIRMATION",
+                    candidate_sha256=cand_sha,
+                    candidate_bytes=cand_bytes,
+                    moves_verified=moves_verified,
+                    cost_verified=cost_verified,
+                    detail=(
+                        f"Y 分支多端必选目标笛卡尔积组合数 {overflow} 超过独立复核上限 "
+                        f"{max_y_branch_combos}，已显式降级为 NEEDS_CONFIRMATION（未静默跳过跨分支验证）"
+                    ),
+                )
             total_merged += mc
             all_findings.extend(fds)
-            for eid, tl in by_end_req.items():
-                for t in tl[1:]:
-                    combo = dict(first_combo)
-                    combo[eid] = workspace.get_board(t.board_id).get_connector(t.connector_ref)
-                    mc2, fds2 = _rc_simulate_assembly(
-                        workspace, order.host_board_id, order.host_connector_ref, order.host_end_id,
-                        combo, candidate.topology, report_board_id=t.board_id,
-                    )
-                    total_merged += mc2
-                    all_findings.extend(fds2)
 
         s0 = sum(1 for f in all_findings if f.severity == "S0")
         s1 = sum(1 for f in all_findings if f.severity == "S1")
@@ -313,36 +322,40 @@ def recheck_v2(
         before_hazards = []
         after_hazards = []
         for t in order.targets:
+            host_b = t.host_board_id or order.host_board_id
+            host_c = t.host_connector_ref or order.host_connector_ref
             tc = workspace.get_board(t.board_id).get_connector(t.connector_ref)
             _, f_b = _rc_simulate_assembly(
-                workspace, order.host_board_id, order.host_connector_ref, order.host_end_id,
+                workspace, host_b, host_c, order.host_end_id,
                 {t.end_id: tc}, stock, report_board_id=t.board_id,
             )
             sb = _rc_max_sev(f_b)
             before_hazards.append(HazardAssessment(t.board_id, t.connector_ref, stock.harness_id, "before",
                                                    len(f_b) == 0, sb, _rc_hazard_class(sb), tuple(f_b)))
             _, f_a = _rc_simulate_assembly(
-                workspace, order.host_board_id, order.host_connector_ref, order.host_end_id,
+                workspace, host_b, host_c, order.host_end_id,
                 {t.end_id: tc}, candidate.topology, report_board_id=t.board_id,
             )
             sa = _rc_max_sev(f_a)
             after_hazards.append(HazardAssessment(t.board_id, t.connector_ref, stock.harness_id, "after",
                                                   len(f_a) == 0, sa, _rc_hazard_class(sa), tuple(f_a)))
 
+        consumed_matrix: set[int] = set()
         for cell in solve_result.matrix:
-            t_ref = next((t.connector_ref for t in order.targets if t.board_id == cell.target_board_id), "J1")
-            t_end = next((t.end_id for t in order.targets if t.board_id == cell.target_board_id), "B")
+            h_before = workspace.get_harness(cell.harness_id)
+            h_ref, t_ref, t_end = _rc_resolve_matrix_slot(workspace, order, h_before, cell, consumed_matrix)
             tc = workspace.get_board(cell.target_board_id).get_connector(t_ref)
             _, fb = _rc_simulate_assembly(
-                workspace, cell.host_board_id, order.host_connector_ref, order.host_end_id,
-                {t_end: tc}, stock, report_board_id=cell.target_board_id,
+                workspace, cell.host_board_id, h_ref, order.host_end_id,
+                {t_end: tc}, h_before, report_board_id=cell.target_board_id,
             )
+            after_topo = candidate.topology if cell.harness_id == primary.harness_id else h_before
             _, fa = _rc_simulate_assembly(
-                workspace, cell.host_board_id, order.host_connector_ref, order.host_end_id,
-                {t_end: tc}, candidate.topology, report_board_id=cell.target_board_id,
+                workspace, cell.host_board_id, h_ref, order.host_end_id,
+                {t_end: tc}, after_topo, report_board_id=cell.target_board_id,
             )
             if (len(fb) == 0) != cell.before_compatible or (len(fa) == 0) != cell.after_compatible:
-                raise RecheckErrorV2(f"矩阵复核失败: {cell.target_board_id} 兼容状态与独立仿真不符")
+                raise RecheckErrorV2(f"矩阵复核失败: {cell.target_board_id}.{t_ref} 兼容状态与独立仿真不符")
 
         return RecheckProofV2(
             passed=True,

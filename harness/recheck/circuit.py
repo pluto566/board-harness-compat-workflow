@@ -96,8 +96,13 @@ def _rc_simulate_assembly(
     net_rep: dict[tuple[str, str], tuple[str, str, str, str]] = {}
 
     # Register board pins and merge board-internal non-NC nets.
+    seen_conns: set[tuple[str, str]] = set()
     all_conns: list[BoardConnectorV2] = [host_conn, *target_conns_by_end.values()]
     for bconn in all_conns:
+        ckey = (bconn.board_id, bconn.connector_ref)
+        if ckey in seen_conns:
+            continue
+        seen_conns.add(ckey)
         for pin in bconn.pins:
             node = ("PIN", pin.board_id, pin.connector_ref, pin.cavity_id)
             uf.add(node)
@@ -110,7 +115,7 @@ def _rc_simulate_assembly(
                     net_rep[nkey] = node
 
     # Register harness conductors, validate per-cavity mechanical limits, and union terminals.
-    connected_target_cavs: dict[str, set[str]] = defaultdict(set)
+    bridging_cond_ids: set[str] = set()
     diff_pair_wires: dict[tuple[str, str, str], list[tuple[str, str | None]]] = defaultdict(list)
     has_twisted = any(c.twisted_pair_group is not None for c in harness.conductors)
 
@@ -118,6 +123,7 @@ def _rc_simulate_assembly(
         cnode = ("COND", cond.conductor_id)
         uf.add(cnode)
         cond_by_node[cnode] = cond
+        mated_here: list[tuple[str, BoardPinV2]] = []
         for term in cond.terminals:
             if term.parked or term.end_id not in end_to_conn:
                 continue
@@ -143,14 +149,16 @@ def _rc_simulate_assembly(
             if pin is not None:
                 pnode = ("PIN", pin.board_id, pin.connector_ref, pin.cavity_id)
                 uf.union(cnode, pnode)
-                if term.end_id in target_conns_by_end:
-                    connected_target_cavs[term.end_id].add(term.cavity_id)
+                mated_here.append((term.end_id, pin))
+        if len({eid for eid, _ in mated_here}) >= 2:
+            bridging_cond_ids.add(cond.conductor_id)
+            for _, pin in mated_here:
                 if pin.electrical.diff_pair_id:
                     diff_pair_wires[(pin.board_id, pin.connector_ref, pin.electrical.diff_pair_id)].append(
                         (cond.conductor_id, cond.twisted_pair_group)
                     )
 
-    # Audit every merged component containing at least one conductor.
+    # Audit every merged component containing at least one bridging conductor.
     merged_count = 0
     active_sig_domains: set[str] = set()
     connected_gnd_domains: set[str] = set()
@@ -159,17 +167,22 @@ def _rc_simulate_assembly(
     rail_src_known: dict[tuple[str, int], bool] = defaultdict(bool)
     rail_sink: dict[tuple[str, int], int] = defaultdict(int)
     rail_wired: set[tuple[str, int]] = set()
+    wired_roots: set[Any] = set()
 
-    for members in uf.components().values():
+    comps = uf.components()
+    for root, members in comps.items():
         comp_conds = [cond_by_node[m] for m in members if m in cond_by_node]
         if not comp_conds:
             continue
         merged_count += 1
+        bridging = [c for c in comp_conds if c.conductor_id in bridging_cond_ids]
+        if not bridging:
+            continue
         comp_pins = [pin_by_node[m] for m in members if m in pin_by_node]
-        # Distinct boards present in this merged electrical net.
-        boards_here = {p.board_id for p in comp_pins}
-        if len(boards_here) >= 2:
-            net_findings = _rc_audit_merged_net(comp_pins, comp_conds, board_id=report_board_id)
+        # Distinct connector endpoints present in this merged electrical net.
+        if len({(p.board_id, p.connector_ref) for p in comp_pins}) >= 2:
+            wired_roots.add(root)
+            net_findings = _rc_audit_merged_net(comp_pins, bridging, board_id=report_board_id)
             findings.extend(net_findings)
             if not net_findings:
                 active_here = [p for p in comp_pins if not _rc_is_nc(p)]
@@ -179,10 +192,10 @@ def _rc_simulate_assembly(
                     if proto0 == "GND":
                         connected_gnd_domains.add(dom0)
                     elif proto0 == "PWR":
-                        v_nom = active_here[0].electrical.voltage_nom_mv or 0
+                        v_nom = next((p.electrical.voltage_nom_mv for p in active_here if p.electrical.voltage_nom_mv is not None), 0)
                         rkey = (dom0, v_nom)
                         rail_wired.add(rkey)
-                        for cond in comp_conds:
+                        for cond in bridging:
                             caps = [cond.rated_current_ma]
                             for term in cond.terminals:
                                 if not term.parked and term.end_id in cav_specs_by_end:
@@ -200,15 +213,15 @@ def _rc_simulate_assembly(
                     elif proto0 not in ("SHIELD", "NC"):
                         active_sig_domains.add(dom0)
 
-    # Account for any unconnected target power sink pins of the same rail.
-    for eid, t_conn in target_conns_by_end.items():
+    # Account for any unconnected target power sink pins not pulled into a wired component.
+    seen_unwired_sinks: set[tuple[str, str, str, str]] = set()
+    for t_conn in target_conns_by_end.values():
         for tp in t_conn.pins:
             if tp.electrical.protocol.strip().upper() == "PWR" and tp.electrical.role.strip().lower() == "sink":
-                if tp.electrical.current_ma is not None and tp.cavity_id not in connected_target_cavs[eid]:
-                    # Only add if not already pulled into a merged component via board-internal net.
+                if tp.electrical.current_ma is not None:
                     pnode = ("PIN", tp.board_id, tp.connector_ref, tp.cavity_id)
-                    comp = uf.components()[uf.find(pnode)]
-                    if not any(m in cond_by_node for m in comp):
+                    if pnode not in seen_unwired_sinks and uf.find(pnode) not in wired_roots:
+                        seen_unwired_sinks.add(pnode)
                         rkey = (tp.electrical.isolation_domain, tp.electrical.voltage_nom_mv or 0)
                         rail_sink[rkey] += tp.electrical.current_ma
 
@@ -244,11 +257,13 @@ def _rc_simulate_assembly(
                                                  f"复核检出差分对 {dp_id} 未同组双绞",
                                                  board_id=b_id, connector_ref=c_ref))
 
-    for eid, t_conn in target_conns_by_end.items():
-        wired = connected_target_cavs[eid]
+    seen_unwired_pins: set[tuple[str, str, str, str]] = set()
+    for t_conn in target_conns_by_end.values():
         for tp in t_conn.pins:
-            if _rc_is_nc(tp) or tp.cavity_id in wired:
+            pnode = ("PIN", tp.board_id, tp.connector_ref, tp.cavity_id)
+            if _rc_is_nc(tp) or pnode in seen_unwired_pins or uf.find(pnode) in wired_roots:
                 continue
+            seen_unwired_pins.add(pnode)
             proto = tp.electrical.protocol.strip().upper()
             if proto in ("GND", "SHIELD"):
                 continue

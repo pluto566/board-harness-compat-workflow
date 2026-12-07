@@ -7,7 +7,6 @@ from collections.abc import Sequence
 
 from ..contracts import (
     BoardConnectorV2,
-    BoardPinV2,
     CavitySpec,
     CompatibilityFinding,
     ConnectorSpec,
@@ -18,6 +17,11 @@ from ..contracts import (
 )
 from .mechanical import check_cavity_mechanical, check_mechanical_mating
 from .net_eval import evaluate_net_compatibility, pins_compatible
+from .net_merge import (
+    _conductor_carry_ma,
+    _dedup_identical_board_pins,
+    merge_assembly_nets,
+)
 from .protocols import (
     _is_nc,
     _norm_protocol,
@@ -36,105 +40,77 @@ def evaluate_assembly_rules(
     catalog: dict[str, ConnectorSpec],
     board_id: str | None = None,
 ) -> tuple[CompatibilityFinding, ...]:
-    """Check assembly-wide electrical rules across all conductors and mated connectors.
+    """Check merged-net and assembly-wide electrical rules across all conductors and mated connectors.
 
     Covers:
+      - Board-internal non-NC same-name net merging & merged-component S0..S2 compatibility
       - Rail-level parallel power current sharing (sink demand vs source/wire/cavity capacity)
       - Missing common ground per active isolation domain
       - Differential-pair twisted-pair consistency
-      - Unwired matched signals present on both host and target connectors
+      - Unwired matched signals & power rails (aware of board-internal same-net pins)
     """
     findings: list[CompatibilityFinding] = []
-    host_pins = host_connector.pin_map()
-    host_spec = catalog.get(host_connector.part_number)
-    host_cav_specs = host_spec.cavity_map() if host_spec is not None else {}
+    end_to_conn: dict[str, BoardConnectorV2] = {host_end_id: host_connector, **target_connectors}
+    cav_specs_by_end: dict[str, dict[str, CavitySpec]] = {}
+    for eid, bconn in end_to_conn.items():
+        spec = catalog.get(bconn.part_number)
+        cav_specs_by_end[eid] = spec.cavity_map() if spec is not None else {}
 
-    # Track per-rail power capacity and connected isolation domains / diff pairs.
+    merged = merge_assembly_nets(host_connector, target_connectors, harness, host_end_id)
+    harness_has_twisted_pairs = any(c.twisted_pair_group is not None for c in harness.conductors)
+
     # Key: (isolation_domain, voltage_bucket)
     rail_carry_ma: dict[tuple[str, int], int] = defaultdict(int)
     rail_source_ma: dict[tuple[str, int], int] = defaultdict(int)
     rail_source_known: dict[tuple[str, int], bool] = defaultdict(bool)
     rail_sink_ma: dict[tuple[str, int], int] = defaultdict(int)
     rail_conductors: dict[tuple[str, int], list[str]] = defaultdict(list)
-
+    rail_wired: set[tuple[str, int]] = set()
     active_signal_domains: set[str] = set()
     connected_gnd_domains: set[str] = set()
-    connected_host_cavs: set[str] = set()
-    connected_target_cavs: dict[str, set[str]] = defaultdict(set)
-    # (board_id, connector_ref, diff_pair_id) -> list of (conductor_id, twisted_pair_group)
-    diff_pair_wires: dict[tuple[str, str, str], list[tuple[str, str | None]]] = defaultdict(list)
-    harness_has_twisted_pairs = any(c.twisted_pair_group is not None for c in harness.conductors)
 
-    for cond in harness.conductors:
-        host_terms = [t for t in cond.terminals if t.end_id == host_end_id and not t.parked]
-        tgt_terms = [t for t in cond.terminals if t.end_id in target_connectors and not t.parked]
-        if not host_terms or not tgt_terms:
+    for comp in merged.components:
+        net_findings = evaluate_net_compatibility(
+            _dedup_identical_board_pins(comp.pins),
+            conductors=comp.bridging_conductors,
+            board_id=board_id,
+        )
+        findings.extend(net_findings)
+        if net_findings:
             continue
 
-        h_pins_here = [host_pins[t.cavity_id] for t in host_terms if t.cavity_id in host_pins]
-        t_pins_here: list[tuple[str, BoardPinV2, CavitySpec | None]] = []
-        for t in tgt_terms:
-            t_conn = target_connectors[t.end_id]
-            tp = t_conn.pin_by_cavity(t.cavity_id)
-            if tp is not None:
-                t_spec = catalog.get(t_conn.part_number)
-                t_cspec = t_spec.cavity_map().get(t.cavity_id) if t_spec is not None else None
-                t_pins_here.append((t.end_id, tp, t_cspec))
-
-        if not h_pins_here or not t_pins_here:
+        active_here = [p for p in comp.pins if not _is_nc(p)]
+        if not active_here:
             continue
-
-        for hp in h_pins_here:
-            connected_host_cavs.add(hp.cavity_id)
-            if hp.electrical.diff_pair_id:
-                diff_pair_wires[(hp.board_id, hp.connector_ref, hp.electrical.diff_pair_id)].append(
-                    (cond.conductor_id, cond.twisted_pair_group)
-                )
-        for end_id, tp, _ in t_pins_here:
-            connected_target_cavs[end_id].add(tp.cavity_id)
-            if tp.electrical.diff_pair_id:
-                diff_pair_wires[(tp.board_id, tp.connector_ref, tp.electrical.diff_pair_id)].append(
-                    (cond.conductor_id, cond.twisted_pair_group)
-                )
-
-        # Classify rail/ground/signal connectivity when compatible.
-        hp0 = h_pins_here[0]
-        h_proto = _norm_protocol(hp0)
-        h_dom = hp0.electrical.isolation_domain
-
-        if h_proto == "GND" and all(_norm_protocol(tp) == "GND" and tp.electrical.isolation_domain == h_dom for _, tp, _ in t_pins_here):
-            connected_gnd_domains.add(h_dom)
-        elif h_proto == "PWR" and all(_norm_protocol(tp) == "PWR" and tp.electrical.isolation_domain == h_dom for _, tp, _ in t_pins_here):
-            v_nom = hp0.electrical.voltage_nom_mv or 0
-            rkey = (h_dom, v_nom)
-            h_cspec = host_cav_specs.get(hp0.cavity_id)
-            cap_limits = [cond.rated_current_ma]
-            if h_cspec is not None:
-                cap_limits.append(h_cspec.rated_current_ma)
-            for _, _, t_cspec in t_pins_here:
-                if t_cspec is not None:
-                    cap_limits.append(t_cspec.rated_current_ma)
-            rail_carry_ma[rkey] += min(cap_limits)
-            rail_conductors[rkey].append(cond.conductor_id)
-            if _norm_role(hp0) in ("source", "bidir_pwr") and hp0.electrical.current_ma is not None:
-                rail_source_ma[rkey] += hp0.electrical.current_ma
-                rail_source_known[rkey] = True
-            for _, tp, _ in t_pins_here:
-                if _norm_role(tp) == "sink" and tp.electrical.current_ma is not None:
-                    rail_sink_ma[rkey] += tp.electrical.current_ma
-                elif _norm_role(tp) in ("source", "bidir_pwr") and tp.electrical.current_ma is not None:
-                    rail_source_ma[rkey] += tp.electrical.current_ma
+        proto0 = _norm_protocol(active_here[0])
+        dom0 = active_here[0].electrical.isolation_domain
+        if proto0 == "GND":
+            connected_gnd_domains.add(dom0)
+        elif proto0 == "PWR":
+            v_nom = next((p.electrical.voltage_nom_mv for p in active_here if p.electrical.voltage_nom_mv is not None), 0)
+            rkey = (dom0, v_nom)
+            rail_wired.add(rkey)
+            for cond in comp.bridging_conductors:
+                rail_carry_ma[rkey] += _conductor_carry_ma(cond, cav_specs_by_end)
+                rail_conductors[rkey].append(cond.conductor_id)
+            for pin in active_here:
+                role = _norm_role(pin)
+                if role in ("source", "bidir_pwr") and pin.electrical.current_ma is not None:
+                    rail_source_ma[rkey] += pin.electrical.current_ma
                     rail_source_known[rkey] = True
-            if _norm_role(hp0) == "sink" and hp0.electrical.current_ma is not None:
-                rail_sink_ma[rkey] += hp0.electrical.current_ma
-        elif h_proto not in ("PWR", "GND", "SHIELD", "NC"):
-            active_signal_domains.add(h_dom)
+                elif role == "sink" and pin.electrical.current_ma is not None:
+                    rail_sink_ma[rkey] += pin.electrical.current_ma
+        elif proto0 not in ("SHIELD", "NC"):
+            active_signal_domains.add(dom0)
 
-    # Also accumulate total target-board sink current for rails that have ANY sink current declared.
-    for end_id, t_conn in target_connectors.items():
+    # Accumulate unwired target power sink pins not pulled into any wired component.
+    seen_unwired_sinks: set[tuple[str, str, str, str]] = set()
+    for t_conn in target_connectors.values():
         for tp in t_conn.pins:
             if _norm_protocol(tp) == "PWR" and _norm_role(tp) == "sink" and tp.electrical.current_ma is not None:
-                if tp.cavity_id not in connected_target_cavs[end_id]:
+                pnode = ("PIN", tp.board_id, tp.connector_ref, tp.cavity_id)
+                if pnode not in seen_unwired_sinks and merged.uf.find(pnode) not in merged.wired_roots:
+                    seen_unwired_sinks.add(pnode)
                     rkey = (tp.electrical.isolation_domain, tp.electrical.voltage_nom_mv or 0)
                     rail_sink_ma[rkey] += tp.electrical.current_ma
 
@@ -185,7 +161,7 @@ def evaluate_assembly_rules(
             )
 
     # 3. Differential pair twisted-pair consistency.
-    for (b_id, c_ref, dp_id), items in sorted(diff_pair_wires.items()):
+    for (b_id, c_ref, dp_id), items in sorted(merged.diff_pair_wires.items()):
         if len(items) < 2:
             continue
         groups = {grp for _, grp in items}
@@ -203,17 +179,19 @@ def evaluate_assembly_rules(
             )
 
     # 4. Unwired matched signal pins & completely unwired power rails present on both ends.
-    for end_id, t_conn in target_connectors.items():
-        wired_cavs = connected_target_cavs[end_id]
+    seen_unwired_pins: set[tuple[str, str, str, str]] = set()
+    for t_conn in target_connectors.values():
         for tp in t_conn.pins:
-            if _is_nc(tp) or tp.cavity_id in wired_cavs:
+            pnode = ("PIN", tp.board_id, tp.connector_ref, tp.cavity_id)
+            if _is_nc(tp) or pnode in seen_unwired_pins or merged.uf.find(pnode) in merged.wired_roots:
                 continue
+            seen_unwired_pins.add(pnode)
             t_proto = _norm_protocol(tp)
             if t_proto in ("GND", "SHIELD"):
                 continue
             if t_proto == "PWR":
                 rkey = (tp.electrical.isolation_domain, tp.electrical.voltage_nom_mv or 0)
-                if not rail_conductors.get(rkey) and any(pins_compatible(hp, tp)[0] for hp in host_connector.pins):
+                if rkey not in rail_wired and any(pins_compatible(hp, tp)[0] for hp in host_connector.pins):
                     findings.append(
                         CompatibilityFinding(
                             severity="S2",
@@ -302,7 +280,6 @@ def evaluate_board_pair_hazard(
     host_cav_specs = host_spec.cavity_map() if host_spec is not None else {}
     target_cav_specs = target_spec.cavity_map() if target_spec is not None else {}
 
-    # Count crimps per cavity on each end.
     crimp_counts: dict[tuple[str, str], int] = defaultdict(int)
     for cond in harness.conductors:
         for term in cond.terminals:
@@ -310,41 +287,24 @@ def evaluate_board_pair_hazard(
                 crimp_counts[(term.end_id, term.cavity_id)] += 1
 
     end_meta = {
-        host_end_id: (host_board_id, host_connector_ref, host_conn, host_cav_specs),
-        target_end_id: (target_board_id, target_connector_ref, target_conn, target_cav_specs),
+        host_end_id: (host_board_id, host_connector_ref, host_cav_specs),
+        target_end_id: (target_board_id, target_connector_ref, target_cav_specs),
     }
-
     for cond in harness.conductors:
-        pins_in_net: list[BoardPinV2] = []
-        cav_specs_here: list[CavitySpec] = []
         for term in cond.terminals:
             if term.parked or term.end_id not in end_meta:
                 continue
-            b_id, c_ref, b_conn, c_specs = end_meta[term.end_id]
-            cs = c_specs.get(term.cavity_id)
+            b_id, c_ref, c_specs = end_meta[term.end_id]
             findings.extend(
                 check_cavity_mechanical(
                     cond,
-                    cs,
+                    c_specs.get(term.cavity_id),
                     crimp_counts[(term.end_id, term.cavity_id)],
                     board_id=b_id,
                     connector_ref=c_ref,
                     cavity_id=term.cavity_id,
                 )
             )
-            pin = b_conn.pin_by_cavity(term.cavity_id)
-            if pin is not None:
-                pins_in_net.append(pin)
-            if cs is not None:
-                cav_specs_here.append(cs)
-        findings.extend(
-            evaluate_net_compatibility(
-                pins_in_net,
-                conductors=(cond,),
-                cavity_specs=cav_specs_here,
-                board_id=target_board_id,
-            )
-        )
 
     findings.extend(
         evaluate_assembly_rules(

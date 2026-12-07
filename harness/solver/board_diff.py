@@ -56,10 +56,62 @@ def _pair_hazard(
     ).to_dict()
 
 
+def _resolve_target_conn_refs(
+    old_id: str,
+    new_id: str,
+    old_refs: list[str],
+    new_refs: list[str],
+    h_conn: str,
+    t_conn_arg: str | None,
+    old_t_conn_arg: str | None,
+    new_t_conn_arg: str | None,
+) -> tuple[str, str]:
+    if not old_refs:
+        raise ValueError(f"旧版目标板 {old_id!r} 未包含任何连接器")
+    if not new_refs:
+        raise ValueError(f"新版目标板 {new_id!r} 未包含任何连接器")
+
+    eff_old = old_t_conn_arg if old_t_conn_arg is not None else t_conn_arg
+    eff_new = new_t_conn_arg if new_t_conn_arg is not None else t_conn_arg
+    common = [r for r in new_refs if r in set(old_refs)]
+
+    if eff_old is None and eff_new is None:
+        if common:
+            shared = h_conn if h_conn in common else common[0]
+            return shared, shared
+        if len(old_refs) == 1 and len(new_refs) == 1:
+            return old_refs[0], new_refs[0]
+        raise ValueError(
+            f"目标板 {old_id!r}({old_refs}) 与 {new_id!r}({new_refs}) 无同名连接器，"
+            "请显式传入 old_target_conn / new_target_conn（或 old_target_connector_ref / new_target_connector_ref）"
+        )
+    if eff_old is None:
+        assert eff_new is not None
+        if eff_new in old_refs:
+            eff_old = eff_new
+        elif len(old_refs) == 1:
+            eff_old = old_refs[0]
+        elif h_conn in old_refs:
+            eff_old = h_conn
+        else:
+            raise ValueError(f"无法自动推断旧版目标板 {old_id!r}({old_refs}) 的连接器位号，请显式传入 old_target_conn")
+    if eff_new is None:
+        if eff_old in new_refs:
+            eff_new = eff_old
+        elif len(new_refs) == 1:
+            eff_new = new_refs[0]
+        elif h_conn in new_refs:
+            eff_new = h_conn
+        else:
+            raise ValueError(f"无法自动推断新版目标板 {new_id!r}({new_refs}) 的连接器位号，请显式传入 new_target_conn")
+    return eff_old, eff_new
+
+
 def _infer_diff_context(
     ws: WorkspaceEvidenceV2, host_id: str, old_id: str, new_id: str, harness_id: str | None,
     h_conn_arg: str | None, t_conn_arg: str | None, h_end_arg: str | None, t_end_arg: str | None,
-) -> tuple[str, str, str, str, BoardConnectorV2, BoardConnectorV2, HarnessTopologyV2 | None]:
+    old_t_conn_arg: str | None = None, new_t_conn_arg: str | None = None,
+) -> tuple[str, str, str, str, str, BoardConnectorV2, BoardConnectorV2, HarnessTopologyV2 | None]:
     host_b, old_b, new_b = ws.get_board(host_id), ws.get_board(old_id), ws.get_board(new_id)
     if h_conn_arg is None:
         if not host_b.connectors:
@@ -69,17 +121,17 @@ def _infer_diff_context(
         host_b.get_connector(h_conn_arg)
         h_conn = h_conn_arg
 
-    if t_conn_arg is None:
-        old_refs = [c.connector_ref for c in old_b.connectors]
-        new_refs = [c.connector_ref for c in new_b.connectors]
-        common = [r for r in new_refs if r in set(old_refs)]
-        t_conn = h_conn if h_conn in common else (common[0] if common else (new_refs[0] if new_refs else (old_refs[0] if old_refs else "")))
-        if not t_conn:
-            raise ValueError(f"目标板 {old_id!r}/{new_id!r} 未包含连接器")
-    else:
-        t_conn = t_conn_arg
-
-    old_conn, new_conn = old_b.get_connector(t_conn), new_b.get_connector(t_conn)
+    old_t_conn, new_t_conn = _resolve_target_conn_refs(
+        old_id,
+        new_id,
+        [c.connector_ref for c in old_b.connectors],
+        [c.connector_ref for c in new_b.connectors],
+        h_conn,
+        t_conn_arg,
+        old_t_conn_arg,
+        new_t_conn_arg,
+    )
+    old_conn, new_conn = old_b.get_connector(old_t_conn), new_b.get_connector(new_t_conn)
     eval_h = ws.get_harness(harness_id) if harness_id else (ws.inventory[0] if ws.inventory else None)
     if h_end_arg is None:
         slot_match = [e.end_id for e in eval_h.ends if e.board_slot in (host_id, "host")] if eval_h else []
@@ -91,7 +143,7 @@ def _infer_diff_context(
         t_end = other[0] if other else "B"
     else:
         t_end = t_end_arg
-    return h_conn, t_conn, h_end, t_end, old_conn, new_conn, eval_h
+    return h_conn, old_t_conn, new_t_conn, h_end, t_end, old_conn, new_conn, eval_h
 
 
 def diff_board_revisions(
@@ -103,15 +155,31 @@ def diff_board_revisions(
     harness_id: str | None = None,
     host_connector_ref: str | None = None,
     target_connector_ref: str | None = None,
+    old_target_connector_ref: str | None = None,
+    new_target_connector_ref: str | None = None,
+    old_target_conn: str | None = None,
+    new_target_conn: str | None = None,
     host_end_id: str | None = None,
     target_end_id: str | None = None,
     movable_ends: Sequence[str] | frozenset[str] | None = None,
     order_id: str | None = None,
 ) -> tuple[dict[str, Any], WorkOrderV2]:
     """Compare pinouts between two target board revisions and build a WorkOrderV2 for the new revision."""
-    h_conn, t_conn, h_end, t_end, old_conn, new_conn, eval_h = _infer_diff_context(
+    if old_target_connector_ref is not None and old_target_conn is not None and old_target_connector_ref != old_target_conn:
+        raise ValueError(
+            f"old_target_connector_ref ({old_target_connector_ref!r}) 与 old_target_conn ({old_target_conn!r}) 冲突"
+        )
+    if new_target_connector_ref is not None and new_target_conn is not None and new_target_connector_ref != new_target_conn:
+        raise ValueError(
+            f"new_target_connector_ref ({new_target_connector_ref!r}) 与 new_target_conn ({new_target_conn!r}) 冲突"
+        )
+    old_arg = old_target_connector_ref if old_target_connector_ref is not None else old_target_conn
+    new_arg = new_target_connector_ref if new_target_connector_ref is not None else new_target_conn
+
+    h_conn, old_t_conn, new_t_conn, h_end, t_end, old_conn, new_conn, eval_h = _infer_diff_context(
         workspace, host_board_id, old_target_id, new_target_id,
         harness_id, host_connector_ref, target_connector_ref, host_end_id, target_end_id,
+        old_t_conn_arg=old_arg, new_t_conn_arg=new_arg,
     )
     old_pins, new_pins = old_conn.pin_map(), new_conn.pin_map()
     pin_diffs: list[dict[str, Any]] = []
@@ -132,27 +200,40 @@ def diff_board_revisions(
         "total_cavities": len(pin_diffs),
         **counts,
         "changed_cavities": [d["cavity_id"] for d in pin_diffs if d["status"] != "unchanged"],
+        "old_connector_ref": old_t_conn,
+        "new_connector_ref": new_t_conn,
+        "connector_ref_changed": old_t_conn != new_t_conn,
         "old_part_number": old_conn.part_number,
         "new_part_number": new_conn.part_number,
         "part_number_changed": old_conn.part_number != new_conn.part_number,
     }
-    before_old = _pair_hazard(workspace, host_board_id, old_target_id, eval_h, h_conn, t_conn, h_end, t_end, "before") if eval_h else None
-    before_new = _pair_hazard(workspace, host_board_id, new_target_id, eval_h, h_conn, t_conn, h_end, t_end, "before") if eval_h else None
+    before_old = _pair_hazard(workspace, host_board_id, old_target_id, eval_h, h_conn, old_t_conn, h_end, t_end, "before") if eval_h else None
+    before_new = _pair_hazard(workspace, host_board_id, new_target_id, eval_h, h_conn, new_t_conn, h_end, t_end, "before") if eval_h else None
 
     targets_list: list[TargetSpec] = [
         TargetSpec(
-            board_id=new_target_id, connector_ref=t_conn, end_id=t_end,
+            board_id=new_target_id, connector_ref=new_t_conn, end_id=t_end,
             requirement="required", host_board_id=host_board_id, host_connector_ref=h_conn,
         )
     ]
     for b in workspace.boards:
-        if b.board_id not in (host_board_id, new_target_id) and t_conn in b.connector_map():
-            targets_list.append(
-                TargetSpec(
-                    board_id=b.board_id, connector_ref=t_conn, end_id=t_end,
-                    requirement="optional", host_board_id=host_board_id, host_connector_ref=h_conn,
-                )
+        if b.board_id in (host_board_id, new_target_id):
+            continue
+        b_conns = b.connector_map()
+        if b.board_id == old_target_id and old_t_conn in b_conns:
+            opt_ref = old_t_conn
+        elif new_t_conn in b_conns:
+            opt_ref = new_t_conn
+        elif old_t_conn in b_conns:
+            opt_ref = old_t_conn
+        else:
+            continue
+        targets_list.append(
+            TargetSpec(
+                board_id=b.board_id, connector_ref=opt_ref, end_id=t_end,
+                requirement="optional", host_board_id=host_board_id, host_connector_ref=h_conn,
             )
+        )
 
     order = WorkOrderV2(
         order_id=order_id or f"diff:{host_board_id}:{old_target_id}->{new_target_id}",
@@ -172,7 +253,9 @@ def diff_board_revisions(
         "old_target_id": old_target_id,
         "new_target_id": new_target_id,
         "host_connector_ref": h_conn,
-        "target_connector_ref": t_conn,
+        "target_connector_ref": new_t_conn,
+        "old_target_connector_ref": old_t_conn,
+        "new_target_connector_ref": new_t_conn,
         "host_end_id": h_end,
         "target_end_id": t_end,
         "harness_id": harness_id,
@@ -192,12 +275,17 @@ def _render_diff_markdown(
     after_old_hazard: dict[str, Any] | None,
 ) -> str:
     ds = diff_base["diff_summary"]
+    old_ref = diff_base.get("old_target_connector_ref", diff_base["target_connector_ref"])
+    new_ref = diff_base.get("new_target_connector_ref", diff_base["target_connector_ref"])
+    tgt_conn_lbl = (
+        f"目标旧版 `{old_ref}` -> 新版 `{new_ref}`" if old_ref != new_ref else f"目标 `{new_ref}`"
+    )
     lines = [
         f"# 板卡改版差异与兼容审查报告 — {diff_base['host_board_id']}: {diff_base['old_target_id']} -> {diff_base['new_target_id']}",
         "",
         f"- **最终判定**: `{solve_result.verdict}` | **独立复核**: `{'PASSED' if recheck_proof.passed else 'FAILED'}`",
         f"- **连接器**: 主板 `{diff_base['host_connector_ref']}` (端 `{diff_base['host_end_id']}`) -> "
-        f"目标 `{diff_base['target_connector_ref']}` (端 `{diff_base['target_end_id']}`)",
+        f"{tgt_conn_lbl} (端 `{diff_base['target_end_id']}`)",
         f"- **针脚变更统计**: 总孔位 `{ds['total_cavities']}` | 未变 `{ds['unchanged']}` | "
         f"修改 `{ds['modified']}` | 新增 `{ds['added']}` | 移除 `{ds['removed']}`",
     ]
@@ -236,10 +324,12 @@ def finalize_board_diff_report(
 ) -> dict[str, Any]:
     """Assemble final board revision diff report including cross-plugging hazard after repinning."""
     sol = solve_result.primary_solution
+    old_t_conn = diff_base.get("old_target_connector_ref", diff_base["target_connector_ref"])
+    new_t_conn = diff_base.get("new_target_connector_ref", diff_base["target_connector_ref"])
     after_old_hazard = (
         _pair_hazard(
             workspace, diff_base["host_board_id"], diff_base["old_target_id"], sol.candidate.topology,
-            diff_base["host_connector_ref"], diff_base["target_connector_ref"],
+            diff_base["host_connector_ref"], old_t_conn,
             diff_base["host_end_id"], diff_base["target_end_id"], "after",
         )
         if sol is not None
@@ -249,7 +339,9 @@ def finalize_board_diff_report(
         "snapshot_id": workspace.snapshot_id, "evidence_tier": workspace.evidence_tier,
         "host_board_id": diff_base["host_board_id"], "old_target_id": diff_base["old_target_id"],
         "new_target_id": diff_base["new_target_id"], "host_connector_ref": diff_base["host_connector_ref"],
-        "target_connector_ref": diff_base["target_connector_ref"], "host_end_id": diff_base["host_end_id"],
+        "target_connector_ref": new_t_conn,
+        "old_target_connector_ref": old_t_conn, "new_target_connector_ref": new_t_conn,
+        "host_end_id": diff_base["host_end_id"],
         "target_end_id": diff_base["target_end_id"], "pin_diffs": diff_base["pin_diffs"],
         "diff_summary": diff_base["diff_summary"],
         "before_hazards": {

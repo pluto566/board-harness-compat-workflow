@@ -9,8 +9,6 @@ from ..contracts import (
     ACTION_TIER_SELECT_STOCK,
     CompatibilityFinding,
     HarnessTopologyV2,
-    HazardAssessment,
-    MatrixCellV2,
     SolveResultV2,
     SolveSolutionV2,
     TargetSpec,
@@ -28,12 +26,12 @@ from .common import (
 from .diagnostics import diagnose_unsat
 from .electrical import (
     check_mechanical_mating,
-    evaluate_board_pair_hazard,
     evaluate_wiring_hazards,
 )
 from .l1_bipartite import _solve_l1_single_end
 from .l2_flow import _solve_l2_dual_or_flow
 from .l3_bnb import DEFAULT_L3_NODE_BUDGET, _solve_l3_constrained_bnb, _solve_l3_y_branch
+from .order_matrix import _build_order_matrix
 
 
 def _validate_order_inputs(
@@ -117,61 +115,6 @@ def _solution_sort_key(sol: SolveSolutionV2, objective: str) -> tuple[Any, ...]:
         0 if sol.moved_terminals == 0 else 1,
         sol.moved_terminals, sol.action_tier, sol.total_cost, sol.cycle_complexity, sol.harness_id, assign_key,
     )
-
-
-def _build_order_matrix(
-    workspace: WorkspaceEvidenceV2,
-    order: WorkOrderV2,
-    stock: HarnessTopologyV2,
-    after_topo: HarnessTopologyV2 | None,
-    primary_sol: SolveSolutionV2 | None,
-    *,
-    fallback_verdict: str = "UNSAT",
-) -> tuple[MatrixCellV2, ...]:
-    req_ids = {t.board_id for t in order.targets if t.requirement == "required"}
-    target_end_by_board = {t.board_id: (t.connector_ref, t.end_id) for t in order.targets}
-    default_end = order.targets[0].end_id if order.targets else "B"
-    default_conn = order.targets[0].connector_ref if order.targets else "J1"
-
-    cells: list[MatrixCellV2] = []
-    for board in workspace.boards:
-        if board.board_id == order.host_board_id:
-            continue
-        conn_ref, end_id = target_end_by_board.get(board.board_id, (default_conn, default_end))
-        if conn_ref not in board.connector_map() or end_id not in stock.end_map():
-            continue
-        before_h = evaluate_board_pair_hazard(
-            workspace, order.host_board_id, board.board_id, stock,
-            host_connector_ref=order.host_connector_ref, target_connector_ref=conn_ref,
-            host_end_id=order.host_end_id, target_end_id=end_id, state="before",
-        )
-        after_h: HazardAssessment | None = None
-        after_compat: bool | None = None
-        if after_topo is not None:
-            after_h = evaluate_board_pair_hazard(
-                workspace, order.host_board_id, board.board_id, after_topo,
-                host_connector_ref=order.host_connector_ref, target_connector_ref=conn_ref,
-                host_end_id=order.host_end_id, target_end_id=end_id, state="after",
-            )
-            after_compat = after_h.compatible
-        regression = bool(before_h.compatible and after_compat is False and board.board_id not in req_ids)
-        cells.append(
-            MatrixCellV2(
-                host_board_id=order.host_board_id,
-                target_board_id=board.board_id,
-                harness_id=stock.harness_id,
-                required=board.board_id in req_ids,
-                before_compatible=before_h.compatible,
-                after_compatible=after_compat,
-                verdict=primary_sol.verdict if primary_sol is not None else fallback_verdict,
-                moved_terminals=primary_sol.moved_terminals if primary_sol is not None else None,
-                total_cost=primary_sol.total_cost if primary_sol is not None else None,
-                before_hazard=before_h,
-                after_hazard=after_h,
-                regression_risk=regression,
-            )
-        )
-    return tuple(cells)
 
 
 class StdlibExactBackend:
@@ -317,8 +260,8 @@ class StdlibExactBackend:
             before_hazards = evaluate_wiring_hazards(workspace, order, chosen_stock, state="before")
             after_hazards = evaluate_wiring_hazards(workspace, order, best.candidate.topology, state="after")
             matrix = _build_order_matrix(workspace, order, chosen_stock, best.candidate.topology, best)
-            compat_ids = tuple(c.target_board_id for c in matrix if c.after_compatible)
-            incompat_ids = tuple(c.target_board_id for c in matrix if c.after_compatible is False)
+            compat_ids = tuple(dict.fromkeys(c.target_board_id for c in matrix if c.after_compatible))
+            incompat_ids = tuple(dict.fromkeys(c.target_board_id for c in matrix if c.after_compatible is False))
             ranked[0] = replace(best, compatible_boards=compat_ids, incompatible_boards=incompat_ids)
             opt_cnt = max(
                 total_alt_opt,
