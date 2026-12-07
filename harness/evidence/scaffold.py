@@ -201,21 +201,52 @@ def _render_roles_csv(graph: ParsedBoardGraph, discovered: list[DiscoveredConnec
     return buf.getvalue(), todo_rows, suggested_rows
 
 
+def _connector_pin_count(graph: ParsedBoardGraph, conn: DiscoveredConnector) -> int:
+    return conn.catalog_spec.circuits if conn.catalog_spec else len(_electrical_cavities(graph, conn))
+
+
 def _pick_connector_pair(
     host_graph: ParsedBoardGraph, host_conns: list[DiscoveredConnector],
     target_graph: ParsedBoardGraph | None, target_conns: list[DiscoveredConnector],
-) -> tuple[DiscoveredConnector | None, DiscoveredConnector | None]:
+    *,
+    host_id: str = "host",
+    target_id: str | None = None,
+    harness_id: str = "H01",
+) -> tuple[DiscoveredConnector | None, DiscoveredConnector | None, list[str]]:
     if not host_conns:
-        return None, (target_conns[0] if target_conns else None)
+        return None, (target_conns[0] if target_conns else None), []
     if target_graph is None or not target_conns:
-        return host_conns[0], None
+        return host_conns[0], None, []
+
+    matched: list[tuple[DiscoveredConnector, DiscoveredConnector, int]] = []
     for hc in host_conns:
-        hc_n = hc.catalog_spec.circuits if hc.catalog_spec else len(_electrical_cavities(host_graph, hc))
+        hc_n = _connector_pin_count(host_graph, hc)
         for tc in target_conns:
-            tc_n = tc.catalog_spec.circuits if tc.catalog_spec else len(_electrical_cavities(target_graph, tc))
+            tc_n = _connector_pin_count(target_graph, tc)
             if hc_n == tc_n and hc_n > 0:
-                return hc, tc
-    return host_conns[0], target_conns[0]
+                matched.append((hc, tc, hc_n))
+
+    t_label = target_id or "target"
+    if matched:
+        hc, tc, n_pins = matched[0]
+        notes: list[str] = []
+        if len(matched) > 1:
+            cand_desc = ", ".join(f"{h.designator}<->{t.designator}({n}pin)" for h, t, n in matched)
+            notes.append(
+                f"板卡 {host_id} 与 {t_label} 自动配对存在多个同引脚数连接器候选 [{cand_desc}]，"
+                f"已暂选 {hc.designator}<->{tc.designator}({n_pins}pin)，"
+                f"请在 harness_{harness_id}.json 中人工核对并确认 connector_ref 与线序"
+            )
+        return hc, tc, notes
+
+    h0, t0 = host_conns[0], target_conns[0]
+    h0_n = _connector_pin_count(host_graph, h0)
+    t0_n = _connector_pin_count(target_graph, t0)
+    return h0, t0, [
+        f"板卡 {host_id} 与 {t_label} 未找到同引脚数连接器，已暂选 "
+        f"{h0.designator}({h0_n}pin)<->{t0.designator}({t0_n}pin)，"
+        f"请在 harness_{harness_id}.json 中人工核对 connector_ref 与线序"
+    ]
 
 
 def _build_end_entry(
@@ -355,10 +386,13 @@ def init_workspace_scaffold(
     target_id = target_ids[0] if target_ids else None
     target_graph, target_conns = parsed_graphs[target_id] if target_id else (None, [])
 
-    host_conn, target_conn = _pick_connector_pair(host_graph, host_conns, target_graph, target_conns)
+    host_conn, target_conn, pair_notes = _pick_connector_pair(
+        host_graph, host_conns, target_graph, target_conns,
+        host_id=host_id, target_id=target_id, harness_id=hid,
+    )
     end_a, cavs_a, notes_a = _build_end_entry("A", host_id, host_graph, host_conn, cat)
     end_b, cavs_b, notes_b = _build_end_entry("B", target_id or "target", target_graph, target_conn, cat)
-    pending_confirmations.extend([*notes_a, *notes_b])
+    pending_confirmations.extend([*pair_notes, *notes_a, *notes_b])
 
     conductors = [
         {

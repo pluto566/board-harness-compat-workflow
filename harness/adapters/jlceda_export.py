@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import functools
-import http.server
 import json
 import os
 import shutil
@@ -17,6 +16,16 @@ from pathlib import Path
 from typing import Any
 
 from ..io_utils import atomic_write_bytes, json_bytes, sha256_bytes
+from .jlceda_export_helpers import (
+    DEFAULT_MAX_EPRJ_COPY_BYTES,
+    DEFAULT_MAX_EPRJ_COPY_FILES,
+    CorsStaticHandler as _CorsStaticHandler,
+    LcedaExportError,
+    ThreadingCorsServer as _ThreadingCorsServer,
+    build_missing_lceda_error,
+    copy_eprj_dir_to_temp,
+    is_allowed_cors_origin,
+)
 
 DEFAULT_FILE_TYPES: tuple[str, ...] = ("JLCEDA Pro", "EasyEDA Pro")
 SUPPORTED_EPRJ_SUFFIXES: tuple[str, ...] = (".eprj", ".eprj2", ".eprj3")
@@ -41,10 +50,6 @@ return res;
 """
 
 
-class LcedaExportError(RuntimeError):
-    """Raised when JLCEDA Pro headless CLI export fails."""
-
-
 def _default_lceda_candidates() -> tuple[Path, ...]:
     if sys.platform == "win32":
         out: list[Path] = []
@@ -62,14 +67,24 @@ def resolve_lceda_exe(lceda_exe: str | Path | None = None) -> str:
     if lceda_exe is not None and str(lceda_exe).strip():
         candidate = Path(lceda_exe)
         if not candidate.is_file():
-            raise LcedaExportError(f"指定的嘉立创 EDA 可执行文件不存在: {candidate}")
+            raise build_missing_lceda_error(
+                reason="explicit_lceda_exe_not_found",
+                checked_sources=("--lceda-exe",),
+                probed_paths=(candidate,),
+                explicit_path=candidate,
+            )
         return str(candidate.resolve())
 
     env_exe = os.environ.get("LCEDA_PRO")
     if env_exe is not None and env_exe.strip():
         candidate = Path(env_exe)
         if not candidate.is_file():
-            raise LcedaExportError(f"环境变量 LCEDA_PRO 指向的文件不存在: {candidate}")
+            raise build_missing_lceda_error(
+                reason="env_lceda_pro_not_found",
+                checked_sources=("env:LCEDA_PRO",),
+                probed_paths=(candidate,),
+                explicit_path=candidate,
+            )
         return str(candidate.resolve())
 
     which_exe = shutil.which("lceda-pro")
@@ -81,8 +96,11 @@ def resolve_lceda_exe(lceda_exe: str | Path | None = None) -> str:
         if candidate.is_file():
             return str(candidate.resolve())
 
-    tried = ", ".join(str(p) for p in candidates) or "无平台默认路径"
-    raise LcedaExportError(f"找不到嘉立创 EDA 可执行文件（已依次检查 --lceda-exe、LCEDA_PRO、PATH 中的 lceda-pro 与默认安装路径: {tried}）")
+    raise build_missing_lceda_error(
+        reason="missing_lceda_pro_executable",
+        checked_sources=("--lceda-exe", "env:LCEDA_PRO", "PATH:lceda-pro", "default_install_paths"),
+        probed_paths=candidates,
+    )
 
 
 def locate_export_script(script_path: str | Path | None = None) -> Path:
@@ -196,27 +214,6 @@ def _close_session(exe: str, session_id: str, *, timeout: int = 120) -> dict[str
     return _run_lceda_cli(exe, ["session", "close", "--session", session_id, "--destroy"], timeout=timeout)
 
 
-class _CorsStaticHandler(http.server.SimpleHTTPRequestHandler):
-    """Localhost-only CORS HTTP handler serving the temporary .epro2 copy."""
-
-    def end_headers(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
-        super().end_headers()
-
-    def do_OPTIONS(self) -> None:  # noqa: N802
-        self.send_response(204)
-        self.end_headers()
-
-    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
-        return
-
-
-class _ThreadingCorsServer(http.server.ThreadingHTTPServer):
-    daemon_threads = True
-    allow_reuse_address = True
-
-
 def _resolve_input_kind(project_path: Path) -> tuple[str, Path, str]:
     """Classify input path as ('epro2' | 'eprj', project_file, output_stem)."""
     if not project_path.exists():
@@ -243,21 +240,15 @@ def _resolve_input_kind(project_path: Path) -> tuple[str, Path, str]:
     raise ValueError(f"不支持的工程文件格式 {project_path.suffix!r}（仅支持 .epro2 与 .eprj/.eprj2/.eprj3）")
 
 
-def _copy_eprj_dir_to_temp(project_file: Path, work_dir: Path, out_dir: Path) -> Path:
-    src_dir = project_file.parent.resolve()
-    dst_dir = work_dir / "project_copy"
-    resolved_out = out_dir.resolve()
-
-    def _ignore(cur_dir: str, names: list[str]) -> set[str]:
-        cur = Path(cur_dir).resolve()
-        ignored: set[str] = set()
-        for name in names:
-            if (cur / name) == resolved_out:
-                ignored.add(name)
-        return ignored
-
-    shutil.copytree(src_dir, dst_dir, ignore=_ignore)
-    return dst_dir / project_file.name
+def _copy_eprj_dir_to_temp(
+    project_file: Path,
+    work_dir: Path,
+    out_dir: Path,
+    *,
+    max_files: int | None = None,
+    max_bytes: int | None = None,
+) -> Path:
+    return copy_eprj_dir_to_temp(project_file, work_dir, out_dir, max_files=max_files, max_bytes=max_bytes)
 
 
 def _import_epro2_to_eprj3(

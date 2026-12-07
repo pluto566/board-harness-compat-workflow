@@ -23,47 +23,14 @@ from .base import (
     build_board_artifact,
     parse_protel2_netlist,
 )
+from .jlceda_v2_helpers import (
+    _footprint_name,
+    _layer_name,
+    _norm_rotation,
+    _resolve_export_files,
+    select_pcb_board,
+)
 from .parsers import is_pcb_mechanical_footprint, nets_equivalent, parse_sch_netlist_json
-
-
-def _layer_name(raw_layer: Any) -> str:
-    if raw_layer in (1, "1", "top", "Top", "TopLayer", "TOP"):
-        return "top"
-    if raw_layer in (2, "2", "bottom", "Bottom", "BottomLayer", "BOTTOM"):
-        return "bottom"
-    return "top"
-
-
-def _norm_rotation(raw_rot: Any, *, layer: str = "top") -> int:
-    if isinstance(raw_rot, bool) or raw_rot is None:
-        val = 0
-    else:
-        val = int(round(float(raw_rot))) % 360
-    # JLCEDA Pro mirrors bottom-layer footprints across the X axis (equivalent to Y-mirror + 180 deg).
-    if layer == "bottom":
-        val = (val + 180) % 360
-    return val
-
-
-def _footprint_name(raw_fp: Any) -> str:
-    if isinstance(raw_fp, dict):
-        return str(raw_fp.get("name") or "")
-    return str(raw_fp or "")
-
-
-def _resolve_export_files(source_path: Path, netlist_path: Path | None) -> tuple[Path, Path | None]:
-    path = Path(source_path)
-    if path.is_dir():
-        export_file = path / "export.json"
-        if netlist_path is None:
-            nets = sorted(path.glob("*.net"))
-            netlist_path = nets[0] if len(nets) == 1 else None
-        return export_file, netlist_path
-    if netlist_path is None:
-        sibling_nets = sorted(path.parent.glob("*.net"))
-        if len(sibling_nets) == 1:
-            netlist_path = sibling_nets[0]
-    return path, netlist_path
 
 
 class JlcedaV2Adapter:
@@ -99,50 +66,21 @@ class JlcedaV2Adapter:
         capture = data.get("capture") if isinstance(data.get("capture"), dict) else {}
         pages_meta = [p for p in (data.get("schematicPages") or []) if isinstance(p, dict)]
 
-        # Select PCB board first (V2 multi-PCB or V1 flat pcbComponents)
-        selected_pcb_name = ""
-        selected_sch_uuid: str | None = None
-        has_board_mapping = False
-        is_multi_board = False
-        pcb_comp_list: list[dict[str, Any]] = []
-        selected_pcb_obj: dict[str, Any] | None = None
-        if "pcbBoards" in data:
-            boards = data.get("pcbBoards")
-            require(isinstance(boards, list), "EXPORT_SCHEMA", f"{export_file}#pcbBoards", "pcbBoards 需为数组")
-            sch_uuids = {p.get("parentSchematicUuid") for p in pages_meta if p.get("parentSchematicUuid")}
-            is_multi_board = len(boards) > 1 or len(sch_uuids) > 1
-            filtered = [
-                b for b in boards
-                if isinstance(b, dict)
-                and (pcb_uuid is None or b.get("uuid") == pcb_uuid)
-                and (pcb_name is None or b.get("name") == pcb_name)
-            ]
-            if len(filtered) > 1:
-                names = [str(b.get("name") or b.get("uuid")) for b in filtered]
-                raise ConfirmationRequiredV2(
-                    "AMBIGUOUS_PCB",
-                    f"{export_file}#pcbBoards",
-                    f"工程包含多块 PCB {names}，请通过 pcb_name 或 pcb_uuid 明确指定",
-                )
-            if filtered:
-                selected_pcb_obj = filtered[0]
-                selected_pcb_name = str(selected_pcb_obj.get("name") or "")
-                pcb_comp_list = list(selected_pcb_obj.get("components") or [])
-                if "schematicUuid" in selected_pcb_obj:
-                    selected_sch_uuid = selected_pcb_obj.get("schematicUuid")
-                    has_board_mapping = True
-                else:
-                    pcb_uid = selected_pcb_obj.get("uuid")
-                    for bi in capture.get("boards") or []:
-                        if isinstance(bi, dict) and bi.get("pcbUuid") == pcb_uid:
-                            selected_sch_uuid = bi.get("schematicUuid")
-                            has_board_mapping = True
-                            break
-        elif isinstance(data.get("pcbComponents"), list):
-            pcb_comp_list = list(data["pcbComponents"])
-            pcbs_meta = data.get("pcbs") or []
-            if pcbs_meta and isinstance(pcbs_meta[0], dict):
-                selected_pcb_name = str(pcbs_meta[0].get("name") or "")
+        # Select PCB board first (V2 multi-PCB or V1 flat pcbComponents; fail closed on UNKNOWN_PCB)
+        selected = select_pcb_board(
+            data,
+            export_file=export_file,
+            pages_meta=pages_meta,
+            capture=capture,
+            pcb_name=pcb_name,
+            pcb_uuid=pcb_uuid,
+        )
+        selected_pcb_obj = selected.pcb_obj
+        selected_pcb_name = selected.pcb_name
+        selected_sch_uuid = selected.sch_uuid
+        has_board_mapping = selected.has_board_mapping
+        is_multi_board = selected.is_multi_board
+        pcb_comp_list = selected.pcb_comp_list
 
         # Optional Protel2 netlist verification & parsing (skip mismatched auto-discovered multi-board .net)
         protel_meta = data.get("protel2")
