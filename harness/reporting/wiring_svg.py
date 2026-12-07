@@ -16,9 +16,9 @@ from .wiring_svg_helpers import (
 
 _FACE_LABELS: dict[str, str] = {
     "mating_face": "插合面 (Mating Face)",
-    "wire_side": "导线进入面 / 线侧 (Wire Side — 镜像)",
+    "wire_side": "导线进入面 / 线侧 (Wire Side, 镜像)",
     "mounting_surface": "PCB 安装面 (Mounting Surface)",
-    "solder_side": "PCB 焊接面 (Solder Side — 镜像)",
+    "solder_side": "PCB 焊接面 (Solder Side, 镜像)",
 }
 _MODE_LABELS: dict[str, str] = {
     "diff": "Diff 对比视图（虚线=改前 / 实线=改后）",
@@ -86,10 +86,11 @@ def render_wiring_svg(
         '<defs><marker id="arrow-dir" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" '
         'orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/></marker></defs>',
         f'<rect x="0" y="0" width="{canvas_w}" height="{canvas_h}" rx="8" fill="#ffffff"/>',
-        f'<rect x="394" y="{top_margin - 12}" width="452" height="{content_h + 24}" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>',
+        f'<rect x="394" y="{top_margin - 12}" width="452" height="{content_h + 24}" rx="8" fill="#f8fafc" stroke="#d8e0ea" stroke-width="1"/>',
+        f'<rect x="400" y="{top_margin - 6}" width="440" height="{content_h + 12}" rx="5" fill="none" stroke="#e6ecf2" stroke-width="1" stroke-dasharray="2 4"/>',
         f'<text x="20" y="28" font-size="13" font-weight="700" fill="#0f172a">'
         f'视角：{esc(_FACE_LABELS.get(active_face, active_face))} ｜ 模式：{esc(_MODE_LABELS.get(active_mode, active_mode))}</text>',
-        f'<text x="{canvas_w - 20}" y="28" text-anchor="end" font-size="12" fill="#475569">'
+        f'<text x="{canvas_w - 20}" y="28" text-anchor="end" font-size="13" fill="#475569">'
         f'线束 {esc(sol["harness_id"])} ｜ 判定 {esc(sol["verdict"])} ｜ 动针 {sol["moved_terminals"]} ｜ 点击任意针脚/导线查看证据链</text>',
     ]
 
@@ -117,25 +118,29 @@ def render_wiring_svg(
             board_label = f"{bid}.{cref}" if bid else (end_obj.get("board_slot") or eid)
             parts.append(
                 f'<text data-role="conn-title" data-end="{esc(eid)}" x="{title_x:.1f}" y="{hy - 40:.1f}" '
-                f'text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">端 {esc(eid)} · {esc(board_label)}</text>'
+                f'text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">端 {esc(eid)} · {esc(board_label)}</text>'
             )
             parts.append(
                 f'<text data-role="conn-subtitle" data-end="{esc(eid)}" x="{title_x:.1f}" y="{hy - 22:.1f}" '
-                f'text-anchor="middle" font-size="10" fill="#64748b">'
+                f'text-anchor="middle" font-size="11" fill="#475569">'
                 f'{esc(end_obj["housing_part"])} ({esc(spec["pitch_text"] if spec else "-")}){" [镜像]" if mirrored else ""}</text>'
             )
             parts.append(
                 f'<rect data-role="housing-body" data-end="{esc(eid)}" x="{hx}" y="{hy:.1f}" width="{hw}" '
-                f'height="{h_box:.1f}" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="2"/>'
+                f'height="{h_box:.1f}" rx="10" fill="#ffffff" stroke="#1e293b" stroke-width="2"/>'
+            )
+            parts.append(
+                f'<rect x="{hx + 4}" y="{hy + 4:.1f}" width="{hw - 8}" height="{h_box - 8:.1f}" rx="7" '
+                'fill="#f8fafc" stroke="#e6ecf2" stroke-width="1"/>'
             )
             boss_y = (hy + h_box - 2) if mirrored else (hy - 6)
             parts.append(
-                f'<rect data-role="key-boss" data-end="{esc(eid)}" x="{hx + hw / 2 - 14:.1f}" y="{boss_y:.1f}" width="28" height="8" rx="2" fill="#dc2626"/>'
+                f'<rect data-role="key-boss" data-end="{esc(eid)}" x="{hx + hw / 2 - 14:.1f}" y="{boss_y:.1f}" width="28" height="8" rx="3" fill="#dc2626" stroke="#ffffff" stroke-width="1"/>'
             )
             key_lbl_y = (hy + h_box + 22) if mirrored else (hy + 16)
             parts.append(
                 f'<text data-role="key-label" data-end="{esc(eid)}" x="{title_x:.1f}" y="{key_lbl_y:.1f}" '
-                f'text-anchor="middle" font-size="9" font-weight="600" fill="#b91c1c">KEY: {esc(_trunc(key_feature, 18))}</text>'
+                f'text-anchor="middle" font-size="10" font-weight="600" fill="#b91c1c">KEY: {esc(_trunc(key_feature, 18))}</text>'
             )
 
             arr_x = (hx - 8) if side == "left" else (hx + hw + 8)
@@ -217,7 +222,7 @@ def render_wiring_svg(
                         txt_x = (outer_x - 8) if side == "left" else (outer_x + 8)
                         parts.append(
                             f'<text x="{txt_x:.1f}" y="{cy + font_sz * 0.34:.1f}" text-anchor="{anchor_align}" '
-                            f'font-size="{font_sz}" fill="#94a3b8">空/未连接</text>'
+                            f'font-size="{font_sz}" fill="#64748b">空/未连接</text>'
                         )
                     parts.append("</g>")
                     anchors[(eid, cav)] = {"cx": cx, "cy": cy, "wire_x": wire_x, "side": side, "pin": pin}
@@ -254,10 +259,10 @@ def render_wiring_svg(
         is_s0_w, is_s1_w = (cid in s0_conductors) and not is_before_ghost, (cid in s1_conductors) and not is_before_ghost
         stroke = "#dc2626" if is_s0_w else _wire_color(cond)
         if is_before_ghost:
-            sw, dash, opacity = 2.0, ' stroke-dasharray="6 4"', "0.42"
+            sw, dash, opacity = 2.0, ' stroke-dasharray="6 4"', "0.38"
             cls, target_layer = "wire-hit wire-before", layer_ghost
         else:
-            sw = 3.4 if (is_changed or is_s0_w) else 2.2
+            sw = 3.6 if is_s0_w else (3.4 if is_changed else 2.1)
             dash = ' stroke-dasharray="8 3"' if is_s1_w else (' stroke-dasharray="4 3"' if cond.get("shield_of") else "")
             opacity = "0.95"
             cls = "wire-hit wire-after" + (" s0-pulse" if is_s0_w else "") + (" wire-changed" if is_changed else "")
@@ -281,8 +286,8 @@ def render_wiring_svg(
             if (is_changed or is_s0_w) and not is_before_ghost:
                 badge_txt = f"S0! {cid}" if is_s0_w else (change_tag or cid)
                 pill_specs.append({
-                    "cid": cid, "text": badge_txt, "w": max(50.0, len(badge_txt) * 6.5 + 14.0), "h": 17.0,
-                    "fill": "#dc2626" if is_s0_w else "#1e40af", "is_s0": is_s0_w,
+                    "cid": cid, "text": badge_txt, "w": max(54.0, len(badge_txt) * 6.8 + 16.0), "h": 18.0,
+                    "fill": "#dc2626" if is_s0_w else "#1d4ed8", "is_s0": is_s0_w,
                     "curve": (x1, y1, c1x, y1, c2x, y2, x2, y2),
                 })
         else:

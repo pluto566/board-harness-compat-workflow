@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>线束接线对比审查视图 — __ORDER_ID__</title>
+<title>线束接线对比审查视图 · __ORDER_ID__</title>
 <style>
 /*__VIEWER_CSS__*/
 </style>
@@ -11,7 +11,7 @@
 <body>
 <header class="topbar">
   <div class="title-wrap">
-    <h1>线束接线对比与证据链审查视图 — __ORDER_ID__</h1>
+    <h1>线束接线对比与证据链审查 · __ORDER_ID__</h1>
     <div class="sub">__ORDER_TITLE__ ｜ 主板 <code>__HOST_BOARD_CONN__</code> ｜ 快照 <code>__SNAPSHOT_SHORT__</code></div>
   </div>
   <div class="badges" id="epistemic-badges">
@@ -42,7 +42,7 @@
   </div>
   <label class="ctrl"><span>目标板卡版本</span><select id="sel-board">__BOARD_OPTS__</select></label>
   __SOL_SELECTOR__
-  <button type="button" class="btn" id="btn-print">打印视图</button>
+  <button type="button" class="btn btn-print" id="btn-print">打印视图</button>
 </div>
 
 <div id="hazard-banner" class="hazard-strip"></div>
@@ -51,16 +51,19 @@
   <section class="canvas-panel">
     <div class="legend">
       __LEGEND_ITEMS__
-      <span class="leg"><i style="border-top:2px dashed #64748b;height:0;background:none;"></i>Before 虚线</span>
-      <span class="leg"><i style="background:#dc2626;height:6px;"></i>S0 烧板红线 / 防呆凸台</span>
+      <span class="leg"><i class="leg-dash"></i>Before 虚线</span>
+      <span class="leg"><i class="leg-s0"></i>S0 烧板红线 / 防呆凸台</span>
     </div>
     <div id="svg-host"><!--__INITIAL_SVG__--></div>
   </section>
 
   <aside class="drawer" id="evidence-drawer">
-    <h2>证据链审查抽屉</h2>
+    <div class="drawer-head">
+      <h2>证据链审查抽屉</h2>
+      <button type="button" class="btn-reset" id="btn-overview" hidden>返回概览</button>
+    </div>
     <div id="drawer-body">
-      <p style="color:#64748b;">点击左侧 SVG 中的任意<strong>连接器孔位</strong>或<strong>导线</strong>，查看完整 PCB 焊盘、网络、串联器件、终端 IC 引脚、电气参数、手册出处、通断实测等级与独立复核证明。</p>
+      <p class="drawer-hint">正在加载审查概览与独立复核证明…</p>
     </div>
   </aside>
 </main>

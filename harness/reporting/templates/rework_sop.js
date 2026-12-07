@@ -95,7 +95,11 @@
     var checks = document.querySelectorAll(".step-check");
     var prog = byId("step-progress");
     if (!checks.length) {
-      if (prog) prog.textContent = "";
+      if (prog) {
+        prog.textContent = "";
+        prog.style.setProperty("--step-pct", "0%");
+        prog.classList.remove("is-complete");
+      }
       return;
     }
     var done = 0;
@@ -110,7 +114,10 @@
       }
     });
     if (prog) {
+      var pct = Math.round((done / checks.length) * 100);
       prog.textContent = "\u5df2\u5b8c\u6210 " + done + " / " + checks.length + " \u6b65";
+      prog.style.setProperty("--step-pct", pct + "%");
+      prog.classList.toggle("is-complete", done === checks.length);
     }
   }
 

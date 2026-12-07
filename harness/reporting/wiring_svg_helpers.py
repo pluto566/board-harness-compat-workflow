@@ -155,7 +155,7 @@ def render_wire_pills(
     )
     placed_pills: list[tuple[float, float, float, float]] = []
     min_py, max_py = float(top_margin + 8), float(canvas_h - bottom_margin - 8)
-    dy_cands = (0.0, -13.0, 13.0, -25.0, 25.0, -37.0, 37.0, -50.0, 50.0)
+    dy_cands = (0.0, -14.0, 14.0, -28.0, 28.0, -42.0, 42.0, -56.0, 56.0)
     for p in pill_specs:
         x1, y1, c1x, c1y, c2x, c2y, x2, y2 = p["curve"]
         bw, bh = p["w"], p["h"]
@@ -201,9 +201,9 @@ def render_wire_pills(
             )
         parts.append(
             f'<rect x="{cx_v - bw / 2.0:.1f}" y="{cy_v - bh / 2.0:.1f}" width="{bw:.1f}" height="{bh:.1f}" '
-            f'rx="8.5" fill="{p["fill"]}" stroke="#ffffff" stroke-width="1"/>'
+            f'rx="9" fill="{p["fill"]}" stroke="#ffffff" stroke-width="1.5"/>'
         )
         parts.append(
-            f'<text x="{cx_v:.1f}" y="{cy_v + 3.2:.1f}" text-anchor="middle" font-size="9.5" '
+            f'<text x="{cx_v:.1f}" y="{cy_v + 3.5:.1f}" text-anchor="middle" font-size="10" '
             f'font-weight="700" fill="#ffffff">{esc(p["text"])}</text></g>'
         )

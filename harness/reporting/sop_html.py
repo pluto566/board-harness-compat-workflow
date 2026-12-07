@@ -67,19 +67,31 @@ def render_rework_sop_html(
 
     stop_banner = ""
     if solve_result.verdict in ("UNSAT", "NEEDS_CONFIRMATION"):
-        reason_txt = solve_result.reason or (
-            solve_result.unsat_certificate.reason if solve_result.unsat_certificate else "存在未解决冲突或待确认项"
-        )
+        cert = solve_result.unsat_certificate
+        reason_txt = solve_result.reason or (cert.reason if cert else "存在未解决冲突或待确认项")
+        hall_html = ""
+        if cert and (cert.hall_witnesses or cert.minimal_conflict_boards):
+            codes = lambda xs: "、".join(f"<code>{esc(x)}</code>" for x in xs)  # noqa: E731
+            boards = f"<p><strong>最小冲突板卡子集：</strong>{codes(cert.minimal_conflict_boards)}</p>" if cert.minimal_conflict_boards else ""
+            w_items = "".join(
+                f"<li><strong>|N(S)| = {len(set(hw.right_neighbors))} &lt; |S| = {len(set(hw.left_set))}</strong>；"
+                f"S = {{{codes(hw.left_set)}}}；N(S) = {('{' + codes(hw.right_neighbors) + '}') if hw.right_neighbors else '∅'}"
+                + (f"；板卡 {codes(hw.target_boards)}" if hw.target_boards else "")
+                + (f"；原因：{esc(hw.reason)}" if hw.reason else "")
+                + "</li>"
+                for hw in cert.hall_witnesses
+            )
+            hall_html = f'<div class="hall-proof"><h3>HallWitness 不可行数学证明</h3>{boards}' + (f"<ul>{w_items}</ul>" if w_items else "") + "</div>"
         relax_html = ""
-        if solve_result.unsat_certificate and solve_result.unsat_certificate.relaxations:
+        if cert and cert.relaxations:
             items = "".join(
                 f"<li><strong>[Rank {r.rank} · {esc(r.kind)}]</strong> {esc(r.description)}（预估代价 {r.estimated_cost}）</li>"
-                for r in solve_result.unsat_certificate.relaxations
+                for r in cert.relaxations
             )
             relax_html = f"<ol>{items}</ol>"
         stop_banner = (
             f'<section class="stop-box"><h2>STOP · 禁止改针作业（{esc(solve_result.verdict)}）</h2>'
-            f"<p>{esc(reason_txt)}</p>{relax_html}</section>"
+            f"<p>{esc(reason_txt)}</p>{hall_html}{relax_html}</section>"
         )
 
     # Pre-rework hazard alert box
@@ -95,7 +107,7 @@ def render_rework_sop_html(
         hazard_section = (
             '<section class="hazard-box">'
             "<h2>1. 改前误插高危警示（严禁未改针直接上电试插）</h2>"
-            f"<table><thead><tr><th>等级</th><th>线束</th><th>目标板卡</th><th>分类</th><th>根因说明</th></tr></thead><tbody>{haz_rows}</tbody></table>"
+            f'<div class="table-wrap"><table><thead><tr><th>等级</th><th>线束</th><th>目标板卡</th><th>分类</th><th>根因说明</th></tr></thead><tbody>{haz_rows}</tbody></table></div>'
             "</section>"
         )
     else:
@@ -165,7 +177,7 @@ def render_rework_sop_html(
             '<section class="prohibit-box">'
             "<h2>4. 锁定孔与电源/地禁动红框区（DO NOT TOUCH）</h2>"
             "<p>以下孔位属于工单锁定、防错空孔或受保护 PWR/GND，严禁拔动或误插：</p>"
-            f"<table><thead><tr><th>端别</th><th>物理孔号</th><th>禁动类别</th><th>依据与说明</th></tr></thead><tbody>{lock_trs}</tbody></table>"
+            f'<div class="table-wrap"><table><thead><tr><th>端别</th><th>物理孔号</th><th>禁动类别</th><th>依据与说明</th></tr></thead><tbody>{lock_trs}</tbody></table></div>'
             "</section>"
         )
     else:
@@ -207,15 +219,15 @@ def render_rework_sop_html(
             for st in steps
         )
         awg_banner = (
-            '<div class="warn-box"><strong>【异线径对调告警】</strong> 同环存在不同线规互换，请核对压接端子规格与退针器。</div>'
+            '<div class="warn-box awg-warn-banner"><strong>【异线径对调告警】</strong> 同环存在不同线规互换，请核对压接端子规格与退针器。</div>'
             if any(st.awg_mismatch_warning for st in steps)
             else ""
         )
         steps_html = (
             f"{awg_banner}"
-            "<table><thead><tr><th>步序</th><th>完成</th><th>端别</th><th>环/链分组</th><th>阶段</th>"
+            '<div class="table-wrap"><table><thead><tr><th>步序</th><th>完成</th><th>端别</th><th>环/链分组</th><th>阶段</th>'
             "<th>导线</th><th>线规 / 压接端子</th><th>源孔</th><th>目标孔</th><th>防错检查要点</th></tr></thead>"
-            f"<tbody>{step_trs}</tbody></table>"
+            f"<tbody>{step_trs}</tbody></table></div>"
         )
     elif solve_result.verdict == "PASS":
         steps_html = "<p class='pass-note'>无需改针（0 动针直接复用库存线束），直接进行台架断电通断复检。</p>"
@@ -234,10 +246,10 @@ def render_rework_sop_html(
         f"<td class='res-td'><div class='res-wrap'>"
         f"<input type='text' inputmode='numeric' class='pair-res' data-pair-idx='{idx}' placeholder='整数 mΩ' aria-label='实测阻值 {esc(p['conductor_id'])} {esc(p['end_a'])}:{esc(p['cavity_a'])}'>"
         f"<span class='res-unit'>m&Omega;</span></div><div class='field-err no-print' data-pair-err='{idx}'></div></td>"
-        f"<td class='chk judge-td'>"
-        f"<label class='judge-pill judge-pass'><input type='radio' name='pair-judge-{idx}' value='pass' class='pair-judge' data-pair-idx='{idx}'> PASS</label> "
+        f"<td class='chk judge-td'><div class='judge-seg'>"
+        f"<label class='judge-pill judge-pass'><input type='radio' name='pair-judge-{idx}' value='pass' class='pair-judge' data-pair-idx='{idx}'> PASS</label>"
         f"<label class='judge-pill judge-fail'><input type='radio' name='pair-judge-{idx}' value='fail' class='pair-judge' data-pair-idx='{idx}'> FAIL</label>"
-        f"</td></tr>"
+        f"</div></td></tr>"
         for idx, p in enumerate(receipt["pairs"])
     ) or "<tr><td colspan='8' class='muted'>无可测端子对。</td></tr>"
 
@@ -278,15 +290,15 @@ def render_rework_sop_html(
 
   <section class="card">
     <h2>2. 料号与线规清单（BOM）</h2>
-    <table>
+    <div class="table-wrap"><table>
       <thead><tr><th>端别</th><th>胶壳料号</th><th>厂商/系列</th><th>间距</th><th>排×芯</th><th>防呆键位</th><th>对配板端座</th><th>压接端子料号</th><th>额定电流</th></tr></thead>
       <tbody>{bom_rows}</tbody>
-    </table>
+    </table></div>
     <h3>导线规格</h3>
-    <table>
+    <div class="table-wrap"><table>
       <thead><tr><th>导线号</th><th>拓扑</th><th>线色</th><th>线规</th><th>载流</th><th>线长</th><th>目标端头连接</th></tr></thead>
       <tbody>{wire_rows}</tbody>
-    </table>
+    </table></div>
   </section>
 
   <section class="card">
@@ -317,10 +329,10 @@ def render_rework_sop_html(
       <label class="rc-field"><span>万用表/夹具 (instrument)</span><input type="text" id="rc-instrument" class="rc-input" value="{esc(receipt['instrument'])}" placeholder="必填：仪表型号/编号"></label>
       <label class="rc-field"><span>最大导通阈值 (m&Omega;)</span><input type="text" inputmode="numeric" id="rc-max-res" class="rc-input" value="{esc(str(receipt['max_resistance_mohm']))}"><span class="field-err no-print" id="rc-max-res-err"></span></label>
     </div>
-    <table>
+    <div class="table-wrap"><table>
       <thead><tr><th>#</th><th>导线</th><th>线色</th><th>A 端孔位</th><th>B/分支端孔位</th><th>信号提示</th><th>实测阻值</th><th>判定</th></tr></thead>
       <tbody>{cont_trs}</tbody>
-    </table>
+    </table></div>
     <div class="fault-panel">
       <div class="fault-summary-row">
         <div><strong>自动汇总断路/超阻值 (open_faults)：</strong><span id="rc-auto-open-list" class="muted">无</span></div>

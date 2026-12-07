@@ -10,9 +10,9 @@
 
   const FACE_LABELS = {
     mating_face: "插合面 (Mating Face)",
-    wire_side: "导线进入面 / 线侧 (Wire Side — 镜像)",
+    wire_side: "导线进入面 / 线侧 (Wire Side, 镜像)",
     mounting_surface: "PCB 安装面 (Mounting Surface)",
-    solder_side: "PCB 焊接面 (Solder Side — 镜像)"
+    solder_side: "PCB 焊接面 (Solder Side, 镜像)"
   };
   const MODE_LABELS = {
     diff: "Diff 对比视图（虚线=改前 / 实线=改后）",
@@ -192,9 +192,10 @@
       `<svg id="wiring-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${canvasW} ${canvasH}" width="100%" style="max-width:${canvasW}px;height:auto;display:block;margin:0 auto;">`,
       `<defs><marker id="arrow-dir" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/></marker></defs>`,
       `<rect x="0" y="0" width="${canvasW}" height="${canvasH}" rx="8" fill="#ffffff"/>`,
-      `<rect x="394" y="${topMargin - 12}" width="452" height="${contentH + 24}" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>`,
+      `<rect x="394" y="${topMargin - 12}" width="452" height="${contentH + 24}" rx="8" fill="#f8fafc" stroke="#d8e0ea" stroke-width="1"/>`,
+      `<rect x="400" y="${topMargin - 6}" width="440" height="${contentH + 12}" rx="5" fill="none" stroke="#e6ecf2" stroke-width="1" stroke-dasharray="2 4"/>`,
       `<text x="20" y="28" font-size="13" font-weight="700" fill="#0f172a">视角：${esc(FACE_LABELS[state.face] || state.face)} ｜ 模式：${esc(MODE_LABELS[state.mode] || state.mode)}</text>`,
-      `<text x="${canvasW - 20}" y="28" text-anchor="end" font-size="12" fill="#475569">线束 ${esc(sol.harness_id)} ｜ 判定 ${esc(sol.verdict)} ｜ 动针 ${sol.moved_terminals} ｜ 点击任意针脚/导线查看证据链</text>`
+      `<text x="${canvasW - 20}" y="28" text-anchor="end" font-size="13" fill="#475569">线束 ${esc(sol.harness_id)} ｜ 判定 ${esc(sol.verdict)} ｜ 动针 ${sol.moved_terminals} ｜ 点击任意针脚/导线查看证据链</text>`
     ];
 
     const anchors = {};
@@ -219,13 +220,14 @@
 
         const titleX = hx + hw / 2.0;
         const bLbl = bid ? (bid + "." + cref) : (e.board_slot || eid);
-        out.push(`<text data-role="conn-title" data-end="${esc(eid)}" x="${titleX.toFixed(1)}" y="${(hy - 40).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">端 ${esc(eid)} · ${esc(bLbl)}</text>`);
-        out.push(`<text data-role="conn-subtitle" data-end="${esc(eid)}" x="${titleX.toFixed(1)}" y="${(hy - 22).toFixed(1)}" text-anchor="middle" font-size="10" fill="#64748b">${esc(e.housing_part)} (${esc(sp ? sp.pitch_text : "-")})${mirrored ? " [镜像]" : ""}</text>`);
-        out.push(`<rect data-role="housing-body" data-end="${esc(eid)}" x="${hx}" y="${hy.toFixed(1)}" width="${hw}" height="${hBox.toFixed(1)}" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="2"/>`);
+        out.push(`<text data-role="conn-title" data-end="${esc(eid)}" x="${titleX.toFixed(1)}" y="${(hy - 40).toFixed(1)}" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">端 ${esc(eid)} · ${esc(bLbl)}</text>`);
+        out.push(`<text data-role="conn-subtitle" data-end="${esc(eid)}" x="${titleX.toFixed(1)}" y="${(hy - 22).toFixed(1)}" text-anchor="middle" font-size="11" fill="#475569">${esc(e.housing_part)} (${esc(sp ? sp.pitch_text : "-")})${mirrored ? " [镜像]" : ""}</text>`);
+        out.push(`<rect data-role="housing-body" data-end="${esc(eid)}" x="${hx}" y="${hy.toFixed(1)}" width="${hw}" height="${hBox.toFixed(1)}" rx="10" fill="#ffffff" stroke="#1e293b" stroke-width="2"/>`);
+        out.push(`<rect x="${hx + 4}" y="${(hy + 4).toFixed(1)}" width="${hw - 8}" height="${(hBox - 8).toFixed(1)}" rx="7" fill="#f8fafc" stroke="#e6ecf2" stroke-width="1"/>`);
         const bossY = mirrored ? (hy + hBox - 2) : (hy - 6);
-        out.push(`<rect data-role="key-boss" data-end="${esc(eid)}" x="${(hx + hw / 2 - 14).toFixed(1)}" y="${bossY.toFixed(1)}" width="28" height="8" rx="2" fill="#dc2626"/>`);
+        out.push(`<rect data-role="key-boss" data-end="${esc(eid)}" x="${(hx + hw / 2 - 14).toFixed(1)}" y="${bossY.toFixed(1)}" width="28" height="8" rx="3" fill="#dc2626" stroke="#ffffff" stroke-width="1"/>`);
         const keyLblY = mirrored ? (hy + hBox + 22) : (hy + 16);
-        out.push(`<text data-role="key-label" data-end="${esc(eid)}" x="${titleX.toFixed(1)}" y="${keyLblY.toFixed(1)}" text-anchor="middle" font-size="9" font-weight="600" fill="#b91c1c">KEY: ${esc(trunc(keyFeat, 18))}</text>`);
+        out.push(`<text data-role="key-label" data-end="${esc(eid)}" x="${titleX.toFixed(1)}" y="${keyLblY.toFixed(1)}" text-anchor="middle" font-size="10" font-weight="600" fill="#b91c1c">KEY: ${esc(trunc(keyFeat, 18))}</text>`);
 
         const arrX = side === "left" ? (hx - 8) : (hx + hw + 8);
         let ya1 = hy + 32, ya2 = hy + hBox - 18;
@@ -284,7 +286,7 @@
               out.push(`<text x="${txtX.toFixed(1)}" y="${(cy + fontSz * 0.34).toFixed(1)}" text-anchor="${align}" font-size="${fontSz}" font-weight="600" fill="${pin.text_color}">${esc(lbl)}</text>`);
             } else {
               const txtX = side === "left" ? (outerX - 8) : (outerX + 8);
-              out.push(`<text x="${txtX.toFixed(1)}" y="${(cy + fontSz * 0.34).toFixed(1)}" text-anchor="${align}" font-size="${fontSz}" fill="#94a3b8">空/未连接</text>`);
+              out.push(`<text x="${txtX.toFixed(1)}" y="${(cy + fontSz * 0.34).toFixed(1)}" text-anchor="${align}" font-size="${fontSz}" fill="#64748b">空/未连接</text>`);
             }
             out.push(`</g>`);
             anchors[key] = { cx, cy, wireX, side, pin };
@@ -327,9 +329,9 @@
       const isS0W = s0Cond.has(cid) && !isGhost;
       const isS1W = s1Cond.has(cid) && !isGhost;
       const stroke = isS0W ? "#dc2626" : wireColor(c);
-      const sw = isGhost ? 2.0 : ((isChanged || isS0W) ? 3.4 : 2.2);
+      const sw = isGhost ? "2.0" : (isS0W ? "3.6" : (isChanged ? "3.4" : "2.1"));
       const dash = isGhost ? ' stroke-dasharray="6 4"' : (isS1W ? ' stroke-dasharray="8 3"' : (c.shield_of ? ' stroke-dasharray="4 3"' : ""));
-      const op = isGhost ? "0.42" : "0.95";
+      const op = isGhost ? "0.38" : "0.95";
       const cls = "wire-hit " + (isGhost ? "wire-before" : "wire-after") + (isS0W ? " s0-pulse" : "") + (isChanged ? " wire-changed" : "");
       const targetLayer = isGhost ? layerGhost : (isS0W ? layerS0 : (isChanged ? layerChanged : layerNormal));
       const spread = ((idx % 7) - 3) * 18;
@@ -347,10 +349,10 @@
         seg.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round"${dash} opacity="${op}"/>`);
         if ((isChanged || isS0W) && !isGhost) {
           const btxt = isS0W ? ("S0! " + cid) : (tag || cid);
-          const bw = Math.max(50.0, btxt.length * 6.5 + 14.0);
+          const bw = Math.max(54.0, btxt.length * 6.8 + 16.0);
           pillSpecs.push({
-            cid, text: btxt, w: bw, h: 17.0,
-            fill: isS0W ? "#dc2626" : "#1e40af",
+            cid, text: btxt, w: bw, h: 18.0,
+            fill: isS0W ? "#dc2626" : "#1d4ed8",
             isS0: isS0W,
             curve: [a0.wireX, a0.cy, c1x, a0.cy, c2x, a1.cy, a1.wireX, a1.cy]
           });
@@ -406,7 +408,7 @@
     });
     const placedPills = [];
     const minPy = topMargin + 8, maxPy = canvasH - bottomMargin - 8;
-    const dyCands = [0, -13, 13, -25, 25, -37, 37, -50, 50];
+    const dyCands = [0, -14, 14, -28, 28, -42, 42, -56, 56];
     pillSpecs.forEach(p => {
       const [x1, y1, c1x, c1y, c2x, c2y, x2, y2] = p.curve;
       const bw = p.w, bh = p.h;
@@ -438,14 +440,15 @@
       if (Math.abs(cx - ax) > 8.0 || Math.abs(cy - ay) > 8.0) {
         out.push(`<line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${cy.toFixed(1)}" stroke="${p.fill}" stroke-width="1" stroke-dasharray="2 2" opacity="0.65"/>`);
       }
-      out.push(`<rect x="${(cx - bw/2).toFixed(1)}" y="${(cy - bh/2).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="8.5" fill="${p.fill}" stroke="#ffffff" stroke-width="1"/>`);
-      out.push(`<text x="${cx.toFixed(1)}" y="${(cy + 3.2).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">${esc(p.text)}</text>`);
+      out.push(`<rect x="${(cx - bw/2).toFixed(1)}" y="${(cy - bh/2).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="9" fill="${p.fill}" stroke="#ffffff" stroke-width="1.5"/>`);
+      out.push(`<text x="${cx.toFixed(1)}" y="${(cy + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#ffffff">${esc(p.text)}</text>`);
       out.push(`</g>`);
     });
 
     out.push("</svg>");
     const host = document.getElementById("svg-host");
     host.innerHTML = out.join("");
+    renderOverviewDrawer();
     bindInteractions();
   }
 
@@ -474,7 +477,7 @@
       const srcRows = Object.entries(pin.sources || {}).map(([k, v]) => [k, `<code>${esc(v)}</code>`]);
       if (srcRows.length) htmlStr += `<h3>一手证据溯源</h3>` + kvTable(srcRows);
     } else {
-      htmlStr += `<p style="color:#64748b;">该孔位当前在板卡 <code>${esc(bid || "-")}</code> 上为空脚 / 未定义连接。</p>`;
+      htmlStr += `<p class="drawer-hint">该孔位当前在板卡 <code>${esc(bid || "-")}</code> 上为空脚 / 未定义连接。</p>`;
     }
     if (spec) {
       htmlStr += `<h3>连接器规格与手册出处</h3>` + kvTable([
@@ -485,6 +488,7 @@
     }
     htmlStr += renderRecheckCard();
     drawer.innerHTML = htmlStr;
+    setDrawerDetail(true);
   }
 
   function showWireDrawer(el) {
@@ -523,11 +527,12 @@
     ]);
     htmlStr += renderRecheckCard();
     document.getElementById("drawer-body").innerHTML = htmlStr;
+    setDrawerDetail(true);
   }
 
   function renderRecheckCard() {
     const rc = DATA.recheck;
-    if (!rc) return `<h3>独立复核证明</h3><p style="color:#92400e;">未执行独立复核。</p>`;
+    if (!rc) return `<h3>独立复核证明</h3><p class="drawer-hint">未执行独立复核。</p>`;
     return `<h3>独立复核与认知诚实摘要</h3>` + kvTable([
       ["复核状态", rc.passed ? "PASSED (独立并查集+证书核验通过)" : "FAILED"],
       ["合并网络 / S0-S2", `nets=${rc.merged_net_count} ｜ S0=${rc.s0_findings_count}, S1=${rc.s1_findings_count}, S2=${rc.s2_findings_count}`],
@@ -537,13 +542,130 @@
     ]);
   }
 
+  function setDrawerDetail(isDetail) {
+    const b = document.getElementById("btn-overview");
+    if (b) b.hidden = !isDetail;
+  }
+
+  function uniqCount(arr) {
+    return new Set((arr || []).map(String)).size;
+  }
+
+  function codeList(arr) {
+    return (arr && arr.length) ? arr.map(x => `<code>${esc(x)}</code>`).join(" ") : "-";
+  }
+
+  function renderUnsatBlock() {
+    const u = DATA.unsat;
+    if (!u) return "";
+    let h = `<div class="unsat-block"><div class="unsat-title">UNSAT 数学不可行证明（HallWitness）</div>`;
+    h += `<div class="unsat-meta">阶段 <code>${esc(u.stage)}</code></div>`;
+    h += `<div class="unsat-meta">原因 ${esc(u.reason)}</div>`;
+    h += `<div class="unsat-meta">最小冲突板卡 ${codeList(u.minimal_conflict_boards)}</div>`;
+    if ((u.minimal_unsat_constraints || []).length) {
+      h += `<div class="unsat-meta">最小不可满足约束 ${codeList(u.minimal_unsat_constraints)}</div>`;
+    }
+    (u.hall_witnesses || []).forEach((hw, i) => {
+      const ns = uniqCount(hw.right_neighbors), s = uniqCount(hw.left_set);
+      h += `<div class="hall-item"><div class="hall-eq">HallWitness #${i + 1}: |N(S)| = ${ns} &lt; |S| = ${s}</div>`;
+      h += `<div>左侧导线集合 S: ${codeList(hw.left_set)}</div>`;
+      h += `<div>右侧邻居集合 N(S): ${codeList(hw.right_neighbors)}</div>`;
+      h += `<div>冲突板卡: ${codeList(hw.target_boards)}</div>`;
+      h += `<div>原因: ${esc(hw.reason || "-")}</div></div>`;
+    });
+    h += "</div>";
+    const rel = (u.relaxations || []).slice().sort((a, b) => a.rank - b.rank);
+    if (rel.length) {
+      h += `<h3>MCS 放宽建议（按排名）</h3>`;
+      rel.forEach(r => {
+        const extra = [
+          r.resulting_verdict ? "放宽后判定 " + r.resulting_verdict : "",
+          "预估成本 " + r.estimated_cost,
+          r.suggested_harness_id ? "建议线束 " + r.suggested_harness_id : "",
+          r.suggested_moves != null ? "动针 " + r.suggested_moves : ""
+        ].filter(Boolean).join(" ｜ ");
+        h += `<div class="mcs-item"><strong>#${esc(r.rank)} ${esc(r.kind)}</strong> ${esc(r.description)}`;
+        if ((r.relaxed_constraints || []).length) h += `<div>放宽约束: ${codeList(r.relaxed_constraints)}</div>`;
+        h += `<div>${esc(extra)}</div></div>`;
+      });
+    }
+    return h;
+  }
+
+  function renderRepinTable(sol) {
+    const mv = (sol && sol.moves) || [];
+    if (!mv.length) return "";
+    const rows = mv.map(m => `<tr class="repin-row" tabindex="0" role="button" data-cid="${esc(m.conductor_id)}">`
+      + `<td>${esc(m.step_order)}</td><td><code>${esc(m.conductor_id)}</code></td><td>${esc(m.end_id)}</td>`
+      + `<td>${esc(m.action)} ${esc(m.from_cavity || "-")}→${esc(m.to_cavity || "-")}</td><td>${esc(m.cost)}</td></tr>`).join("");
+    return `<h3>改针动作摘要表</h3><div class="unsat-meta">共 ${mv.length} 次动针，总成本 ${esc(sol.total_cost)}。点击一行高亮该导线并查看证据。</div>`
+      + `<table class="repin-table"><thead><tr><th>步</th><th>导线</th><th>端</th><th>动作</th><th>成本</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+
+  function selectWireByCid(cid) {
+    const q = c => Array.from(document.querySelectorAll("#svg-host .wire-hit")).find(w => w.dataset.cid === cid && c(w));
+    const el = q(w => w.classList.contains("wire-after")) || q(w => !w.classList.contains("wire-pill")) || q(() => true);
+    if (!el) return;
+    selectHitElement(el);
+    showWireDrawer(el);
+  }
+
+  function renderOverviewDrawer() {
+    const sol = DATA.solutions[state.solIdx] || DATA.solutions[0];
+    const body = document.getElementById("drawer-body");
+    body.innerHTML = renderUnsatBlock() + renderRepinTable(sol) + renderRecheckCard()
+      + `<p class="drawer-hint">点击图中的孔位或导线查看证据链，未关联的线路会淡化。按 Esc 返回本概览。</p>`;
+    setDrawerDetail(false);
+    body.querySelectorAll(".repin-row").forEach(row => {
+      row.addEventListener("click", () => selectWireByCid(row.dataset.cid));
+      row.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectWireByCid(row.dataset.cid); }
+      });
+    });
+  }
+
+  function markRelated(el) {
+    const sol = DATA.solutions[state.solIdx] || DATA.solutions[0];
+    const conds = [];
+    const topos = state.mode === "before"
+      ? [sol.before_topology]
+      : (state.mode === "after" ? [sol.after_topology || sol.before_topology] : [sol.before_topology, sol.after_topology]);
+    topos.forEach(t => { if (t) t.conductors.forEach(c => conds.push(c)); });
+    const cids = new Set(), cavs = new Set();
+    if (el.dataset.kind === "wire") {
+      cids.add(el.dataset.cid);
+    } else {
+      const key = el.dataset.end + ":" + el.dataset.cavity;
+      conds.forEach(c => {
+        if (c.terminals.some(t => !t.parked && (t.end_id + ":" + t.cavity_id) === key)) cids.add(c.conductor_id);
+      });
+    }
+    conds.forEach(c => {
+      if (cids.has(c.conductor_id)) c.terminals.forEach(t => { if (!t.parked) cavs.add(t.end_id + ":" + t.cavity_id); });
+    });
+    const svgEl = document.getElementById("wiring-svg");
+    if (svgEl) svgEl.classList.add("has-selection");
+    document.querySelectorAll("#svg-host .wire-hit").forEach(w => {
+      if (w !== el && cids.has(w.dataset.cid)) w.classList.add("is-related");
+    });
+    document.querySelectorAll("#svg-host .cavity-hit").forEach(c => {
+      if (c !== el && cavs.has(c.dataset.end + ":" + c.dataset.cavity)) c.classList.add("is-related");
+    });
+  }
+
   function clearSelection() {
     document.querySelectorAll("#svg-host .is-selected").forEach(node => node.classList.remove("is-selected"));
+    document.querySelectorAll("#svg-host .is-related").forEach(node => node.classList.remove("is-related"));
+    const svgEl = document.getElementById("wiring-svg");
+    if (svgEl) svgEl.classList.remove("has-selection");
   }
 
   function selectHitElement(el) {
     clearSelection();
-    if (el) el.classList.add("is-selected");
+    if (el) {
+      el.classList.add("is-selected");
+      markRelated(el);
+    }
   }
 
   function bindInteractions() {
@@ -562,7 +684,10 @@
   }
 
   document.addEventListener("keydown", e => {
-    if (e.key === "Escape") clearSelection();
+    if (e.key === "Escape") {
+      clearSelection();
+      renderOverviewDrawer();
+    }
   });
 
   document.querySelectorAll("#mode-group button").forEach(btn => {
@@ -590,6 +715,11 @@
   document.getElementById("btn-print").addEventListener("click", () => window.print());
 
   bindInteractions();
+  renderOverviewDrawer();
+  document.getElementById("btn-overview").addEventListener("click", () => {
+    clearSelection();
+    renderOverviewDrawer();
+  });
   const initSol = DATA.solutions[0];
   if (initSol && (initSol.after_topology || initSol.before_topology)) {
     const base = initSol.after_topology || initSol.before_topology;
