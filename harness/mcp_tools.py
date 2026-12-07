@@ -25,7 +25,7 @@ from .solver import solve_fleet_cover
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PROTECTED_DIR_NAMES: tuple[str, ...] = (
-    "fixtures", "exports", "pintable", "eval", "cases", "harness", "tools", "tests", "docs", ".git", ".github",
+    "fixtures", "exports", "pintable", "eval", "cases", "evidence", "harness", "tools", "tests", "docs", ".git", ".github",
 )
 
 def _budget_kw(ns: argparse.Namespace) -> dict[str, int]:

@@ -301,13 +301,14 @@ class MCPExtendedToolsTests(unittest.TestCase):
         self.assertTrue(bad_draft_err)
         self.assertEqual(bad_draft["error_code"], "EDA_DRAFT_ERROR")
 
-        # 2. workspace_init write protection + normal generation + overwrite guard
-        blk_ws, blk_ws_err = _call_mcp(
-            "workspace_init",
-            {"out_dir": "fixtures/bad_ws", "host_specs": ["mainA=exports/mainA"], "target_specs": ["subB1=exports/subB1"]},
-        )
-        self.assertTrue(blk_ws_err)
-        self.assertEqual(blk_ws["error_code"], "PROTECTED_OUTPUT_DIR")
+        # 2. workspace_init write protection (fixtures/ & evidence/) + normal generation + overwrite guard
+        for prot_ws in ("fixtures/bad_ws", "evidence/bad_ws"):
+            blk_ws, blk_ws_err = _call_mcp(
+                "workspace_init",
+                {"out_dir": prot_ws, "host_specs": ["mainA=exports/mainA"], "target_specs": ["subB1=exports/subB1"]},
+            )
+            self.assertTrue(blk_ws_err, prot_ws)
+            self.assertEqual(blk_ws["error_code"], "PROTECTED_OUTPUT_DIR")
 
         with tempfile.TemporaryDirectory() as tmp:
             ws_dir = Path(tmp) / "ws_out"
@@ -377,10 +378,14 @@ class MCPConfigDoctorAndPackagingTests(unittest.TestCase):
 
         doc = run_mcp_doctor()
         self.assertTrue(doc["ok"], doc)
-        self.assertEqual(doc["tool_count"], 14)
-        self.assertEqual(doc["total_checks"], 19)
+        self.assertEqual(doc["tool_count"], 15)
+        self.assertEqual(doc["total_checks"], 22)
         self.assertEqual(doc["passed_count"], doc["total_checks"])
-        self.assertIn("14 个确定性工具", all_cfgs["workbuddy"]["notes"])
+        self.assertIn("15 个确定性工具", all_cfgs["workbuddy"]["notes"])
+        doc_names = {c["name"] for c in doc["checks"]}
+        self.assertIn("smoke:evidence_write_protection", doc_names)
+        self.assertIn("smoke:confirm_board_roles_write_protection", doc_names)
+        self.assertIn("smoke:confirm_board_roles_no_auto_approve", doc_names)
 
         # cmd_mcp compatibility with --doctor & --print-config
         buf = io.StringIO()
@@ -417,20 +422,23 @@ class MCPConfigDoctorAndPackagingTests(unittest.TestCase):
         self.assertEqual(pyproject["project"]["scripts"]["harness"], "harness.cli:main")
         self.assertEqual(pyproject["project"]["scripts"]["harness-mcp"], "harness.mcp_server:main")
 
-    def test_doctor_wheel_fallback_14_tools_19_checks(self) -> None:
+    def test_doctor_wheel_fallback_15_tools_22_checks(self) -> None:
         with (
             patch("harness.mcp_config._has_local_m1_evidence", return_value=False),
             patch("harness.mcp_tools.M1_BENCHMARK_CASES", ()),
         ):
             doc = run_mcp_doctor()
         self.assertTrue(doc["ok"], doc)
-        self.assertEqual(doc["tool_count"], 14)
-        self.assertEqual(doc["total_checks"], 19)
-        self.assertEqual(doc["passed_count"], 19)
+        self.assertEqual(doc["tool_count"], 15)
+        self.assertEqual(doc["total_checks"], 22)
+        self.assertEqual(doc["passed_count"], 22)
         names = {c["name"] for c in doc["checks"]}
-        self.assertIn("tools/list:14_with_annotations", names)
+        self.assertIn("tools/list:15_with_annotations", names)
         self.assertIn("smoke:workspace_init_write_protection", names)
         self.assertIn("smoke:diff_boards", names)
+        self.assertIn("smoke:evidence_write_protection", names)
+        self.assertIn("smoke:confirm_board_roles_write_protection", names)
+        self.assertIn("smoke:confirm_board_roles_no_auto_approve", names)
 
 
 if __name__ == "__main__":

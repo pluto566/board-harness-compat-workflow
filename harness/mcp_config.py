@@ -58,7 +58,7 @@ _CLIENT_META: dict[str, dict[str, str]] = {
     "workbuddy": {
         "format": "json",
         "config_file": "WorkBuddy -> 设置 -> MCP 服务器 -> 自定义 JSON（或项目工作区 MCP 配置）",
-        "notes": "导入标准 mcpServers stdio 配置后，即可在 WorkBuddy 中直接调用 14 个确定性工具",
+        "notes": "导入标准 mcpServers stdio 配置后，即可在 WorkBuddy 中直接调用 15 个确定性工具",
     },
     "kimi": {
         "format": "json",
@@ -187,7 +187,7 @@ def _has_local_m1_evidence() -> bool:
 
 
 def run_mcp_doctor() -> dict[str, Any]:
-    """Run in-process MCP protocol handshake, standard methods, 14-tool listing, and 8 safety smoke checks."""
+    """Run in-process MCP protocol handshake, standard methods, 15-tool listing, and 11 safety smoke checks."""
     from .mcp_server import PROTOCOL_VERSION, SERVER_NAME, SERVER_VERSION, SUPPORTED_PROTOCOL_VERSIONS
 
     checks: list[dict[str, Any]] = []
@@ -228,10 +228,10 @@ def run_mcp_doctor() -> dict[str, Any]:
 
     tools = by_id.get(7, {}).get("result", {}).get("tools", [])
     ann_keys = {"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"}
-    ann_ok = len(tools) == 14 and all(ann_keys.issubset((t.get("annotations") or {}).keys()) for t in tools)
-    _record("tools/list:14_with_annotations", ann_ok, f"count={len(tools)}, names={[t['name'] for t in tools]}")
+    ann_ok = len(tools) == 15 and all(ann_keys.issubset((t.get("annotations") or {}).keys()) for t in tools)
+    _record("tools/list:15_with_annotations", ann_ok, f"count={len(tools)}, names={[t['name'] for t in tools]}")
 
-    # 3. Eight Agent safety capability smoke tests (with wheel/non-source fallback when cases/ is absent)
+    # 3. Eleven Agent safety capability smoke tests (with wheel/non-source fallback when cases/ is absent)
     has_local_m1 = _has_local_m1_evidence()
     call12 = (
         {"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {"name": "review_harness", "arguments": {"case_path": "cases/case02_repin.json"}}}
@@ -249,6 +249,7 @@ def run_mcp_doctor() -> dict[str, Any]:
         if has_local_m1
         else {"scenario": "industrial_16pin_mixed", "host_board_id": "plc_host_r2", "old_target_id": "io_module_v1", "new_target_id": "io_module_v2"}
     )
+    call19_args = {"out_dir": "evidence/tmp_doctor", "case_path": "cases/case02_repin.json"} if has_local_m1 else {"out_dir": "evidence/tmp_doctor", "scenario": "industrial_16pin_mixed"}
 
     smoke_resps = _call_stdio_ndjson([
         {"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "list_scenarios", "arguments": {}}},
@@ -259,6 +260,9 @@ def run_mcp_doctor() -> dict[str, Any]:
         {"jsonrpc": "2.0", "id": 16, "method": "tools/call", "params": {"name": "register_connector", "arguments": {"part_number": "DOCTOR-BLK-1", "series": "TEST", "gender": "header", "circuits": 2, "pitch_um": 2540, "out_path": "fixtures/bad_catalog.json"}}},
         {"jsonrpc": "2.0", "id": 17, "method": "tools/call", "params": {"name": "workspace_init", "arguments": {"out_dir": "fixtures/bad_ws", "host_specs": ["mainA=exports/mainA"], "target_specs": ["subB1=exports/subB1"]}}},
         {"jsonrpc": "2.0", "id": 18, "method": "tools/call", "params": {"name": "diff_boards", "arguments": call18_args}},
+        {"jsonrpc": "2.0", "id": 19, "method": "tools/call", "params": {"name": "generate_report", "arguments": call19_args}},
+        {"jsonrpc": "2.0", "id": 20, "method": "tools/call", "params": {"name": "confirm_board_roles", "arguments": {"roles_path": "evidence/tmp_doctor/roles.csv", "confirmations": [{"connector_ref": "J1", "pin": "1", "role": "source"}]}}},
+        {"jsonrpc": "2.0", "id": 21, "method": "tools/call", "params": {"name": "confirm_board_roles", "arguments": {"roles_path": "out/tmp_doctor/roles.csv", "confirmations": []}}},
     ])
     s_map = {r["id"]: _tool_payload(r) for r in smoke_resps}
 
@@ -300,6 +304,24 @@ def run_mcp_doctor() -> dict[str, Any]:
         _record("smoke:diff_boards", (not err18) and p18.get("verdict") == "REPIN" and moves18 == 2 and recheck18, f"verdict={p18.get('verdict')}, moves={moves18}, recheck={recheck18}")
     else:
         _record("smoke:diff_boards", (not err18) and p18.get("verdict") == "REPIN" and recheck18, f"verdict={p18.get('verdict')}, moves={moves18}, recheck={recheck18}")
+    p19, err19 = s_map[19]
+    _record(
+        "smoke:evidence_write_protection",
+        err19 and p19.get("error_code") == "PROTECTED_OUTPUT_DIR" and p19.get("protected_dir") == "evidence",
+        f"error_code={p19.get('error_code')}, protected_dir={p19.get('protected_dir')}",
+    )
+    p20, err20 = s_map[20]
+    _record(
+        "smoke:confirm_board_roles_write_protection",
+        err20 and p20.get("error_code") == "PROTECTED_OUTPUT_DIR" and p20.get("protected_dir") == "evidence",
+        f"error_code={p20.get('error_code')}, protected_dir={p20.get('protected_dir')}",
+    )
+    p21, err21 = s_map[21]
+    _record(
+        "smoke:confirm_board_roles_no_auto_approve",
+        err21 and p21.get("error_code") == "EXPLICIT_CONFIRMATION_REQUIRED",
+        f"error_code={p21.get('error_code')}",
+    )
 
     passed_count = sum(1 for c in checks if c["passed"])
     return {

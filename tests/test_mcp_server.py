@@ -117,6 +117,7 @@ class MCPServerMemoryTests(unittest.TestCase):
             "draft_connector_from_eda",
             "workspace_init",
             "diff_boards",
+            "confirm_board_roles",
         ]
         for label, runner in (("ndjson", self._run_ndjson), ("content_length", self._run_cl)):
             with self.subTest(framing=label):
@@ -317,12 +318,15 @@ class MCPServerMemoryTests(unittest.TestCase):
             "eval",
             "cases",
             "cases/sub_report",
+            "evidence",
+            "evidence/sub_report",
             "harness",
             "tools",
             "tests",
             "docs",
             ".",
             str(ROOT / "cases" / "nested"),
+            str(ROOT / "evidence" / "nested"),
         ]
         reqs = [
             {
@@ -343,6 +347,17 @@ class MCPServerMemoryTests(unittest.TestCase):
             self.assertEqual(err["error_code"], "PROTECTED_OUTPUT_DIR")
         self.assertFalse((ROOT / "cases" / "sub_report").exists())
         self.assertFalse((ROOT / "cases" / "nested").exists())
+        self.assertFalse((ROOT / "evidence" / "sub_report").exists())
+        self.assertFalse((ROOT / "evidence" / "nested").exists())
+
+        # Direct validate_output_dir check for evidence/ write protection
+        from harness.mcp_tools import ToolExecutionError, validate_output_dir
+
+        for ev_target in ("evidence", "evidence/tmp_out", str(ROOT / "evidence" / "boards" / "hack")):
+            with self.assertRaises(ToolExecutionError) as ev_ctx:
+                validate_output_dir(ev_target)
+            self.assertEqual(ev_ctx.exception.error_code, "PROTECTED_OUTPUT_DIR")
+            self.assertEqual(ev_ctx.exception.extra.get("protected_dir"), "evidence")
 
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "bundle_out"

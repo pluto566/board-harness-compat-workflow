@@ -515,15 +515,18 @@ class CLIMCPIntegrationAndDoctorFallbackTests(unittest.TestCase):
         ):
             doc = run_mcp_doctor()
         self.assertTrue(doc["ok"], doc)
-        self.assertEqual(doc["tool_count"], 14)
-        self.assertEqual(doc["total_checks"], 19)
-        self.assertEqual(doc["passed_count"], 19)
+        self.assertEqual(doc["tool_count"], 15)
+        self.assertEqual(doc["total_checks"], 22)
+        self.assertEqual(doc["passed_count"], 22)
         names = {c["name"] for c in doc["checks"]}
         self.assertIn("smoke:industrial_16pin_mixed_repin", names)
         self.assertIn("smoke:mating_incompatible_guard", names)
         self.assertIn("smoke:register_connector_write_protection", names)
         self.assertIn("smoke:workspace_init_write_protection", names)
         self.assertIn("smoke:diff_boards", names)
+        self.assertIn("smoke:evidence_write_protection", names)
+        self.assertIn("smoke:confirm_board_roles_write_protection", names)
+        self.assertIn("smoke:confirm_board_roles_no_auto_approve", names)
 
 
 if __name__ == "__main__":

@@ -340,6 +340,8 @@ def _cmd_diff_boards(args: argparse.Namespace) -> int:
         harness_id=getattr(args, "harness", None),
         host_connector_ref=getattr(args, "host_conn", None),
         target_connector_ref=getattr(args, "target_conn", None),
+        old_target_conn=getattr(args, "old_target_conn", None),
+        new_target_conn=getattr(args, "new_target_conn", None),
         host_end_id=getattr(args, "host_end", None),
         target_end_id=getattr(args, "target_end", None),
         movable_ends=movable_ends,
