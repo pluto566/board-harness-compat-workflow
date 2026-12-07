@@ -111,6 +111,7 @@ class RepinCandidateContinuityTests(unittest.TestCase):
                 cwd=str(ROOT),
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
                 check=False,
             )
             self.assertEqual(proc.returncode, EXIT_OK, proc.stderr)
@@ -158,6 +159,7 @@ class RepinCandidateContinuityTests(unittest.TestCase):
                 cwd=str(ROOT),
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
                 check=False,
             )
             self.assertEqual(proc.returncode, EXIT_NEEDS_CONFIRMATION)
@@ -214,6 +216,7 @@ class WorkspaceInitScaffoldTests(unittest.TestCase):
                 cwd=str(ROOT),
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
                 check=False,
             )
             self.assertEqual(proc.returncode, EXIT_OK, proc.stderr)

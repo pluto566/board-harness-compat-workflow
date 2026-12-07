@@ -348,7 +348,7 @@ def export_jlceda_project(
     script = locate_export_script(export_script)
     out_path = Path(out_dir)
 
-    work_dir = Path(tempfile.mkdtemp(prefix="jlceda-export-"))
+    work_dir = Path(tempfile.mkdtemp(prefix="jlceda-export-")).resolve()
     used_file_type: str | None = None
     try:
         if kind == "epro2":

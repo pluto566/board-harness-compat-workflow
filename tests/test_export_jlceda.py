@@ -263,7 +263,7 @@ class ExportJlcedaTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory(prefix="test-export-jlceda-")
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name).resolve()
         self.fake_exe = self.root / "bin" / "lceda-pro.exe"
         self.fake_exe.parent.mkdir(parents=True, exist_ok=True)
         self.fake_exe.write_text("stub", encoding="utf-8")
@@ -408,15 +408,15 @@ class ExportJlcedaTests(unittest.TestCase):
             self.assertEqual(payload["project_kind"], "eprj")
             self.assertEqual(payload["board"], "SubCarrier")
             self.assertIsNotNone(payload["temp_dir"])
-            temp_path = Path(payload["temp_dir"])
+            temp_path = Path(payload["temp_dir"]).resolve()
             temp_dirs_to_clean.append(temp_path)
             self.assertTrue(temp_path.is_dir())
 
             # Source project was NOT opened directly; the temp copy was opened instead.
             self.assertEqual(len(driver.opened_paths), 1)
-            opened = Path(driver.opened_paths[0])
+            opened = Path(driver.opened_paths[0]).resolve()
             self.assertTrue(opened.is_relative_to(temp_path))
-            self.assertFalse(opened.is_relative_to(proj_dir))
+            self.assertFalse(opened.is_relative_to(proj_dir.resolve()))
             self.assertEqual(driver.export_args_seen[0]["pcbName"], "SubCarrier")
             self.assertEqual(driver.closed_sessions, ["sess-1"])
 

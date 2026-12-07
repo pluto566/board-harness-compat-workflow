@@ -13,6 +13,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import io
 import sys
 from collections.abc import Sequence
 
@@ -339,8 +340,22 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _ensure_utf8_stdio() -> None:
+    """Reconfigure real stdio wrappers to UTF-8 on non-UTF-8 Windows codepages (e.g. cp1252)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfig = getattr(stream, "reconfigure", None)
+        if isinstance(stream, io.TextIOWrapper) and callable(reconfig):
+            enc = (stream.encoding or "").lower().replace("-", "")
+            if enc != "utf8":
+                try:
+                    reconfig(encoding="utf-8", errors="replace")
+                except (OSError, ValueError):
+                    pass
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI main entry point returning POSIX/Windows exit code."""
+    _ensure_utf8_stdio()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     if raw_argv and raw_argv[0] == "legacy":
         return run_legacy_cli(raw_argv[1:])

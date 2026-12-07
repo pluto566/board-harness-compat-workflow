@@ -319,8 +319,22 @@ def serve_stdio(
     return 0
 
 
+def _ensure_utf8_stdio() -> None:
+    """Reconfigure real stdio wrappers to UTF-8 on non-UTF-8 Windows codepages (e.g. cp1252)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfig = getattr(stream, "reconfigure", None)
+        if isinstance(stream, io.TextIOWrapper) and callable(reconfig):
+            enc = (stream.encoding or "").lower().replace("-", "")
+            if enc != "utf8":
+                try:
+                    reconfig(encoding="utf-8", errors="replace")
+                except (OSError, ValueError):
+                    pass
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Direct module entry point (`python -B -m harness.mcp_server`)."""
+    _ensure_utf8_stdio()
     from .mcp_config import SUPPORTED_CLIENTS, run_mcp_cli_action
 
     parser = argparse.ArgumentParser(

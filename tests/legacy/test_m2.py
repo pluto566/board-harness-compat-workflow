@@ -1,5 +1,7 @@
+import io
 import json
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -23,6 +25,7 @@ class ExportTests(unittest.TestCase):
         self.sessions = {}
         self.closed = []
         self.skip_net = self.fail_close = self.wrong_path = self.old_capture = False
+        self.enterContext(redirect_stdout(io.StringIO()))
         self.enterContext(patch("harness.legacy.export.exe_path", return_value="mock-lceda"))
         self.enterContext(patch("harness.legacy.export.capture", side_effect=self.fake_cli))
         self.enterContext(patch("harness.legacy.export.approval_path", side_effect=self.local_approval))
