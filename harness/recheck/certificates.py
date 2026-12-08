@@ -174,6 +174,8 @@ def _rc_verify_moves_locks_cost(
             raise RecheckErrorV2(f"导线 {cid} 端别集合发生变化")
         for eid, ot in o_terms.items():
             nt = n_terms[eid]
+            if not nt.parked and nt.cavity_id in order.empty_locks_for_end(eid):
+                raise RecheckErrorV2(f"导线 {cid} 的 {eid}:{nt.cavity_id} 端子占用空锁孔（empty 锁要求终态为空）")
             locked_c, forb_dest = locks_by_end[eid]
             if nt.parked and not ot.parked:
                 if not order.allow_park_wire:
@@ -246,6 +248,7 @@ def _rc_verify_dual_certificate(
         if is_host_movable or t.end_id == movable_end
     ]
     end_allowed = movable_end in order.movable_ends
+    empty_locks = order.empty_locks_for_end(movable_end)
     locked_c, forb_dest = _rc_end_locks(
         order, stock, host_conn, target_conns, movable_end, is_host_end=is_host_movable, catalog=catalog
     )
@@ -316,6 +319,8 @@ def _rc_verify_dual_certificate(
             else:
                 cand_cav = rval
                 if wire_locked and cand_cav != orig_cav:
+                    continue
+                if cand_cav in empty_locks:  # mirror L1: no edge, including the original cavity
                     continue
                 if cand_cav != orig_cav and cand_cav in forb_dest:
                     continue

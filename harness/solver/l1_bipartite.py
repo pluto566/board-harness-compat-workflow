@@ -29,6 +29,7 @@ from .common import (
     move_cost_for_conductor,
 )
 from .electrical import _is_nc, _norm_protocol
+from .escalation import BULK_REDLINE_FINDING_CODES
 from .flow import min_cost_bipartite_matching, murty_top_k_matching
 
 
@@ -92,6 +93,9 @@ def _build_l1_bipartite(
             right_idx_to_cav[park_offset + idx] = None
             right_labels.append(f"{movable_end}:PARK:{cond.conductor_id}")
 
+    # `ignore_soft_policy` probes hard physical feasibility only: order locks
+    # (including empty locks) are deliberately stripped for that stage.
+    empty_locks = frozenset() if ignore_soft_policy else order.empty_locks_for_end(movable_end)
     edges: list[tuple[int, int, int]] = []
     for u, cond in enumerate(conductors):
         orig_end_term = next(t for t in cond.terminals if t.end_id == movable_end and not t.parked)
@@ -112,6 +116,10 @@ def _build_l1_bipartite(
 
         for v, cand_cav in enumerate(right_cavs):
             if wire_locked and cand_cav != orig_cav:
+                continue
+            # An empty lock requires the cavity to be vacant in the final topology:
+            # even the original occupant must move out or be parked elsewhere.
+            if cand_cav in empty_locks:
                 continue
             if cand_cav != orig_cav and cand_cav in forbidden_dest:
                 continue
@@ -231,7 +239,7 @@ def _solve_l1_single_end(
 
         asm_findings = _assembly_findings_for_targets(workspace, order, new_topo, required_targets)
         if asm_findings:
-            if any(f.code == "DIFF_PAIR_TWISTED_MISMATCH" for f in asm_findings):
+            if any(f.code in BULK_REDLINE_FINDING_CODES for f in asm_findings):
                 needs_escalation = True
             continue
 

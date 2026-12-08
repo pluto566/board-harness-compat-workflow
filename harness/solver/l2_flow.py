@@ -28,6 +28,7 @@ from .common import (
     move_cost_for_conductor,
 )
 from .electrical import _is_nc, _norm_protocol, _norm_role, check_cavity_mechanical
+from .escalation import BULK_REDLINE_FINDING_CODES
 from .flow import min_cost_max_flow
 from .l2_helpers import (
     _apply_dual_end_assignment,
@@ -37,19 +38,7 @@ from .l2_helpers import (
     _reconstruct_l2_block_assignments,
 )
 
-_L2_ESCALATE_FINDING_CODES = frozenset(
-    {
-        "DIFF_PAIR_TWISTED_MISMATCH",
-        "CURRENT_CAPACITY_EXCEEDED",
-        "POWER_SOURCE_CURRENT_INSUFFICIENT",
-        "POWER_SOURCE_CONTENTION",
-        "PUSH_PULL_CONTENTION",
-        "OVERVOLTAGE_INJECTION",
-        "UNWIRED_SIGNAL_PIN",
-        "UNWIRED_POWER_RAIL",
-        "MISSING_COMMON_GROUND",
-    }
-)
+_L2_ESCALATE_FINDING_CODES = BULK_REDLINE_FINDING_CODES
 
 
 def _solve_l2_dual_or_flow(
@@ -101,12 +90,14 @@ def _solve_l2_dual_or_flow(
 
     empty_a = order.empty_locks_for_end(host_end)
     empty_b = order.empty_locks_for_end(target_end)
-    all_a = [c for c in _connector_cavities(host_conn, catalog) if c not in empty_a or c in occ_count_a]
+    # Occupied empty-locked cavities stay forbidden: the sitting wire must move out
+    # (or park) rather than be grandfathered in by its current occupancy.
+    all_a = [c for c in _connector_cavities(host_conn, catalog) if c not in empty_a]
     cav_sets_b = [_connector_cavities(tc, catalog) for tc in target_conns]
     common_b = set(cav_sets_b[0])
     for cs in cav_sets_b[1:]:
         common_b &= set(cs)
-    all_b = [c for c in cav_sets_b[0] if c in common_b and (c not in empty_b or c in occ_count_b)]
+    all_b = [c for c in cav_sets_b[0] if c in common_b and c not in empty_b]
 
     if len({c.awg for c in conductors}) > 1 or len({c.rated_current_ma for c in conductors}) > 1:
         return [], True
