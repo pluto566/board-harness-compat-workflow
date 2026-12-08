@@ -9,6 +9,7 @@ from .matrix_report import (
     render_compat_matrix_csv,
     render_compat_matrix_md,
 )
+from .roles_editor_html import render_roles_editor_html
 from .sop_html import render_rework_sop_html
 from .sop_markdown import render_rework_sop_md
 from .sop_planner import (
@@ -54,6 +55,7 @@ __all__ = [
     "render_compat_matrix_csv",
     "render_compat_matrix_md",
     "render_rework_sop_html",
+    "render_roles_editor_html",
     "render_rework_sop_md",
     "render_stock_recommendation_md",
     "render_wiring_svg",

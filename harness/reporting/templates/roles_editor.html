@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>离线引脚角色编辑器 · __WORKSPACE_ID__</title>
+<style>
+/*__ROLES_EDITOR_CSS__*/
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>离线引脚角色审查与显式确认编辑器</h1>
+    <div class="sub">工作区 <code>__WORKSPACE_ID__</code> ｜ 线束 <code>__HARNESS_ID__</code> ｜ 所有推断结果默认未勾选确认，必须人工逐引脚核对后勾选导出</div>
+  </div>
+  <div class="badges">
+    <span class="badge b-todo" id="badge-todo">TODO: 0</span>
+    <span class="badge b-sug" id="badge-suggested">待核对推断: 0</span>
+    <span class="badge b-pass" id="badge-checked">已显式勾选: 0</span>
+  </div>
+</header>
+
+__ASSIST_LLM_BANNER__
+
+<nav class="tabs-bar" id="board-tabs" aria-label="板卡标签页"></nav>
+
+<div class="toolbar">
+  <div class="seg" id="filter-group">
+    <button type="button" data-filter="all" class="active">全部</button>
+    <button type="button" data-filter="pending">仅待确认</button>
+    <button type="button" data-filter="todo">仅 TODO</button>
+  </div>
+  <input type="text" id="search-input" class="search-inp" placeholder="过滤连接器 / 孔位 / 网络 / IC...">
+  <span class="sub" id="board-summary"></span>
+</div>
+
+<div class="preset-bar" id="batch-presets">
+  <span class="preset-label">批量填表预设（作用于左侧“批选”勾选行，不自动确认）：</span>
+  <button type="button" class="btn-mini" id="btn-batch-select-pending">批选当前待确认行</button>
+  <button type="button" class="btn-mini" id="btn-batch-clear">清空批选</button>
+  <button type="button" class="btn" data-batch-preset="logic_3v3">3.3V 逻辑 (3300/3600mV)</button>
+  <button type="button" class="btn" data-batch-preset="logic_5v">5V 逻辑 (5000/5500mV)</button>
+  <button type="button" class="btn" data-batch-preset="pwr_3v3">3.3V 电源</button>
+  <button type="button" class="btn" data-batch-preset="pwr_5v">5V 电源</button>
+  <button type="button" class="btn" data-batch-preset="pwr_12v">12V 电源</button>
+  <button type="button" class="btn" data-batch-preset="pwr_24v">24V 电源</button>
+  <button type="button" class="btn" data-batch-preset="gnd">GND</button>
+  <button type="button" class="btn" data-batch-preset="nc">NC</button>
+</div>
+
+<main class="container">
+  <div class="table-wrap">
+    <table id="roles-table">
+      <thead>
+        <tr>
+          <th>批选</th>
+          <th>人工确认</th>
+          <th>连接器.孔位 / 状态</th>
+          <th>网络名</th>
+          <th>链路追踪与推断依据</th>
+          <th>协议</th>
+          <th>角色</th>
+          <th>标称 mV</th>
+          <th>耐压 mV</th>
+          <th>电流 mA</th>
+          <th>信号名</th>
+          <th>备注</th>
+        </tr>
+      </thead>
+      <tbody id="roles-tbody"></tbody>
+    </table>
+  </div>
+
+  <section class="export-panel">
+    <div class="export-actions">
+      <button type="button" class="btn btn-primary" id="btn-export-confirmations">导出 confirmations.json (role-confirmations/1)</button>
+      <button type="button" class="btn" id="btn-copy-confirmations">复制 JSON</button>
+      <span class="sub">仅导出已人工勾选“人工确认”的行（严禁空清单或未核对自动放行）。</span>
+    </div>
+    <div id="editor-feedback" class="feedback" role="status" aria-live="polite"></div>
+    <details id="export-preview-details" class="preview-box">
+      <summary>查看生成的 role-confirmations/1 JSON 与 CLI 回导命令</summary>
+      <p class="sub">回导命令：<code id="cli-import-cmd">python -B -m harness confirm-roles --workspace &lt;workspace_dir&gt; --from-file confirmations.json</code></p>
+      <textarea id="export-json-preview" readonly rows="10"></textarea>
+    </details>
+  </section>
+</main>
+
+<script type="application/json" id="roles-editor-data">__JSON_BLOB__</script>
+<script>
+/*__ROLES_EDITOR_JS__*/
+</script>
+</body>
+</html>

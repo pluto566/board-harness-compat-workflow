@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from ..adapters import DiscoveredConnector, ParsedBoardGraph, discover_connectors, get_adapter
-from ..adapters.parsers import _GND_NET_RE, _NC_NET_RE, _SHIELD_NET_RE, _parse_rail_voltage_mv
+from ..adapters.parsers import _GND_NET_RE, _NC_NET_RE, _SHIELD_NET_RE
 from ..catalog.registry import ConnectorCatalog
 from ..contracts import SCHEMA_HARNESS_INVENTORY_V2, SCHEMA_WORKSPACE_V2
 from ..io_utils import ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json
-from .role_inference import collect_peer_pin_names, infer_signal_role
+from .role_inference import (
+    InferredSignalRole, collect_peer_ic_pins, collect_peer_pin_names,
+    has_configured_llm, infer_power_rail, infer_signal_role, invoke_llm_suggester,
+)
 from .tracer import trace_connector_pin
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -64,15 +68,11 @@ def validate_safe_output_dir(out_dir: Path | str) -> Path:
     repo_resolved = REPO_ROOT.resolve()
     for target in candidates:
         if target == repo_resolved:
-            raise ConfirmationRequiredV2(
-                "PROTECTED_OUTPUT_DIR", raw_str, f"写保护拦截：禁止将输出直接写入仓库根目录 ({raw_str})",
-            )
+            raise ConfirmationRequiredV2("PROTECTED_OUTPUT_DIR", raw_str, f"写保护拦截：禁止将输出直接写入仓库根目录 ({raw_str})")
         for name in PROTECTED_DIR_NAMES:
             protected = (REPO_ROOT / name).resolve()
             if target == protected or target.is_relative_to(protected):
-                raise ConfirmationRequiredV2(
-                    "PROTECTED_OUTPUT_DIR", raw_str, f"写保护拦截：禁止将输出写入受保护/冻结目录 {name}/ ({raw_str})",
-                )
+                raise ConfirmationRequiredV2("PROTECTED_OUTPUT_DIR", raw_str, f"写保护拦截：禁止将输出写入受保护/冻结目录 {name}/ ({raw_str})")
     primary = candidates[0]
     if primary.exists() and not primary.is_dir():
         raise ConfirmationRequiredV2("INVALID_OUT_DIR", raw_str, f"out_dir 已存在且不是目录: {raw_str}")
@@ -151,13 +151,19 @@ def _electrical_cavities(graph: ParsedBoardGraph, item: DiscoveredConnector) -> 
     return result
 
 
-def _render_roles_csv(graph: ParsedBoardGraph, discovered: list[DiscoveredConnector]) -> tuple[str, int, int]:
-    """Generate draft `roles_<board_id>.csv` with high-confidence protocol hints and confirmation gates."""
+def _render_roles_csv(
+    graph: ParsedBoardGraph,
+    discovered: list[DiscoveredConnector],
+    *,
+    assist_llm: bool = False,
+    llm_suggester: Callable[[Mapping[str, Any]], Mapping[str, Any] | InferredSignalRole | None] | None = None,
+) -> tuple[str, int, int, list[dict[str, Any]]]:
+    """Generate draft `roles_<board_id>.csv` and structured editor rows with confirmation gates."""
     buf = io.StringIO(newline="")
     writer = csv.writer(buf, lineterminator="\n")
     writer.writerow(_ROLE_CSV_HEADER)
-    todo_rows = 0
-    suggested_rows = 0
+    todo_rows, suggested_rows = 0, 0
+    editor_rows: list[dict[str, Any]] = []
 
     for item in discovered:
         pin_map = graph.components[item.designator].pin_map()
@@ -168,37 +174,55 @@ def _render_roles_csv(graph: ParsedBoardGraph, discovered: list[DiscoveredConnec
                 traced = trace_connector_pin(graph, item.designator, pad_num)
                 dev_pins, series_comps = ";".join(traced.device_pins), ";".join(traced.series_components)
                 peer_names = collect_peer_pin_names(graph, traced.device_pins)
+                peer_ic_pins = collect_peer_ic_pins(graph, traced.device_pins)
             else:
-                dev_pins, series_comps, peer_names = "", "", ()
+                dev_pins, series_comps, peer_names, peer_ic_pins = "", "", (), ()
 
             note_parts: list[str] = []
+            inferred_obj: InferredSignalRole | None = None
             if pin.no_connected or _NC_NET_RE.match(net_name):
                 proto, role_val, v_nom, v_tol, curr, sig, cstatus = "NC", "nc", "", "", "", "NC", "AUTO_SAFE"
             elif _SHIELD_NET_RE.match(net_name) or _SHIELD_NET_RE.match(pin.pin_name):
                 proto, role_val, v_nom, v_tol, curr, sig, cstatus = "SHIELD", "chassis_shield", "0", "0", "", "SHIELD", "AUTO_SAFE"
             elif _GND_NET_RE.match(net_name):
                 proto, role_val, v_nom, v_tol, curr, sig, cstatus = "GND", "gnd", "0", "0", "", "GND", "AUTO_SAFE"
-            elif (rail_mv := _parse_rail_voltage_mv(net_name)) is not None:
-                proto, role_val, v_nom, v_tol, curr, sig, cstatus = "PWR", "TODO", str(rail_mv), str(rail_mv), "TODO", net_name, "SUGGESTED_CONFIRM"
-            elif (inferred := infer_signal_role(net_name, pin_name=pin.pin_name, peer_pin_names=peer_names)) is not None:
-                proto, role_val, v_nom, v_tol, curr, sig, cstatus = (
-                    inferred.protocol, inferred.role, "TODO", "TODO", "TODO", inferred.signal, "SUGGESTED_CONFIRM",
-                )
+            elif (pwr := infer_power_rail(net_name, peer_ic_pins=peer_ic_pins)) is not None:
+                inferred_obj = pwr
+                v_s = str(pwr.suggested_voltage_nom_mv) if (pwr.source == "power_rail" and pwr.suggested_voltage_nom_mv is not None) else "TODO"
+                proto, role_val, v_nom, v_tol, curr, sig, cstatus = "PWR", "TODO", v_s, v_s, "TODO", pwr.signal, "SUGGESTED_CONFIRM"
+                note_parts.append(pwr.reason)
+            elif (inferred := infer_signal_role(net_name, pin_name=pin.pin_name, peer_pin_names=peer_names, peer_ic_pins=peer_ic_pins)) is not None:
+                inferred_obj = inferred
+                proto, role_val, v_nom, v_tol, curr, sig, cstatus = inferred.protocol, inferred.role, "TODO", "TODO", "TODO", inferred.signal, "SUGGESTED_CONFIRM"
                 note_parts.append(f"由 {inferred.source} 高置信预填，请核对电平/耐压/电流后改为 CONFIRMED")
+                if inferred.suggested_voltage_nom_mv is not None:
+                    tol_mv = inferred.suggested_max_tolerant_mv or inferred.suggested_voltage_nom_mv
+                    note_parts.append(f"参考电平 {inferred.suggested_voltage_nom_mv}/{tol_mv}mV（{inferred.peer_ic_hint or inferred.reason}）")
             else:
                 proto, role_val, v_nom, v_tol, curr, sig, cstatus = "TODO", "TODO", "TODO", "TODO", "TODO", net_name, "TODO"
+                if assist_llm and (san := invoke_llm_suggester(llm_suggester, {
+                    "connector_ref": item.designator, "cavity": cav_id, "net_name": net_name,
+                    "pin_name": pin.pin_name, "device_pins": dev_pins, "peer_ic_pins": peer_ic_pins,
+                })) is not None:
+                    inferred_obj = san
+                    proto, role_val, sig, cstatus = san.protocol, san.role, san.signal, "SUGGESTED_CONFIRM"
+                    note_parts.append(san.reason)
 
             if item.catalog_spec is None:
                 note_parts.append("连接器未命中内置知识库，需人工确认料号与线序")
-            if cstatus == "TODO":
-                todo_rows += 1
-            elif cstatus == "SUGGESTED_CONFIRM":
-                suggested_rows += 1
-            writer.writerow((
-                item.designator, cav_id, net_name, dev_pins, series_comps,
-                proto, role_val, v_nom, v_tol, curr, sig, "；".join(note_parts), cstatus,
-            ))
-    return buf.getvalue(), todo_rows, suggested_rows
+            todo_rows += int(cstatus == "TODO")
+            suggested_rows += int(cstatus == "SUGGESTED_CONFIRM")
+            notes_str = "；".join(note_parts)
+            writer.writerow((item.designator, cav_id, net_name, dev_pins, series_comps, proto, role_val, v_nom, v_tol, curr, sig, notes_str, cstatus))
+            editor_rows.append({
+                "connector_ref": item.designator, "cavity": cav_id, "net_name": net_name,
+                "device_pins": dev_pins, "series_components": series_comps, "protocol": proto, "role": role_val,
+                "voltage_nom_mv": v_nom, "max_tolerant_mv": v_tol, "current_ma": curr, "signal": sig,
+                "notes": notes_str, "confirm_status": cstatus,
+                "peer_ic_pins": [{"designator": d, "name": n, "value": v, "pin_number": p, "pin_name": pn} for d, n, v, p, pn in peer_ic_pins],
+                "inferred": asdict(inferred_obj) if inferred_obj is not None else None,
+            })
+    return buf.getvalue(), todo_rows, suggested_rows, editor_rows
 
 
 def _connector_pin_count(graph: ParsedBoardGraph, conn: DiscoveredConnector) -> int:
@@ -240,31 +264,20 @@ def _pick_connector_pair(
         return hc, tc, notes
 
     h0, t0 = host_conns[0], target_conns[0]
-    h0_n = _connector_pin_count(host_graph, h0)
-    t0_n = _connector_pin_count(target_graph, t0)
-    return h0, t0, [
-        f"板卡 {host_id} 与 {t_label} 未找到同引脚数连接器，已暂选 "
-        f"{h0.designator}({h0_n}pin)<->{t0.designator}({t0_n}pin)，"
-        f"请在 harness_{harness_id}.json 中人工核对 connector_ref 与线序"
-    ]
+    h0_n, t0_n = _connector_pin_count(host_graph, h0), _connector_pin_count(target_graph, t0)
+    return h0, t0, [f"板卡 {host_id} 与 {t_label} 未找到同引脚数连接器，已暂选 {h0.designator}({h0_n}pin)<->{t0.designator}({t0_n}pin)，请在 harness_{harness_id}.json 中人工核对 connector_ref 与线序"]
 
 
 def _build_end_entry(
-    end_id: str, board_slot: str, graph: ParsedBoardGraph | None,
-    conn: DiscoveredConnector | None, catalog: ConnectorCatalog,
+    end_id: str, board_slot: str, graph: ParsedBoardGraph | None, conn: DiscoveredConnector | None, catalog: ConnectorCatalog,
 ) -> tuple[dict[str, Any], list[str], list[str]]:
     if graph is None or conn is None:
         return (
-            {
-                "end_id": end_id, "housing_part": f"TODO_HOUSING_{board_slot}", "keying_code": "",
-                "board_slot": board_slot, "connector_ref": "J1", "circuits": 0,
-            },
-            [],
-            [f"端 {end_id} ({board_slot}) 未发现可用连接器，需人工确认 connector_ref 与 housing_part"],
+            {"end_id": end_id, "housing_part": f"TODO_HOUSING_{board_slot}", "keying_code": "", "board_slot": board_slot, "connector_ref": "J1", "circuits": 0},
+            [], [f"端 {end_id} ({board_slot}) 未发现可用连接器，需人工确认 connector_ref 与 housing_part"],
         )
     cavs = [cav_id for _, cav_id in _electrical_cavities(graph, conn)]
-    spec = conn.catalog_spec
-    notes: list[str] = []
+    spec, notes = conn.catalog_spec, []
     if spec is not None and spec.mating_parts:
         mating = catalog.lookup(spec.mating_parts[0])
         housing_part = mating.part_number if mating is not None else spec.mating_parts[0]
@@ -273,14 +286,7 @@ def _build_end_entry(
     else:
         housing_part, keying_code, circuits = f"TODO_MATING_FOR_{conn.part_number}", "", len(cavs)
         notes.append(f"端 {end_id} ({board_slot}.{conn.designator}) 未找到对插胶壳，需人工确认 housing_part")
-    return (
-        {
-            "end_id": end_id, "housing_part": housing_part, "keying_code": keying_code,
-            "board_slot": board_slot, "connector_ref": conn.designator, "circuits": circuits,
-        },
-        cavs,
-        notes,
-    )
+    return {"end_id": end_id, "housing_part": housing_part, "keying_code": keying_code, "board_slot": board_slot, "connector_ref": conn.designator, "circuits": circuits}, cavs, notes
 
 
 def init_workspace_scaffold(
@@ -291,6 +297,8 @@ def init_workspace_scaffold(
     catalog: ConnectorCatalog | Path | str | None = None,
     harness_id: str = "H01",
     overwrite: bool = False,
+    assist_llm: bool = False,
+    llm_suggester: Callable[[Mapping[str, Any]], Mapping[str, Any] | InferredSignalRole | None] | None = None,
 ) -> dict[str, Any]:
     """Initialize a self-contained `harness-workspace/2` scaffold from real EDA exports."""
     if not host_specs:
@@ -318,7 +326,7 @@ def init_workspace_scaffold(
             seen_ids.add(bid)
             parsed_specs.append((role_name, bid, src_path, pcb_name))
 
-    planned_top = ["workspace.json", f"harness_{hid}.json", *(f"roles_{bid}.csv" for _, bid, _, _ in parsed_specs)]
+    planned_top = ["workspace.json", f"harness_{hid}.json", "roles_editor.html", *(f"roles_{bid}.csv" for _, bid, _, _ in parsed_specs)]
     if catalog_src_path is not None:
         planned_top.append("catalog.json")
     if not overwrite:
@@ -327,12 +335,13 @@ def init_workspace_scaffold(
             raise FileExistsError(f"目标目录 {out_root} 已存在脚手架文件（可传入 overwrite=True / --overwrite 覆盖）: {existing}")
 
     out_root.mkdir(parents=True, exist_ok=True)
-    generated_files: list[str] = []
-    pending_confirmations: list[str] = []
-    boards_manifest: list[dict[str, Any]] = []
-    board_summaries: list[dict[str, Any]] = []
+    generated_files, pending_confirmations, boards_manifest, board_summaries, editor_boards = [], [], [], [], []
     discovered_map: dict[str, list[dict[str, Any]]] = {}
     parsed_graphs: dict[str, tuple[ParsedBoardGraph, list[DiscoveredConnector]]] = {}
+    assist_llm_note = ""
+    if assist_llm and not has_configured_llm(llm_suggester):
+        assist_llm_note = "已指定 --assist-llm，但当前未配置 LLM 回调/模型配置，已自动降级为纯确定性规则推断。"
+        pending_confirmations.append(assist_llm_note)
 
     for role_name, bid, src_path, pcb_name in parsed_specs:
         adapter_name = _detect_adapter(src_path)
@@ -343,10 +352,13 @@ def init_workspace_scaffold(
 
         rel_source, rel_net, rel_pcb, copied = _copy_board_sources(out_root, bid, adapter_name, src_path)
         generated_files.extend(copied)
-        csv_text, todo_rows, suggested_rows = _render_roles_csv(graph, discovered)
+        csv_text, todo_rows, suggested_rows, editor_rows = _render_roles_csv(
+            graph, discovered, assist_llm=assist_llm, llm_suggester=llm_suggester,
+        )
         roles_rel = f"roles_{bid}.csv"
         atomic_write_bytes(out_root / roles_rel, csv_text.encode("utf-8"))
         generated_files.append(roles_rel)
+        editor_boards.append({"board_id": bid, "role": role_name, "role_table_draft": roles_rel, "rows": editor_rows})
 
         if not discovered:
             pending_confirmations.append(f"板卡 {bid} 未自动发现任何连接器，请检查数据源或手动指定 selected_connectors")
@@ -361,10 +373,7 @@ def init_workspace_scaffold(
                 "请人工核对电压/电流/方向并将 confirm_status 改为 CONFIRMED 后再在 workspace.json 绑定 role_table"
             )
 
-        bentry: dict[str, Any] = {
-            "board_id": bid, "family": bid, "revision": "rev1",
-            "role": role_name, "adapter": adapter_name, "source": rel_source,
-        }
+        bentry: dict[str, Any] = {"board_id": bid, "family": bid, "revision": "rev1", "role": role_name, "adapter": adapter_name, "source": rel_source}
         if rel_net:
             bentry["netlist"] = rel_net
         if rel_pcb:
@@ -387,49 +396,41 @@ def init_workspace_scaffold(
     target_graph, target_conns = parsed_graphs[target_id] if target_id else (None, [])
 
     host_conn, target_conn, pair_notes = _pick_connector_pair(
-        host_graph, host_conns, target_graph, target_conns,
-        host_id=host_id, target_id=target_id, harness_id=hid,
+        host_graph, host_conns, target_graph, target_conns, host_id=host_id, target_id=target_id, harness_id=hid,
     )
     end_a, cavs_a, notes_a = _build_end_entry("A", host_id, host_graph, host_conn, cat)
     end_b, cavs_b, notes_b = _build_end_entry("B", target_id or "target", target_graph, target_conn, cat)
     pending_confirmations.extend([*pair_notes, *notes_a, *notes_b])
 
     conductors = [
-        {
-            "conductor_id": f"W{idx + 1}",
-            "signal_hint": "TODO",
-            "terminals": [
-                {"end_id": "A", "cavity_id": cavs_a[idx], "connector_ref": end_a["connector_ref"]},
-                {"end_id": "B", "cavity_id": cavs_b[idx], "connector_ref": end_b["connector_ref"]},
-            ],
-        }
-        for idx in range(min(len(cavs_a), len(cavs_b)))
+        {"conductor_id": f"W{idx + 1}", "signal_hint": "TODO", "terminals": [
+            {"end_id": "A", "cavity_id": cavs_a[idx], "connector_ref": end_a["connector_ref"]},
+            {"end_id": "B", "cavity_id": cavs_b[idx], "connector_ref": end_b["connector_ref"]},
+        ]} for idx in range(min(len(cavs_a), len(cavs_b)))
     ]
     harness_rel = f"harness_{hid}.json"
     atomic_write_json(out_root / harness_rel, {
         "schema": SCHEMA_HARNESS_INVENTORY_V2, "harness_id": hid,
-        "source": "workspace_init_draft", "continuity_tier": "unmeasured",
-        "ends": [end_a, end_b], "conductors": conductors,
+        "source": "workspace_init_draft", "continuity_tier": "unmeasured", "ends": [end_a, end_b], "conductors": conductors,
     })
     generated_files.append(harness_rel)
     pending_confirmations.append(f"线束 {hid} 初版为 unmeasured 草稿，需按实物线序核对并在导通实测后导入回执")
-
-    ws_doc: dict[str, Any] = {
-        "schema": SCHEMA_WORKSPACE_V2, "workspace_id": out_root.name or "workspace",
-        "protected_signals": ["PWR", "GND"], "boards": boards_manifest, "harnesses": [harness_rel],
-    }
+    ws_doc: dict[str, Any] = {"schema": SCHEMA_WORKSPACE_V2, "workspace_id": out_root.name or "workspace", "protected_signals": ["PWR", "GND"], "boards": boards_manifest, "harnesses": [harness_rel]}
     if catalog_src_path is not None:
         _copy_if_different(catalog_src_path, out_root / "catalog.json")
         ws_doc["catalogs"] = ["catalog.json"]
         generated_files.append("catalog.json")
-
     ws_rel = "workspace.json"
     atomic_write_json(out_root / ws_rel, ws_doc)
     generated_files.append(ws_rel)
+    from ..reporting.roles_editor_html import render_roles_editor_html
+    editor_rel = "roles_editor.html"
+    atomic_write_bytes(out_root / editor_rel, render_roles_editor_html({"workspace_id": ws_doc["workspace_id"], "harness_id": hid, "assist_llm_note": assist_llm_note, "boards": editor_boards}).encode("utf-8"))
+    generated_files.append(editor_rel)
     return {
         "ok": True, "out_dir": str(out_root), "workspace_manifest": str(out_root / ws_rel),
-        "harness_id": hid, "harness_manifest": str(out_root / harness_rel),
-        "boards": board_summaries, "discovered_connectors": discovered_map,
+        "harness_id": hid, "harness_manifest": str(out_root / harness_rel), "roles_editor_html": str(out_root / editor_rel),
+        "assist_llm_note": assist_llm_note or None, "boards": board_summaries, "discovered_connectors": discovered_map,
         "generated_files": sorted(set(generated_files)), "pending_confirmations": pending_confirmations,
     }
 

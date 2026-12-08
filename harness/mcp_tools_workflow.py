@@ -96,6 +96,7 @@ def tool_workspace_init(args: dict[str, Any]) -> dict[str, Any]:
     catalog_raw = _opt_str(args, "catalog_path")
     catalog_resolved = _resolve_input_path(catalog_raw) if catalog_raw else None
     overwrite = _opt_bool(args, "overwrite", False)
+    assist_llm = _opt_bool(args, "assist_llm", False)
     try:
         return init_workspace_scaffold(
             target_dir,
@@ -104,6 +105,7 @@ def tool_workspace_init(args: dict[str, Any]) -> dict[str, Any]:
             catalog=catalog_resolved,
             harness_id=harness_id,
             overwrite=overwrite,
+            assist_llm=assist_llm,
         )
     except ConfirmationRequiredV2 as exc:
         code = exc.issues[0].code if exc.issues else "WORKSPACE_INIT_ERROR"
@@ -188,6 +190,8 @@ def tool_confirm_board_roles(args: dict[str, Any]) -> dict[str, Any]:
 
     ws_resolved = _resolve_input_path(ws_path_str) if ws_path_str else None
     roles_resolved = _resolve_input_path(roles_raw) if roles_raw else None
+    cfile_raw = _opt_str(args, "confirmations_file")
+    cfile_resolved = _resolve_input_path(cfile_raw) if cfile_raw else None
     try:
         return confirm_board_roles(
             confirmations=args.get("confirmations"),
@@ -197,6 +201,7 @@ def tool_confirm_board_roles(args: dict[str, Any]) -> dict[str, Any]:
             out_path=out_raw,
             bind_workspace=bind_ws,
             extra_args=args,
+            confirmations_file=cfile_resolved,
         )
     except ConfirmationRequiredV2 as exc:
         code = exc.issues[0].code if exc.issues else "ROLE_CONFIRM_ERROR"
@@ -234,7 +239,7 @@ WORKFLOW_TOOL_DEFINITIONS: list[dict[str, Any]] = [
     ),
     _tool_def(
         "workspace_init",
-        "从真实 EDA 导出生成 harness-workspace/2 脚手架（强校验 out_dir 写保护，生成 workspace.json、harness_*.json 与带 SUGGESTED_CONFIRM 预填的 roles_*.csv）。",
+        "从真实 EDA 导出生成 harness-workspace/2 脚手架（强校验 out_dir 写保护，生成 workspace.json、harness_*.json、带 SUGGESTED_CONFIRM 预填的 roles_*.csv 与离线角色编辑页 roles_editor.html）。",
         _RW_STATEFUL_ANN,
         {
             "out_dir": {"type": "string", "description": "脚手架输出目录（受写保护校验）"},
@@ -243,6 +248,7 @@ WORKFLOW_TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "harness_id": {"type": "string", "default": "H01", "description": "初版草稿线束 ID"},
             "catalog_path": {"type": "string", "description": "可选自定义 connector-catalog/1 JSON 路径"},
             "overwrite": {"type": "boolean", "default": False, "description": "是否覆盖已有脚手架文件"},
+            "assist_llm": {"type": "boolean", "default": False, "description": "是否启用受控 LLM 辅助草案推断（未配置时自动降级纯规则）"},
         },
         required=["out_dir", "host_specs", "target_specs"],
     ),
@@ -284,10 +290,11 @@ WORKFLOW_TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "roles_path": {"type": "string", "description": "直接指定的 roles_*.csv 文件路径（受写保护校验）"},
             "out_path": {"type": "string", "description": "可选确认后 CSV 输出路径（默认原地原子更新，受写保护校验）"},
             "bind_workspace": {"type": "boolean", "default": True, "description": "全部引脚就绪时自动在 workspace.json 绑定 role_table"},
+            "confirmations_file": {"type": "string", "description": "可选：由 roles_editor.html 导出的 role-confirmations/1 JSON 文件路径（与 confirmations 二选一）"},
             "confirmations": {
                 "type": "array",
                 "minItems": 1,
-                "description": "必填非空显式逐引脚确认项列表（严禁空数组、通配符或自动全选）",
+                "description": "显式逐引脚确认项列表（严禁空数组、通配符或自动全选；未传 confirmations_file 时必填）",
                 "items": {
                     "type": "object",
                     "properties": {
@@ -299,8 +306,8 @@ WORKFLOW_TOOL_DEFINITIONS: list[dict[str, Any]] = [
                         "cavity_id": {"type": "string", "description": "pin 别名"},
                         "role": {"type": "string", "description": "已核对的合法电气角色（如 source / sink / tx / rx / sda / scl / gnd / nc）"},
                         "protocol": {"type": "string", "description": "可选协议名（如 PWR / UART / I2C / SPI / CAN / GPIO）"},
-                        "voltage_nom_mv": {"type": "integer", "minimum": 0, "description": "可选标称电压（mV）"},
-                        "max_tolerant_mv": {"type": "integer", "minimum": 0, "description": "可选最大耐压（mV）"},
+                        "voltage_nom_mv": {"type": "integer", "description": "可选标称电压（mV，支持负压电源轨）"},
+                        "max_tolerant_mv": {"type": "integer", "description": "可选最大耐压（mV，支持负压电源轨）"},
                         "current_ma": {"type": "integer", "minimum": 0, "description": "可选额定/需求电流（mA）"},
                         "signal": {"type": "string", "description": "可选信号名"},
                         "notes": {"type": "string", "description": "可选确认备注"},
@@ -311,7 +318,7 @@ WORKFLOW_TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 },
             },
         },
-        required=["confirmations"],
+        required=[],
         extra=False,
     ),
 ]

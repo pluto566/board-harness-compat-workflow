@@ -85,12 +85,16 @@ def _cmd_workspace(args: argparse.Namespace) -> int:
             catalog=Path(args.catalog) if args.catalog else None,
             harness_id=args.harness_id,
             overwrite=bool(args.overwrite),
+            assist_llm=bool(getattr(args, "assist_llm", False)),
         )
         if args.json:
             _emit_json(summary)
         else:
             print(f"[WORKSPACE INITIALIZED] {summary['workspace_manifest']}")
             print(f"  boards={[b['board_id'] for b in summary['boards']]} harness={summary['harness_id']}")
+            print(f"  可视化角色编辑器: {summary['roles_editor_html']}")
+            if summary.get("assist_llm_note"):
+                print(f"  [LLM提示] {summary['assist_llm_note']}")
             for fname in summary["generated_files"]:
                 print(f"  - {fname}")
             if summary["pending_confirmations"]:

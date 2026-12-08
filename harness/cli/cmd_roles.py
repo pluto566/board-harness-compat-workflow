@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 from typing import Any
 
 from ..evidence.role_confirm import confirm_board_roles
+from ..evidence.role_confirm_io import load_confirmations_file
 from .common import EXIT_OK, _emit_json
 
 
@@ -46,38 +46,18 @@ def _parse_pin_shorthand(spec: str) -> dict[str, Any]:
     return item
 
 
-def _load_json_confirmations(raw_text: str, source: str) -> tuple[list[Any], dict[str, Any]]:
-    try:
-        parsed = json.loads(raw_text)
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"{source} 不是合法 JSON: {exc}") from exc
-    if isinstance(parsed, list):
-        return parsed, {}
-    if isinstance(parsed, dict):
-        extra = {k: v for k, v in parsed.items() if k != "confirmations"}
-        items = parsed.get("confirmations")
-        if items is None:
-            return [], extra
-        if isinstance(items, list):
-            return items, extra
-        return [items], extra
-    raise ValueError(f"{source} 必须为 JSON 数组或含 confirmations 字段的对象")
-
-
 def _cmd_confirm_roles(args: argparse.Namespace) -> int:
     confirmations: list[Any] = []
     extra_args: dict[str, Any] = {}
 
-    if getattr(args, "confirm_file", None):
-        cpath = Path(args.confirm_file)
-        if not cpath.is_file():
-            raise FileNotFoundError(f"未找到确认清单文件: {cpath}")
-        items, extra = _load_json_confirmations(cpath.read_text(encoding="utf-8-sig"), str(cpath))
+    confirm_file = getattr(args, "from_file", None) or getattr(args, "confirm_file", None)
+    if confirm_file:
+        items, extra = load_confirmations_file(Path(confirm_file))
         confirmations.extend(items)
         extra_args.update(extra)
 
     if getattr(args, "confirm_json", None):
-        items, extra = _load_json_confirmations(args.confirm_json, "--confirm-json")
+        items, extra = load_confirmations_file(args.confirm_json, source="--confirm-json")
         confirmations.extend(items)
         extra_args.update(extra)
 

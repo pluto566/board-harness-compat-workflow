@@ -13,6 +13,7 @@ from ..adapters.parsers import parse_role_table
 from ..contracts import SCHEMA_WORKSPACE_V2
 from ..io_utils import ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json, is_exact_int, strict_json_object
 from .role_checks import check_voltage_tolerance
+from .role_confirm_io import load_confirmations_file
 
 _FORBIDDEN_AUTO_KEYS: frozenset[str] = frozenset(
     {"auto_confirm", "confirm_all", "approve_all", "accept_all", "accept_suggested", "all", "auto", "force_all"}
@@ -300,11 +301,7 @@ def _apply_board_confirmations(
     for row in rows:
         status = row.get("confirm_status", "").strip().upper()
         if _is_row_pending(row):
-            pending_pins.append({
-                "board_id": board_id, "connector_ref": row[conn_col], "cavity": row[cav_col],
-                "net_name": row.get("net_name") or row.get("net") or "",
-                "confirm_status": status or "TODO", "todo_columns": _row_pending_cols(row),
-            })
+            pending_pins.append({"board_id": board_id, "connector_ref": row[conn_col], "cavity": row[cav_col], "net_name": row.get("net_name") or row.get("net") or "", "confirm_status": status or "TODO", "todo_columns": _row_pending_cols(row)})
         elif status == "AUTO_SAFE":
             auto_safe += 1
         else:
@@ -322,36 +319,41 @@ def _apply_board_confirmations(
 
 def confirm_board_roles(
     *,
-    confirmations: Sequence[Mapping[str, Any]] | None,
+    confirmations: Sequence[Mapping[str, Any]] | None = None,
     workspace_path: Path | str | None = None,
     board_id: str | None = None,
     roles_path: Path | str | None = None,
     out_path: Path | str | None = None,
     bind_workspace: bool = True,
     extra_args: Mapping[str, Any] | None = None,
+    confirmations_file: Path | str | None = None,
 ) -> dict[str, Any]:
     """Explicitly confirm pins in scaffolded `roles_*.csv` tables with write protection and completeness audit."""
-    if extra_args:
-        for bad_key in _FORBIDDEN_AUTO_KEYS:
-            if bad_key in extra_args:
-                raise ConfirmationRequiredV2("AUTO_CONFIRM_FORBIDDEN", bad_key, f"严禁自动/全量确认参数 {bad_key!r}，必须逐引脚提交显式 confirmations 清单")
+    file_items: list[Any] = []
+    merged_extra: dict[str, Any] = dict(extra_args or {})
+    if confirmations_file is not None:
+        file_items, file_extra = load_confirmations_file(confirmations_file)
+        merged_extra.update(file_extra)
+    for bad_key in _FORBIDDEN_AUTO_KEYS:
+        if bad_key in merged_extra:
+            raise ConfirmationRequiredV2("AUTO_CONFIRM_FORBIDDEN", bad_key, f"严禁自动/全量确认参数 {bad_key!r}，必须逐引脚提交显式 confirmations 清单")
 
     ws_file = _resolve_workspace_file(workspace_path) if workspace_path else None
     norm_bid = _check_no_wildcard(board_id, field="board_id", loc="board_id") if (board_id and board_id.strip()) else None
 
     # Enforce write protection up front before touching any file on disk.
     validated_out = _validate_target_write_path(out_path, label="out_path") if out_path else None
-    validated_roles = (
-        _validate_target_write_path(roles_path, label="roles_path")
-        if (roles_path and validated_out is None)
-        else (Path(str(roles_path).strip()).expanduser() if roles_path else None)
-    )
+    validated_roles = _validate_target_write_path(roles_path, label="roles_path") if (roles_path and validated_out is None) else (Path(str(roles_path).strip()).expanduser() if roles_path else None)
     if ws_file is not None and (bind_workspace or (roles_path is None and validated_out is None)):
         _validate_target_write_path(ws_file, label="workspace_path")
 
     if isinstance(confirmations, str) and (confirmations.strip().lower() in _WILDCARD_WORDS or any(t in confirmations for t in _WILDCARD_SUBSTRS)):
         raise ConfirmationRequiredV2("AUTO_CONFIRM_FORBIDDEN", "confirmations", "严禁通配符或字符串自动放行，必须逐引脚提交显式 confirmations 列表")
-    if confirmations is None or not isinstance(confirmations, (list, tuple)) or len(confirmations) == 0:
+    if confirmations_file is not None:
+        eff_confirmations: Any = [*file_items, *confirmations] if isinstance(confirmations, (list, tuple)) else (file_items if confirmations is None else confirmations)
+    else:
+        eff_confirmations = confirmations
+    if eff_confirmations is None or not isinstance(eff_confirmations, (list, tuple)) or len(eff_confirmations) == 0:
         raise ConfirmationRequiredV2("EXPLICIT_CONFIRMATION_REQUIRED", "confirmations", "严禁空确认清单自动放行：请逐引脚提供非空显式 confirmations 列表")
     if roles_path is None and ws_file is None:
         raise ConfirmationRequiredV2("MISSING_ROLES_TARGET", "roles_path", "必须提供 roles_path 或 workspace_path 以定位待确认的角色表")
@@ -359,7 +361,7 @@ def confirm_board_roles(
     require_item_bid = roles_path is None and norm_bid is None
     parsed_entries: list[dict[str, Any]] = []
     seen_keys: set[tuple[str | None, str, str]] = set()
-    for idx, item in enumerate(confirmations):
+    for idx, item in enumerate(eff_confirmations):
         parsed = _parse_entry(item, idx, default_board_id=norm_bid, require_board_id=require_item_bid)
         dedup_key = (parsed["board_id"], parsed["connector_ref"], parsed["cavity"])
         if dedup_key in seen_keys:
@@ -420,21 +422,15 @@ def confirm_board_roles(
     single = board_results[0] if len(board_results) == 1 else None
     total_pending = sum(b["remaining_pending_count"] for b in board_results)
     return {
-        "ok": True,
-        "board_id": single["board_id"] if single is not None else None,
-        "roles_path": single["roles_path"] if single is not None else None,
-        "confirmed_this_call": len(parsed_entries),
+        "ok": True, "board_id": single["board_id"] if single is not None else None,
+        "roles_path": single["roles_path"] if single is not None else None, "confirmed_this_call": len(parsed_entries),
         "confirmed_count": sum(b["confirmed_count"] for b in board_results),
         "explicit_confirmed_count": sum(b["explicit_confirmed_count"] for b in board_results),
         "auto_safe_count": sum(b["auto_safe_count"] for b in board_results),
-        "remaining_pending_count": total_pending,
-        "total_rows": sum(b["total_rows"] for b in board_results),
-        "ready": total_pending == 0,
-        "workspace_bound": bool(bound_tables),
-        "bound_role_tables": bound_tables,
+        "remaining_pending_count": total_pending, "total_rows": sum(b["total_rows"] for b in board_results),
+        "ready": total_pending == 0, "workspace_bound": bool(bound_tables), "bound_role_tables": bound_tables,
         "remaining_pending_pins": [p for b in board_results for p in b["remaining_pending_pins"]],
-        "warnings": all_warnings,
-        "boards": board_results,
+        "warnings": all_warnings, "boards": board_results,
     }
 
 
