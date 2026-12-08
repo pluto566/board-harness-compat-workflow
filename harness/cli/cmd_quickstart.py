@@ -8,7 +8,7 @@ import io
 import os
 import re
 import shlex
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ..adapters.jlceda_export import LcedaExportError, export_jlceda_project
@@ -47,7 +47,8 @@ def register_quickstart_subparser(sub: argparse._SubParsersAction[argparse.Argum
 
 
 def _derive_board_id(src_path: Path, role_fallback: str, used_ids: set[str]) -> str:
-    cand = src_path.parent.name if src_path.name.lower() == "export.json" else (src_path.stem if src_path.suffix else src_path.name)
+    norm = PurePosixPath(str(src_path).replace("\\", "/"))
+    cand = norm.parent.name if norm.name.lower() == "export.json" else (norm.stem if norm.suffix else norm.name)
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", cand.strip()).strip("._-") or role_fallback
     bid = cleaned if cleaned not in used_ids else role_fallback
     idx = 2
