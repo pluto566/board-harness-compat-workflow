@@ -183,6 +183,14 @@ class TrackU1RolesAndEditorTests(unittest.TestCase):
             proc = subprocess.run([node, "--check", str(js_path)], capture_output=True, text=True, check=False)
             self.assertEqual(proc.returncode, 0, proc.stderr)
 
+        # F2: export filename must match CLI/README hint; F3: positive rails may not reuse 0 as "unspecified".
+        js_text = js_path.read_text(encoding="utf-8")
+        self.assertIn('a.download = "role_confirmations.json"', js_text)
+        self.assertNotRegex(js_text, re.compile(r"(?<!role_)confirmations\.json"))
+        self.assertIn("!(vn.value < 0 && vt.value === 0)", js_text)
+        for preset in ("pwr_3v3", "pwr_5v", "pwr_12v", "pwr_24v"):
+            self.assertRegex(js_text, preset + r': \{[^\n]*v_tol: ""')
+
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
             net_path = tmp_dir / "ic_rails.kicad_net"
@@ -198,6 +206,8 @@ class TrackU1RolesAndEditorTests(unittest.TestCase):
                 self.assertIn("3.3V \u903b\u8f91 (3300/3600mV)", doc)
                 self.assertIn("\u91c7\u7eb3\u63a8\u65ad\u5efa\u8bae", doc)
                 self.assertIn("role-confirmations/1", doc)
+                self.assertIn("导出 role_confirmations.json", doc)
+                self.assertIn("--from-file role_confirmations.json", doc)
 
             m = re.search(r'<script type="application/json" id="roles-editor-data">(.*?)</script>', html_text, re.S)
             self.assertIsNotNone(m)

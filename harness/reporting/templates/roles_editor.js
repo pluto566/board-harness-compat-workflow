@@ -23,10 +23,10 @@
   var PRESETS = {
     logic_3v3: { label: "3.3V \u903b\u8f91 (3300/3600mV)", v_nom: "3300", v_tol: "3600" },
     logic_5v: { label: "5V \u903b\u8f91 (5000/5500mV)", v_nom: "5000", v_tol: "5500" },
-    pwr_3v3: { label: "3.3V \u7535\u6e90", protocol: "PWR", v_nom: "3300", v_tol: "3300" },
-    pwr_5v: { label: "5V \u7535\u6e90", protocol: "PWR", v_nom: "5000", v_tol: "5000" },
-    pwr_12v: { label: "12V \u7535\u6e90", protocol: "PWR", v_nom: "12000", v_tol: "12000" },
-    pwr_24v: { label: "24V \u7535\u6e90", protocol: "PWR", v_nom: "24000", v_tol: "24000" },
+    pwr_3v3: { label: "3.3V \u7535\u6e90", protocol: "PWR", v_nom: "3300", v_tol: "" },
+    pwr_5v: { label: "5V \u7535\u6e90", protocol: "PWR", v_nom: "5000", v_tol: "" },
+    pwr_12v: { label: "12V \u7535\u6e90", protocol: "PWR", v_nom: "12000", v_tol: "" },
+    pwr_24v: { label: "24V \u7535\u6e90", protocol: "PWR", v_nom: "24000", v_tol: "" },
     gnd: { label: "GND", protocol: "GND", role: "gnd", v_nom: "0", v_tol: "0" },
     nc: { label: "NC", protocol: "NC", role: "nc", v_nom: "", v_tol: "" }
   };
@@ -267,7 +267,7 @@
           errors.push(loc + ": PWR \u5f15\u811a\u5fc5\u987b\u663e\u5f0f\u586b\u5199 voltage_nom_mv");
           return;
         }
-        if (vn.value !== null && vt.value !== null && vt.value !== 0) {
+        if (vn.value !== null && vt.value !== null && !(vn.value < 0 && vt.value === 0)) {
           if ((vn.value < 0) !== (vt.value < 0)) {
             errors.push(loc + ": \u8010\u538b\u4e0e\u6807\u79f0\u7535\u538b\u7b26\u53f7\u76f8\u53cd");
             return;
@@ -339,12 +339,12 @@
     var url = URL.createObjectURL(blob);
     var a = document.createElement("a");
     a.href = url;
-    a.download = "confirmations.json";
+    a.download = "role_confirmations.json";
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
-    showFeedback("ok", "\u5df2\u5bfc\u51fa confirmations.json\uff08\u5171 " + res.doc.confirmations.length + " \u6761\u663e\u5f0f\u786e\u8ba4\u9879\uff09");
+    showFeedback("ok", "\u5df2\u5bfc\u51fa role_confirmations.json\uff08\u5171 " + res.doc.confirmations.length + " \u6761\u663e\u5f0f\u786e\u8ba4\u9879\uff09");
   }
 
   function handleCopy() {

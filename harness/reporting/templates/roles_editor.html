@@ -74,14 +74,14 @@ __ASSIST_LLM_BANNER__
 
   <section class="export-panel">
     <div class="export-actions">
-      <button type="button" class="btn btn-primary" id="btn-export-confirmations">导出 confirmations.json (role-confirmations/1)</button>
+      <button type="button" class="btn btn-primary" id="btn-export-confirmations">导出 role_confirmations.json (role-confirmations/1)</button>
       <button type="button" class="btn" id="btn-copy-confirmations">复制 JSON</button>
       <span class="sub">仅导出已人工勾选“人工确认”的行（严禁空清单或未核对自动放行）。</span>
     </div>
     <div id="editor-feedback" class="feedback" role="status" aria-live="polite"></div>
     <details id="export-preview-details" class="preview-box">
       <summary>查看生成的 role-confirmations/1 JSON 与 CLI 回导命令</summary>
-      <p class="sub">回导命令：<code id="cli-import-cmd">python -B -m harness confirm-roles --workspace &lt;workspace_dir&gt; --from-file confirmations.json</code></p>
+      <p class="sub">回导命令：<code id="cli-import-cmd">python -B -m harness confirm-roles --workspace &lt;workspace_dir&gt; --from-file role_confirmations.json</code></p>
       <textarea id="export-json-preview" readonly rows="10"></textarea>
     </details>
   </section>
