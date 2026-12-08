@@ -38,6 +38,7 @@
       r._batchSelected = false;
       r._confirmedChecked = false;
       r._isAutoSafe = (st === "AUTO_SAFE");
+      r._isInheritedConfirmed = (st === "CONFIRMED" && String(r.notes || "").indexOf("inherited_from=") !== -1);
       r._edit = {
         protocol: r.protocol || "TODO",
         role: r.role || "TODO",
@@ -72,17 +73,20 @@
   function renderBadgesAndTabs() {
     var todoCnt = 0;
     var sugCnt = 0;
+    var inhCnt = 0;
     var chkCnt = 0;
     boards.forEach(function(b) {
       (b.rows || []).forEach(function(r) {
         var st = String(r.confirm_status || "").toUpperCase();
         if (st === "TODO") todoCnt += 1;
         if (st === "SUGGESTED_CONFIRM") sugCnt += 1;
+        if (st === "CONFIRMED" && String(r.notes || "").indexOf("inherited_from=") !== -1) inhCnt += 1;
         if (r._confirmedChecked) chkCnt += 1;
       });
     });
     if (byId("badge-todo")) byId("badge-todo").textContent = "TODO: " + todoCnt;
     if (byId("badge-suggested")) byId("badge-suggested").textContent = "\u5f85\u6838\u5bf9\u63a8\u65ad: " + sugCnt;
+    if (byId("badge-inherited")) byId("badge-inherited").textContent = "已继承确认: " + inhCnt;
     if (byId("badge-checked")) byId("badge-checked").textContent = "\u5df2\u663e\u5f0f\u52fe\u9009: " + chkCnt;
 
     var tabsEl = byId("board-tabs");
@@ -152,9 +156,12 @@
     tbody.innerHTML = visible.map(function(r) {
       var origIdx = rows.indexOf(r);
       var st = String(r.confirm_status || "TODO").toUpperCase();
-      var trCls = r._isAutoSafe ? "row-autosafe" : (st === "TODO" ? "row-todo" : "row-suggested");
+      var trCls = r._isAutoSafe ? "row-autosafe" : (st === "TODO" ? "row-todo" : (st === "CONFIRMED" ? "row-confirmed" : "row-suggested"));
       if (r._confirmedChecked) trCls += " row-checked";
-      var stBadgeCls = st === "AUTO_SAFE" ? "badge b-pass" : (st === "TODO" ? "badge b-todo" : "badge b-sug");
+      var stBadgeCls = st === "AUTO_SAFE" ? "badge b-pass" :
+        (st === "TODO" ? "badge b-todo" :
+          (st === "CONFIRMED" ? (r._isInheritedConfirmed ? "badge b-inherited" : "badge b-pass") : "badge b-sug"));
+      var stBadgeText = r._isInheritedConfirmed ? "已继承确认" : st;
 
       var inf = r.inferred || null;
       var provParts = [];
@@ -180,7 +187,7 @@
       return '<tr class="' + trCls + '" data-row-idx="' + origIdx + '">' +
         '<td><input type="checkbox" class="batch-sel-chk" data-row-idx="' + origIdx + '"' + batchChecked + chkDisabled + '></td>' +
         '<td><input type="checkbox" class="row-confirm-chk" data-row-idx="' + origIdx + '"' + confChecked + chkDisabled + '></td>' +
-        '<td><strong><code>' + esc(r.connector_ref) + '.' + esc(r.cavity) + '</code></strong><div><span class="' + stBadgeCls + '">' + esc(st) + '</span></div></td>' +
+        '<td><strong><code>' + esc(r.connector_ref) + '.' + esc(r.cavity) + '</code></strong><div><span class="' + stBadgeCls + '">' + esc(stBadgeText) + '</span></div></td>' +
         '<td><code>' + esc(r.net_name) + '</code></td>' +
         '<td class="prov-block">' + (provParts.join("") || '<span class="sub">\u65e0\u5916\u90e8\u5668\u4ef6\u8fde\u63a5</span>') +
           (r._isAutoSafe ? '' : '<div class="prov-actions">' + adoptBtn + presetSelect + '</div>') + '</td>' +

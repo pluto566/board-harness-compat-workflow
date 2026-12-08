@@ -274,6 +274,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_winit.add_argument("--catalog", default=None, help="附加自定义 connector-catalog/1 JSON 路径")
     p_winit.add_argument("--overwrite", action="store_true", help="允许覆盖已存在的脚手架文件")
     p_winit.add_argument("--assist-llm", action="store_true", help="启用可选 LLM 辅助预填角色建议（仍需人工显式确认）")
+    p_winit.add_argument(
+        "--inherit-roles", action="append", default=[], metavar="BOARD=CSV",
+        help="从上一版已确认角色表安全增量继承（可重复，如 subB0=roles_subB0.csv）",
+    )
     p_winit.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_winit.set_defaults(handler=_cmd_workspace)
 

@@ -14,6 +14,7 @@ from ..adapters.parsers import _GND_NET_RE, _NC_NET_RE, _SHIELD_NET_RE
 from ..catalog.registry import ConnectorCatalog
 from ..contracts import SCHEMA_HARNESS_INVENTORY_V2, SCHEMA_WORKSPACE_V2
 from ..io_utils import ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json
+from .role_inherit import RoleInheritanceResult, apply_role_inheritance, roles_csv_text
 from .role_inference import (
     InferredSignalRole, collect_peer_ic_pins, collect_peer_pin_names,
     has_configured_llm, infer_power_rail, infer_signal_role, invoke_llm_suggester,
@@ -299,6 +300,7 @@ def init_workspace_scaffold(
     overwrite: bool = False,
     assist_llm: bool = False,
     llm_suggester: Callable[[Mapping[str, Any]], Mapping[str, Any] | InferredSignalRole | None] | None = None,
+    inherit_roles: Mapping[str, Path] | None = None,
 ) -> dict[str, Any]:
     """Initialize a self-contained `harness-workspace/2` scaffold from real EDA exports."""
     if not host_specs:
@@ -355,6 +357,10 @@ def init_workspace_scaffold(
         csv_text, todo_rows, suggested_rows, editor_rows = _render_roles_csv(
             graph, discovered, assist_llm=assist_llm, llm_suggester=llm_suggester,
         )
+        prev_roles = (inherit_roles or {}).get(bid)
+        if prev_roles is not None:
+            inh: RoleInheritanceResult = apply_role_inheritance(editor_rows, prev_roles_csv=prev_roles, prev_board_label=bid)
+            editor_rows, csv_text, todo_rows, suggested_rows = inh.rows, roles_csv_text(inh.rows), inh.todo_rows, inh.suggested_rows
         roles_rel = f"roles_{bid}.csv"
         atomic_write_bytes(out_root / roles_rel, csv_text.encode("utf-8"))
         generated_files.append(roles_rel)
@@ -374,6 +380,8 @@ def init_workspace_scaffold(
             )
 
         bentry: dict[str, Any] = {"board_id": bid, "family": bid, "revision": "rev1", "role": role_name, "adapter": adapter_name, "source": rel_source}
+        if prev_roles is not None and todo_rows == 0 and suggested_rows == 0:
+            bentry["role_table"] = roles_rel
         if rel_net:
             bentry["netlist"] = rel_net
         if rel_pcb:
@@ -387,6 +395,7 @@ def init_workspace_scaffold(
             "role_table_draft": roles_rel, "component_count": len(graph.components),
             "net_count": len(graph.nets), "connector_count": len(discovered),
             "todo_rows": todo_rows, "suggested_rows": suggested_rows,
+            "role_inheritance": inh.summary() if prev_roles is not None else None,
         })
 
     host_id = parsed_specs[0][1]

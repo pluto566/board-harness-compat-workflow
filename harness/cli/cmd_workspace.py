@@ -11,11 +11,27 @@ from ..evidence import (
     import_continuity_receipt,
     init_workspace_scaffold,
     load_workspace_manifest,
+    parse_board_spec,
     validate_safe_output_dir,
     workspace_continuity_status,
 )
 from ..io_utils import atomic_write_json
 from .common import EXIT_OK, EXIT_UNSAT, _emit_json, _load_workspace_source
+
+
+def _parse_inherit_roles(specs: list[str] | None) -> dict[str, Path]:
+    parsed: dict[str, Path] = {}
+    for raw in specs or []:
+        text = str(raw).strip()
+        if "=" not in text:
+            raise ValueError(f"--inherit-roles 需要 <board_id>=<confirmed_roles.csv> 格式: {raw!r}")
+        board_id, path_text = (part.strip() for part in text.split("=", 1))
+        if not board_id or not path_text:
+            raise ValueError(f"--inherit-roles 参数不完整: {raw!r}")
+        if board_id in parsed:
+            raise ValueError(f"--inherit-roles 重复指定板卡 {board_id!r}")
+        parsed[board_id] = Path(path_text)
+    return parsed
 
 
 def _cmd_workspace(args: argparse.Namespace) -> int:
@@ -78,6 +94,11 @@ def _cmd_workspace(args: argparse.Namespace) -> int:
         return EXIT_OK
 
     if action == "init":
+        inherit_roles = _parse_inherit_roles(getattr(args, "inherit_roles", None))
+        known_ids = {parse_board_spec(spec)[0] for spec in [*args.host, *args.target]}
+        unknown_ids = sorted(set(inherit_roles) - known_ids)
+        if unknown_ids:
+            raise ValueError(f"--inherit-roles 指定了不存在的板卡 {unknown_ids}（可用: {sorted(known_ids)}）")
         summary = init_workspace_scaffold(
             Path(args.out_dir),
             host_specs=list(args.host),
@@ -86,6 +107,7 @@ def _cmd_workspace(args: argparse.Namespace) -> int:
             harness_id=args.harness_id,
             overwrite=bool(args.overwrite),
             assist_llm=bool(getattr(args, "assist_llm", False)),
+            inherit_roles=inherit_roles or None,
         )
         if args.json:
             _emit_json(summary)
@@ -97,6 +119,13 @@ def _cmd_workspace(args: argparse.Namespace) -> int:
                 print(f"  [LLM提示] {summary['assist_llm_note']}")
             for fname in summary["generated_files"]:
                 print(f"  - {fname}")
+            for board in summary["boards"]:
+                stats = board.get("role_inheritance")
+                if stats:
+                    print(
+                        f"  角色继承 {board['board_id']}: inherited={stats['inherited_count']} "
+                        f"changed={stats['changed_count']} 剩余待确认={stats['pending_count']}"
+                    )
             if summary["pending_confirmations"]:
                 print(f"  待人工确认项 ({len(summary['pending_confirmations'])}):")
                 for item in summary["pending_confirmations"]:

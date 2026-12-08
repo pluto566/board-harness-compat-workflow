@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import json
 import os
 import re
 import shlex
@@ -15,8 +16,10 @@ from ..adapters.jlceda_export import LcedaExportError, export_jlceda_project
 from ..adapters.parsers import parse_role_table
 from ..evidence import init_workspace_scaffold, load_workspace_manifest, parse_board_spec, validate_safe_output_dir
 from ..evidence.role_confirm import confirm_board_roles
+from ..evidence.role_inherit import ROLE_CSV_COLUMNS, apply_role_inheritance, roles_csv_text
 from ..io_utils import ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json, strict_json_object
 from ..reporting import export_review_bundle
+from ..reporting.roles_editor_html import render_roles_editor_html
 from ..solver import diff_board_revisions, finalize_board_diff_report
 from .common import EXIT_ERROR, EXIT_NEEDS_CONFIRMATION, VERDICT_EXIT_CODES, _compute_order_matrix_cells, _emit_error, _emit_json, solve_and_recheck
 
@@ -34,6 +37,10 @@ def register_quickstart_subparser(sub: argparse._SubParsersAction[argparse.Argum
     p.add_argument("--new", required=True, help="新版目标板输入路径或 <board_id>=<path>[:pcb_name]")
     p.add_argument("--out-dir", required=True, help="输出根目录（受写保护校验）")
     p.add_argument("--confirmations", default=None, help="角色确认清单 JSON（role-confirmations/1 或确认条目数组）")
+    p.add_argument(
+        "--inherit-old-roles", default=None, metavar="CSV",
+        help="上一版已确认角色表 CSV：先安全继承给 old 板，old 板就绪后按 new_target_conn -> old_target_conn 映射继承给 new 板（统计为本次调用实际继承行数）",
+    )
     p.add_argument("--old-target-conn", default=None, help="旧版目标板连接器位号（跨位号改版时指定）")
     p.add_argument("--new-target-conn", default=None, help="新版目标板连接器位号（跨位号改版时指定）")
     p.add_argument("--host-conn", default=None, help="主板连接器位号（默认自动推断）")
@@ -122,6 +129,122 @@ def _is_row_pending(row: dict[str, str]) -> bool:
     return not str(row.get("role") or "").strip()
 
 
+def _roles_csv_path(ws_manifest: Path, board_id: str) -> Path:
+    ws_doc = strict_json_object(ws_manifest.read_bytes(), str(ws_manifest))
+    for entry in ws_doc.get("boards", []):
+        if isinstance(entry, dict) and str(entry.get("board_id")) == board_id:
+            return ws_manifest.parent / str(entry.get("role_table") or f"roles_{board_id}.csv")
+    raise ConfirmationRequiredV2("UNKNOWN_BOARD", str(ws_manifest), f"工作区不存在板卡 {board_id!r}")
+
+
+def _load_roles_rows(path: Path) -> list[dict[str, str]]:
+    if not path.is_file():
+        raise ConfirmationRequiredV2("ROLES_FILE_NOT_FOUND", str(path), f"缺少板卡角色表: {path}")
+    reader = csv.DictReader(io.StringIO(path.read_bytes().decode("utf-8-sig"), newline=""))
+    return [{k.strip(): (v.strip() if isinstance(v, str) else "") for k, v in row.items() if k and k.strip()} for row in reader]
+
+
+def _pending_row_count(rows: list[dict[str, str]]) -> int:
+    return sum(1 for row in rows if _is_row_pending(row))
+
+
+def _inherit_into_roles_csv(
+    path: Path, *, prev_csv: Path, prev_board_label: str, conn_ref_map: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    result = apply_role_inheritance(
+        _load_roles_rows(path), prev_roles_csv=prev_csv, prev_board_label=prev_board_label, conn_ref_map=conn_ref_map,
+    )
+    atomic_write_bytes(path, roles_csv_text(result.rows).encode("utf-8"))
+    return result.summary()
+
+
+def _apply_old_roles_inheritance(
+    ws_manifest: Path, *, old_board_id: str, new_board_id: str, confirmed_csv: Path,
+    old_conn: str | None, new_conn: str | None,
+) -> dict[str, Any]:
+    old_csv = _roles_csv_path(ws_manifest, old_board_id)
+    old_stats = _inherit_into_roles_csv(old_csv, prev_csv=confirmed_csv, prev_board_label=old_board_id)
+    old_pending = _pending_row_count(_load_roles_rows(old_csv))
+    report: dict[str, Any] = {
+        "confirmed_roles_csv": str(confirmed_csv),
+        "old_board": old_stats,
+        "new_board": None,
+        "new_board_status": "skipped_old_board_not_ready",
+        "conn_ref_map": None,
+    }
+    if old_pending:
+        report["inherited_count"] = old_stats["inherited_count"]
+        report["changed_count"] = old_stats["changed_count"]
+        report["remaining_pending_count"] = old_pending
+        return report
+
+    conn_ref_map = {new_conn: old_conn} if old_conn and new_conn else None
+    new_csv = _roles_csv_path(ws_manifest, new_board_id)
+    new_stats = _inherit_into_roles_csv(
+        new_csv, prev_csv=old_csv, prev_board_label=old_board_id, conn_ref_map=conn_ref_map,
+    )
+    report.update({
+        "new_board": new_stats,
+        "new_board_status": "applied",
+        "conn_ref_map": conn_ref_map,
+        "inherited_count": old_stats["inherited_count"] + new_stats["inherited_count"],
+        "changed_count": old_stats["changed_count"] + new_stats["changed_count"],
+        "remaining_pending_count": new_stats["pending_count"],
+    })
+    return report
+
+
+def _format_inheritance_lines(report: dict[str, Any] | None) -> list[str]:
+    if not report:
+        return []
+    lines = []
+    for key, label in (("old_board", "old"), ("new_board", "new")):
+        stats = report.get(key)
+        if stats:
+            lines.append(
+                f"  角色继承 {label}({stats['prev_board_label']}): inherited={stats['inherited_count']} "
+                f"changed={stats['changed_count']} 剩余待确认={stats['pending_count']}"
+            )
+    if report.get("new_board_status") != "applied":
+        lines.append(f"  新板继承未执行: {report['new_board_status']}")
+    return lines
+
+
+_ROLES_EDITOR_DATA_RE = re.compile(
+    r'<script type="application/json" id="roles-editor-data">(.*?)</script>', re.S,
+)
+
+
+def _refresh_roles_editor_html(ws_manifest: Path) -> None:
+    """Re-render the editor after inheritance while preserving inference/evidence fields."""
+    ws_dir = ws_manifest.parent
+    html_path = ws_dir / "roles_editor.html"
+    payload: dict[str, Any] | None = None
+    if html_path.is_file():
+        match = _ROLES_EDITOR_DATA_RE.search(html_path.read_text(encoding="utf-8"))
+        if match:
+            try:
+                loaded = json.loads(match.group(1))
+                payload = loaded if isinstance(loaded, dict) else None
+            except json.JSONDecodeError:
+                payload = None
+    if payload is not None and isinstance(payload.get("boards"), list):
+        for board in payload["boards"]:
+            if not isinstance(board, dict) or not board.get("board_id"):
+                continue
+            try:
+                csv_rows = _load_roles_rows(_roles_csv_path(ws_manifest, str(board["board_id"])))
+            except ConfirmationRequiredV2:
+                continue
+            by_pin = {(row.get("connector_ref", ""), row.get("cavity", "")): row for row in csv_rows}
+            for row in board.get("rows") or []:
+                csv_row = by_pin.get((row.get("connector_ref", ""), row.get("cavity", "")))
+                if csv_row is not None:
+                    for column in ROLE_CSV_COLUMNS:
+                        row[column] = csv_row.get(column, "")
+    atomic_write_bytes(html_path, render_roles_editor_html(payload if payload is not None else ws_dir).encode("utf-8"))
+
+
 def _audit_workspace_roles(ws_manifest: Path) -> tuple[list[dict[str, Any]], int]:
     ws_doc = strict_json_object(ws_manifest.read_bytes(), str(ws_manifest))
     ws_dir = ws_manifest.parent
@@ -164,6 +287,7 @@ def _build_next_command(args: argparse.Namespace, confirm_hint: Path) -> str:
     for flag, attr in (
         ("--host-conn", "host_conn"), ("--old-target-conn", "old_target_conn"),
         ("--new-target-conn", "new_target_conn"), ("--catalog", "catalog"), ("--lceda-exe", "lceda_exe"),
+        ("--inherit-old-roles", "inherit_old_roles"),
     ):
         if val := getattr(args, attr, None):
             parts.extend([flag, str(val)])
@@ -202,6 +326,15 @@ def _cmd_diff_epro2(args: argparse.Namespace) -> int:
             catalog=Path(args.catalog) if args.catalog else None, harness_id=args.harness_id, overwrite=bool(args.overwrite),
         )
 
+    inheritance_report = None
+    if args.inherit_old_roles:
+        inheritance_report = _apply_old_roles_inheritance(
+            ws_manifest, old_board_id=old_id, new_board_id=new_id,
+            confirmed_csv=Path(args.inherit_old_roles),
+            old_conn=args.old_target_conn, new_conn=args.new_target_conn,
+        )
+        _refresh_roles_editor_html(ws_manifest)
+
     if args.confirmations:
         confirm_board_roles(
             confirmations_file=Path(args.confirmations),
@@ -218,12 +351,15 @@ def _cmd_diff_epro2(args: argparse.Namespace) -> int:
                 "verdict": "NEEDS_CONFIRMATION", "status": "NEEDS_CONFIRMATION",
                 "workspace_manifest": str(ws_manifest), "roles_editor_html": str(editor_html),
                 "pending_count": total_pending, "boards": board_statuses, "next_command": next_cmd,
+                "role_inheritance": inheritance_report,
             })
         else:
             print(f"[NEEDS_CONFIRMATION] 存在 {total_pending} 条待人工确认引脚（严禁自动放行）")
             print(f"  工作区清单 : {ws_manifest}\n  角色确认页 : {editor_html}")
             for bs in board_statuses:
                 print(f"  - {bs['board_id']}: 待确认 {bs['pending_count']}/{bs['total_rows']} ({bs['roles_csv']})")
+            for line in _format_inheritance_lines(inheritance_report):
+                print(line)
             print(f"  确认后请运行: {next_cmd}")
         return EXIT_NEEDS_CONFIRMATION
 
@@ -256,6 +392,7 @@ def _cmd_diff_epro2(args: argparse.Namespace) -> int:
             "moved_terminals": sol.moved_terminals if sol is not None else None,
             "harness_id": sol.harness_id if sol is not None else None,
             "recheck_passed": recheck_proof.passed, "cross_plugging_hazard": after_old,
+            "pending_count": 0, "role_inheritance": inheritance_report,
             "diff_report": diff_report, "review_bundle": bundle,
         })
     else:
@@ -265,6 +402,8 @@ def _cmd_diff_epro2(args: argparse.Namespace) -> int:
         print(f"[{solve_result.verdict}] 线束={hid_lbl} | 动针={moves_lbl} | 独立复核={'PASSED' if recheck_proof.passed else 'FAILED'}")
         print(f"  改后反插旧板危害 : {haz_lbl}\n  接线对比视图     : {bundle_dir / 'wiring_viewer.html'}")
         print(f"  改针作业 SOP     : {bundle_dir / 'rework_sop.html'}\n  差异报告         : {diff_md_path}")
+        for line in _format_inheritance_lines(inheritance_report):
+            print(line)
     return VERDICT_EXIT_CODES.get(solve_result.verdict, EXIT_ERROR)
 
 

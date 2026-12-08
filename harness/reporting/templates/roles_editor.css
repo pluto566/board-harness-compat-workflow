@@ -59,6 +59,7 @@ body {
 .b-warn { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-bd); }
 .b-todo { background: var(--todo-bg); color: var(--todo-fg); border-color: var(--todo-bd); }
 .b-sug { background: var(--sug-bg); color: var(--sug-fg); border-color: var(--sug-bd); }
+.b-inherited { background: var(--pass-bg); color: var(--pass-fg); border-color: var(--pass-bd); font-weight: 800; }
 .b-neutral { background: var(--track); color: var(--muted); border-color: var(--border); }
 
 .notice-banner {
@@ -187,6 +188,7 @@ th { background: var(--subtle); font-size: 12px; color: var(--muted); white-spac
 tr.row-todo { background: #fff5f5; }
 tr.row-suggested { background: #f5f9ff; }
 tr.row-autosafe { background: #f8fafc; color: var(--muted); }
+tr.row-confirmed { background: #f0fdf4; }
 tr.row-checked { box-shadow: inset 3px 0 0 #16a34a; }
 tr.row-error { background: #fef2f2; outline: 1px solid #ef4444; }
 
