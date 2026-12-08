@@ -46,7 +46,7 @@ description: 多版本板卡线束兼容审查工作流（纯 Python 3.12+ 标�
    - **内置系列**（`evidence_tier="datasheet_verified"`）：JST `XH`/`PH`/`SH`/`GH`/`ZH`/`VH`、Molex `Micro-Fit 3.0`/`PicoBlade`、`IDC 2.54`、`KF2510`、5.08mm `KF301`（无防呆对称）与 `2EDGK-5.08`（带防呆插拔）、`XT30`/`XT60` 电源连接器、通用 2.54mm 无防呆排针 `HDR` / 排母 `FHDR`。
    - **自定义连接器与工作区初始化工作流（AI 安全扩展）**：
      - 可通过 MCP `draft_connector_from_eda`（或 CLI `harness catalog draft-from-eda`）从 JLCEDA `export.json` 或 KiCad `.kicad_net`/`.kicad_pcb` 自动抽取连接器几何草案，剔除机械固定脚并归一化竖放单排行号；再通过 MCP `register_connector` 或 CLI `harness catalog add` 安全接入至 `connector-catalog/1` JSON。写入受 `PROTECTED_OUTPUT_DIR` 保护；强制打标 `evidence_tier="user_declared"`；未显式提供已核对 `views`（或 `polarized=false`）时默认强制 `symmetric_ambiguous=True`，绝不靠模型猜测视角方向。
-     - 可通过 MCP `workspace_init`（或 CLI `harness workspace init`）从 EDA 导出生成 `workspace.json`、`harness_*.json` 与带 `SUGGESTED_CONFIRM` 高置信度协议预填的 `roles_*.csv`；**绝不猜测电压/载流**，须人工核对并将 `confirm_status` 改为 `CONFIRMED` 后才可绑定 `role_table`，否则触发 `UNCONFIRMED_ROLE_TABLE` 硬拦截。
+     - 可通过 MCP `workspace_init`（或 CLI `harness workspace init` / 零工单主入口 `harness diff-epro2`）从 EDA 导出生成 `workspace.json`、`harness_*.json`、带 `SUGGESTED_CONFIRM` 高置信度协议预填的 `roles_*.csv` 及离线单文件角色确认页 `roles_editor.html`；**绝不猜测电压/载流**，须人工在 `roles_editor.html` 或逐引脚核对后导出 `role-confirmations/1` 清单，经 `confirm_board_roles`（支持 `confirmations_file`）或 CLI `confirm-roles --from-file` 显式升级为 `CONFIRMED` 才可绑定 `role_table`，否则触发 `UNCONFIRMED_ROLE_TABLE` 硬拦截。
      - **KiCad `.kicad_pcb` 纯标准库解析**：自动读取同目录同名 `.kicad_pcb`（或 `workspace.json` 中 `"pcb"` 字段），解锁 KiCad 2D 刚体几何与底层镜像防反校验。
 
 ---
@@ -55,7 +55,7 @@ description: 多版本板卡线束兼容审查工作流（纯 Python 3.12+ 标�
 
 MCP 服务（`harness-compatibility-mcp v2.0.0`）支持 NDJSON 逐行帧与 `Content-Length` 头部帧（按请求帧格式原样回包），支持协议版本 `2024-11-05`、`2025-03-26`、`2025-06-18`（未知版本回退 `2024-11-05`），完整响应 `initialize`、`ping`、`resources/list`、`resources/templates/list`、`prompts/list`、`logging/setLevel`、`notifications/cancelled`、`tools/list` 与 `tools/call`。
 
-共暴露以下 **14 个**工具（全部附带 MCP `annotations`：`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`）：
+共暴露以下 **15 个**工具（全部附带 MCP `annotations`：`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`）：
 
 | 工具名 | 只读 (`readOnlyHint`) | 必填参数 | 可选参数 | 用途说明 |
 | --- | --- | --- | --- | --- |
@@ -72,9 +72,10 @@ MCP 服务（`harness-compatibility-mcp v2.0.0`）支持 NDJSON 逐行帧与 `Co
 | `register_connector` | `false` | `part_number`, `series`, `gender`, `circuits`, `out_path` | `manufacturer`, `rows`, `pitch_um`, `pitch_mm`, `rated_voltage_mv`, `rated_current_ma`, `polarized`, `key_feature`, `views`, `cavities`, `mating_parts`, `terminal_parts`, `footprint_aliases`, `lcsc_part`, `citations`, `workspace_path` | 安全注册自定义连接器至 `connector-catalog/1`（可选绑定 `workspace.json`）；强制 `evidence_tier="user_declared"`、未提供已核对 `views` 时强制 `symmetric_ambiguous=True` |
 | `draft_connector_from_eda` | `true` | `source_path`, `connector_ref` | `pcb_name`, `pcb_uuid` | 从 JLCEDA `export.json` 或 KiCad `.kicad_net`/`.kicad_pcb` 自动抽取连接器几何草案，剔除机械固定脚并归一化竖放单排行号 |
 | `workspace_init` | `false` | `out_dir`, `host_specs`, `target_specs` | `harness_id`, `catalog_path`, `overwrite` | 受 `PROTECTED_OUTPUT_DIR` 写保护，从 EDA 导出生成 `workspace.json`、`harness_*.json` 与带 `SUGGESTED_CONFIRM` 协议预填的 `roles_*.csv` |
-| `diff_boards` | `true` | `host_board_id`, `old_target_id`, `new_target_id` | `harness_id`, `host_connector_ref`, `target_connector_ref`, `host_end_id`, `target_end_id`, `movable_ends`, `l3_node_budget` 及审查输入 | 比对新旧两版目标板引脚电气变更、旧线束插新板 S0/S1 危害、经 `recheck_v2` 认证的最小改针方案及改后反插旧板告警 |
+| `diff_boards` | `true` | `host_board_id`, `old_target_id`, `new_target_id` | `harness_id`, `host_connector_ref`, `target_connector_ref`, `old_target_conn`, `new_target_conn`, `host_end_id`, `target_end_id`, `movable_ends`, `l3_node_budget` 及审查输入 | 比对新旧两版目标板引脚电气变更、旧线束插新板 S0/S1 危害、经 `recheck_v2` 认证的最小改针方案及改后反插旧板告警 |
+| `confirm_board_roles` | `false` | `workspace_path`/`roles_path` 与 `confirmations`/`confirmations_file` | `workspace`, `board_id`, `out_path`, `bind_workspace`, `confirmations_file` | 逐引脚显式确认 `roles_*.csv`（支持 `role-confirmations/1` 文件），将 `SUGGESTED_CONFIRM`/`TODO` 升级为 `CONFIRMED` 并在全部就绪后绑定 `workspace.json`，严禁空清单或通配符自动放行，受写保护校验 |
 
-> **写保护安全边界**：`generate_report`、`dialog_step`（`orders_root` 与 `report_dir`）、`import_continuity`（`out_path` 父目录）、`export_jlceda`（`out_dir`）、`register_connector`（`out_path` 与 `workspace_path`）、`workspace_init`（`out_dir`）以及 CLI `catalog add`（`--out`）、`workspace init`（`--out-dir`）均严禁向仓库根目录或 `fixtures/`、`exports/`、`pintable/`、`eval/`、`cases/`、`harness/`、`tools/`、`tests/`、`docs/`、`.git/`、`.github/` 及其子目录写入（触发 `PROTECTED_OUTPUT_DIR`）。
+> **写保护安全边界**：`generate_report`、`dialog_step`（`orders_root` 与 `report_dir`）、`import_continuity`（`out_path` 父目录）、`export_jlceda`（`out_dir`）、`register_connector`（`out_path` 与 `workspace_path`）、`workspace_init`（`out_dir`）、`confirm_board_roles`（`roles_path`、`out_path`、`workspace_path`）以及 CLI `catalog add`（`--out`）、`workspace init`（`--out-dir`）、`diff-epro2`（`--out-dir`）、`confirm-roles`（`--roles-file`/`--out`/`--workspace`）均严禁向仓库根目录或 `fixtures/`、`exports/`、`pintable/`、`eval/`、`cases/`、`evidence/`、`harness/`、`tools/`、`tests/`、`docs/`、`.git/`、`.github/` 及其子目录写入（触发 `PROTECTED_OUTPUT_DIR`）。
 
 ---
 
@@ -133,11 +134,15 @@ harness-mcp --doctor
 ## 五、 常用 CLI 对照命令
 
 ```powershell
+# 零工单端到端快速上手（.epro2 / 导出目录 -> 脚手架 -> roles_editor.html 门禁 -> 求解复核与审阅包）
+python -B -m harness diff-epro2 --host exports/mainA --old exports/subB0 --new exports/subB1 --out-dir out/diff_run [--confirmations out/diff_run/role_confirmations.json] [--old-target-conn J1 --new-target-conn J2] --json
+
 # 嘉立创 .epro2 / .eprj3 工程一键无头导出（生成 export.json、*.net 与 SHA256SUMS，供 JlcedaV2Adapter 读入）
 python -B -m harness export-jlceda <project_path> --out out/eda-export [--board <name>] [--lceda-exe <path>] [--keep-temp] --json
 
-# 从嘉立创 / KiCad 导出工程（自动探测同目录 .kicad_pcb）生成自建工作区与带 SUGGESTED_CONFIRM 协议预填的 roles_*.csv（电压/载流保留 TODO，须人工核对改为 CONFIRMED 后才可绑定，否则触发 UNCONFIRMED_ROLE_TABLE 硬拦截）
-python -B -m harness workspace init --out-dir out/my_ws --host main=exports/mainA --target sub=exports/subB0 --harness-id H01 --json
+# 从嘉立创 / KiCad 导出工程（自动探测同目录 .kicad_pcb）生成自建工作区与带 SUGGESTED_CONFIRM 协议预填的 roles_*.csv 及 roles_editor.html，并通过 confirm-roles --from-file 显式确认后绑定 workspace.json
+python -B -m harness workspace init --out-dir out/my_ws --host main=exports/mainA --target sub=exports/subB0 --harness-id H01 [--assist-llm] --json
+python -B -m harness confirm-roles --workspace out/my_ws --from-file out/my_ws/role_confirmations.json --json
 
 # 列出内置基准场景
 python -B -m harness workspace scenarios --json

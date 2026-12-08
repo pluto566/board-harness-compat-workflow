@@ -27,6 +27,7 @@ from .cmd_export import _cmd_export_jlceda
 from .cmd_legacy import _cmd_legacy, run_legacy_cli
 from .cmd_matrix import _cmd_fleet, _cmd_matrix
 from .cmd_mcp import _cmd_mcp
+from .cmd_quickstart import register_quickstart_subparser
 from .cmd_review import _cmd_benchmark, _cmd_diff_boards, _cmd_report, _cmd_review
 from .cmd_roles import _cmd_confirm_roles
 from .cmd_workspace import _cmd_workspace
@@ -272,6 +273,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_winit.add_argument("--harness-id", default="H01", help="初始线束编号（默认 H01）")
     p_winit.add_argument("--catalog", default=None, help="附加自定义 connector-catalog/1 JSON 路径")
     p_winit.add_argument("--overwrite", action="store_true", help="允许覆盖已存在的脚手架文件")
+    p_winit.add_argument("--assist-llm", action="store_true", help="启用可选 LLM 辅助预填角色建议（仍需人工显式确认）")
     p_winit.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_winit.set_defaults(handler=_cmd_workspace)
 
@@ -347,11 +349,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_cr.add_argument("--roles-file", default=None, help="直接指定待确认的 roles_*.csv 文件路径")
     p_cr.add_argument("--out", default=None, help="可选确认后 CSV 输出路径（默认原地原子更新，受写保护校验）")
     p_cr.add_argument("--no-bind-workspace", action="store_true", help="就绪后不自动回写 workspace.json 的 role_table")
-    p_cr.add_argument("--confirm-file", default=None, help="显式确认清单 JSON 文件路径")
+    p_cr.add_argument("--confirm-file", "--from-file", dest="confirm_file", default=None, help="显式确认清单 JSON 文件路径")
     p_cr.add_argument("--confirm-json", default=None, help="显式确认清单内联 JSON 字符串")
     p_cr.add_argument("--pin", action="append", default=[], help="逐引脚显式确认项 [board:]<conn>:<pin>=<role>[,k=v,...]（可重复）")
     p_cr.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_cr.set_defaults(handler=_cmd_confirm_roles)
+
+    # 14. diff-epro2 (zero-order quickstart)
+    register_quickstart_subparser(sub)
 
     return parser
 

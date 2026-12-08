@@ -50,6 +50,28 @@
 
 > 说明：在全新克隆环境（不含被 `.gitignore` 忽略的本地快照目录 `runs/eda01/`）中运行单元测试时，`tests/test_contracts.py` 里依赖 `runs/eda01/snapshot.json` 的 1 项本地快照测试会自动 skip，其余全部通过。在仓库外标准 wheel 安装环境中，包内**不含**仓库私有/示例 `cases/`（`cases/case01~03.json` 等）、`exports/` 与 `fixtures/` 目录，`harness benchmark` 与 `harness-mcp --doctor` 仅运行随包内置合成基准（`cases/benchmarks/`）或用户显式传入的外部工程路径。
 
+### 1. 主工作流：零工单改版审查（`diff-epro2` / `diff-boards` + `roles_editor.html` + `confirm-roles --from-file`）
+
+直接传入主板、旧版子板与新版子板的 `.epro2` / `.eprj*` 工程或已导出目录（`export.json` / `.kicad_net`），无需手写自然语言工单即可走完 **导出 → 工作区脚手架 → 人工角色确认门禁 → 确定性求解与独立复核 → 离线审阅包**：
+
+```powershell
+# 第一步：零工单启动（首次遇到未确认引脚会安全停在 NEEDS_CONFIRMATION，退出码 4）
+python -B -m harness diff-epro2 --host exports/mainA --old exports/subB0 --new exports/subB1 --out-dir out/diff_run
+# 若直接传 .epro2 工程（本机需安装嘉立创 EDA Pro）：
+# python -B -m harness diff-epro2 --host main.epro2 --old sub_v1.epro2 --new sub_v2.epro2 --out-dir out/diff_run
+
+# 第二步：浏览器打开 out/diff_run/workspace/roles_editor.html 逐引脚核对并导出 role-confirmations/1 JSON
+# （也可使用 confirm-roles --from-file <confirmations.json> 或 --pin 逐脚确认并绑定 workspace.json）
+python -B -m harness confirm-roles --workspace out/diff_run/workspace --from-file out/diff_run/role_confirmations.json --json
+
+# 第三步：携带确认清单复跑 diff-epro2（或在已绑定工作区上直接运行 diff-boards），产出 review_bundle/
+python -B -m harness diff-epro2 --host exports/mainA --old exports/subB0 --new exports/subB1 --out-dir out/diff_run --confirmations out/diff_run/role_confirmations.json
+# 已就绪工作区快速对比（支持跨位号改版 --old-target-conn / --new-target-conn）：
+python -B -m harness diff-boards --workspace out/diff_run/workspace/workspace.json --host mainA --old-target subB0 --new-target subB1 [--old-target-conn J1 --new-target-conn J2] [--l3-node-budget <N>] --json
+```
+
+### 2. 常用验证、导出与分步操作
+
 ```powershell
 # 1) 全量单元测试（核心扩展 + 架构守卫 + M1–M4 基线回归）
 python -B -m unittest discover -s tests -v
@@ -63,20 +85,27 @@ python -B -m harness report --case cases/case02_repin.json --report-dir out/revi
 # 4) 嘉立创 .epro2 / .eprj3 工程一键无头导出（需本机嘉立创 EDA Pro 4.1.126；输出到仓库外或 out/）
 python -B -m harness export-jlceda <project_path> --out out/eda-export --json
 
-# 5) 从嘉立创 / KiCad 导出（自动探测同目录 .kicad_pcb）生成自建工作区脚手架，逐引脚显式确认 roles_*.csv 并导入 REPIN 导通回执升级通断状态
-python -B -m harness workspace init --out-dir out/my_ws --host main=exports/mainA --target sub=exports/subB0 --harness-id H01 --json
-python -B -m harness confirm-roles --workspace out/my_ws --board main --pin J1:1=source,current_ma=500 --pin J1:2=tx,voltage_nom_mv=3300,max_tolerant_mv=3600 --pin J1:3=rx,voltage_nom_mv=3300,max_tolerant_mv=3600 --pin J1:4=gnd --json
+# 5) 分步初始化工作区脚手架（可选 --assist-llm）、确认角色表并导入 REPIN 导通回执升级通断状态
+python -B -m harness workspace init --out-dir out/my_ws --host main=exports/mainA --target sub=exports/subB0 --harness-id H01 [--assist-llm] --json
+python -B -m harness confirm-roles --workspace out/my_ws --from-file out/my_ws/role_confirmations.json --json
 python -B -m harness workspace import-continuity <receipt.json> --case cases/case02_repin.json --candidate out/review/m1-case02/candidate.json --out out/review/m1-case02/workspace_measured.json --json
+```
 
-# 6) 零工单板卡改版对比（支持跨位号改版 --old-target-conn / --new-target-conn，兼容 --target-conn）
-python -B -m harness diff-boards --host <h> --old-target <old> --new-target <new> [--old-target-conn J1 --new-target-conn J2] [--l3-node-budget <N>] --json
+### 3. 高级：自然语言复杂约束与多轮 MCP Agent 编排
 
-# 7) MCP 服务体检（22/22 checks，15 工具）、生成国内外 10 类 Agent 客户端配置与启动 stdio 服务
+当存在复杂锁孔、多板多线束、仅准动单端、Y 分支或需要多轮澄清与 What-if 假设对比时，使用自然语言工单流与纯标准库 MCP 服务：
+
+```powershell
+# 1) 自然语言单轮审查 / 多轮增量对话（start -> resume -> whatif -> confirm）
+python -B -m harness review --case cases/case02_repin.json --json
+python -B -m harness dialog start --order-id T01 --text "用 H01 接子板 B1，只准动子板端并锁住 1、4 脚" --json
+
+# 2) MCP 服务体检（22/22 checks，15 工具）、生成国内外 10 类 Agent 客户端配置与启动 stdio 服务
 python -B -m harness mcp --doctor
 python -B -m harness mcp --print-config claude-code
 python -B -m harness mcp
 
-# 8) M1–M4 冻结基线核心回归（2,304 组合复核）与多轮工单追问演示
+# 3) M1–M4 冻结基线核心回归（2,304 组合复核）与多轮工单追问演示
 python -B -m harness legacy regress --suite core
 python -B -m harness legacy review --id T08 --extractor rule --order eval/dev/T08.txt
 ```

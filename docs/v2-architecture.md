@@ -42,14 +42,14 @@ harness/
 ├── legacy_bridge.py    # M1/M2 快照、Order 与 case01~03 无损投影至 WorkspaceEvidenceV2 / WorkOrderV2（辅以 _legacy_bridge_parts.py）
 ├── catalog/            # ConnectorCatalog(connector-catalog/1，builtins/builtins_ext/registry/onboarding) + 2D 刚体四视角几何引擎
 ├── adapters/           # SourceAdapter: jlceda-v2 (+ importlib.resources 内置 assets/export_board_v2.js)、kicad(+ kicad_pcb 纯标准库解析)、protel-bom、table-only、parsers
-├── evidence/           # harness-workspace/2 增量 CAS 缓存(cache)、本地信任锚点(workspace)、串联件穿透(tracer)、通断回执(continuity)、工作区脚手架(scaffold)与高置信度协议推断(role_inference)
+├── evidence/           # harness-workspace/2 增量 CAS 缓存(cache)、本地信任锚点(workspace)、串联件穿透(tracer)、通断回执(continuity)、工作区脚手架(scaffold)、高置信度协议推断(role_inference)与逐引脚角色确认(role_confirm)
 ├── solver/             # L1/L2/L3/L4 精确图原语与求解引擎(matching/mcmf/set_cover/l1_bipartite/l2_flow/l3_bnb/engine/matrix/board_diff)、电气红线(electrical/net_eval/protocols/mechanical)与 UNSAT 诊断(diagnostics/relaxation)
 ├── recheck/            # 独立零共享认证复核子包：circuit(Union-Find)、rules(S0-S3)、certificates(对偶/Hall)、verifier（严禁导入 solver）
 ├── providers/          # DeepSeek / OpenAI 兼容(json_schema→tool→json_object 协商) / Local(环回白名单) + http_client + ledger
 ├── order_flow/         # 动态词表(vocabulary)、Schema、规则/LLM 抽取、四层防幻觉审计(audit)、单轮澄清(clarify)、增量对话(dialog/dialog_store)、受控解释(explainer)与评测(eval_v2)
 ├── reporting/          # 8+1 件确定性审阅包（bundle/matrix_report/sop_views/sop_planner/sop_*/viewer_*/wiring_svg*/stock_report/continuity_template）
 │   └── templates/      # 离线静态资源模板（通过 importlib.resources 读取，随包打包，确保生成产物零外链）
-├── cli/                # 模块化命令行子命令（cmd_review/cmd_matrix/cmd_dialog/cmd_catalog/cmd_workspace/cmd_legacy/cmd_mcp/common）与 15 工具 MCP stdio 服务
+├── cli/                # 模块化命令行子命令（cmd_quickstart/cmd_review/cmd_matrix/cmd_dialog/cmd_catalog/cmd_workspace/cmd_roles/cmd_legacy/cmd_mcp/common）与 15 工具 MCP stdio 服务
 ├── legacy/             # 冻结的 M1–M4 基线包（snapshot/evidence/m2_snapshot/orders/solver/recheck/workflow/dialog/draft/providers/export/m1_cli/evaluation）
 └── __main__.py         # 统一命令行入口 `python -B -m harness <subcommand>`
 cases/
@@ -67,7 +67,7 @@ tests/
 ### 3.1 分层精确求解架构（`harness/solver/`）
 - **L1（单端改针 / 多 GND / 空孔 / 锁空孔 / 非等权 / Top-K）**：`flow.min_cost_bipartite_matching`（最短增广路 + Dijkstra + Johnson 精确整数对偶势能）与 `flow.murty_top_k_matching`（Murty 分区 Top-K）；支持 `allow_fix_miswired_protected` 区分“保护正常电源/地线”与“允许拔除错插在电源孔的故障线”。
 - **L2（双端 `A+B` 不等权改针 / 并联供电载流下界 / 补线或停靠）**：`flow.min_cost_max_flow`（需求平衡循环流归约 + SSP），按分层整数代价向量 `(action_tier, total_weighted_cost, moved_terminals, cycle_complexity, tie_key)` 全局择优。
-- **L3（强耦合约束与复杂拓扑）**：覆盖 Y 型 1 对多分支线束（`len(terminals) >= 3`，`_solve_l3_y_branch` 按各分支端独立执行 L1 最小权匹配并做联合电路规则与 `recheck_v2` 校验；由于属分端贪心路径，不再误标 `optimality_proven=True`，而是明确置 `optimality_proven=False`）、差分对双绞线归属、`max_moved` + 非等权双预算，采用约束传播 + Branch-and-Bound（排序与剪枝现与 `order.cost_model.objective`（`min_moves` / `min_cost`）对齐，以 L1/L2 下界剪枝，默认节点预算 `DEFAULT_L3_NODE_BUDGET = 50000`，支持 CLI `--l3-node-budget` 与 MCP `l3_node_budget` 传入正整数；预算耗尽无可行解返回 `NEEDS_CONFIRMATION` + `SOLVER_BUDGET_EXHAUSTED` 且绝不落入 `UNSAT`，预算耗尽已得可行解则保留可行解并标记 `optimality_proven=False`）。
+- **L3（强耦合约束与复杂拓扑）**：覆盖 Y 型 1 对多分支线束（`len(terminals) >= 3`，`_solve_l3_y_branch` 按各分支端独立执行 L1 最小权匹配并做联合电路规则与 `recheck_v2` 校验；由于属分端贪心路径，不再误标 `optimality_proven=True`，而是明确置 `optimality_proven=False`）、差分对双绞线归属、`max_moved` + 非等权双预算、`max_cavity_span`（跨孔位移动物理跨度约束）与 `repin_mode`（改针模式约束），采用约束传播 + Branch-and-Bound（排序与剪枝现与 `order.cost_model.objective`（`min_moves` / `min_cost`）对齐，以 L1/L2 下界剪枝，默认节点预算 `DEFAULT_L3_NODE_BUDGET = 50000`，支持 CLI `--l3-node-budget` 与 MCP `l3_node_budget` 传入正整数；预算耗尽无可行解返回 `NEEDS_CONFIRMATION` + `SOLVER_BUDGET_EXHAUSTED` 且绝不落入 `UNSAT`，预算耗尽已得可行解则保留可行解并标记 `optimality_proven=False`）。
 - **L4（多版本矩阵、最小 SKU 线束族与板卡改版对比）**：`matrix.compute_compat_matrix` 评估全量 `Host × Target × Harness` 兼容与跨版本误插风险；`matrix.solve_fleet_cover` 调用 `flow.exact_set_cover`（固定点支配归约 + Bitmask B&B），支持 `--avoid-s0-mismating` 自动剔除会引发跨板烧板的线束；`board_diff.py`（`diff_board_revisions` + `finalize_board_diff_report`，严禁导入 `harness.recheck`）提供零工单板卡改版对比：比对新旧两版目标板引脚电气变更、旧线束插新板 S0/S1 危害、经 `recheck_v2` 认证的最小改针方案及改后反插旧板告警。
 - **精确 UNSAT 诊断（`diagnostics.py`）**：阶段 1 输出紧致 `HallWitness`（`|N(S)| < |S|`）+ QuickXplain 最小冲突板卡子集 + 无源转接板跳线表建议；阶段 2 通过弹性惩罚边输出按工程代价排序的 MCS 松弛建议（换库存 / 提高动针上限 / 开放端别 / 最小解锁孔位）与原子级 MUS。
 
@@ -129,7 +129,7 @@ tests/
 ### 4.3 增量 CAS 证据引擎（`harness/evidence/`）
 - `harness-workspace/2` 清单按板卡独立生成 `BoardArtifactV2`，缓存键包含源文件摘要、适配器版本与 Catalog 摘要；单板变更仅重验该板，其余命中缓存。缓存文件须有本地信任锚点（`UNAPPROVED_ARTIFACT` 防篡改）。
 - **板内链路穿透追踪**：从连接器焊盘穿透串联电阻 / 0 Ω / 磁珠 / 保险丝至终端 IC 引脚；旁路去耦电容、TVS/ESD、测试点；不穿越 DNP 器件，也不会把上拉/下拉电阻误穿入电源/地轨。与针表不一致即 `TOPOLOGY_CONFLICT` / `ENDPOINT_NET`，要求人工确认。
-- **工作区初始化与 `roles.csv` 协议预填硬门禁（`scaffold.py` / `role_inference.py`）**：`workspace_init`（MCP）/ `workspace init`（CLI）从 EDA 导出生成 `workspace.json`、`harness_*.json` 与 `roles_*.csv`；`role_inference.py` 基于网络名、引脚名与穿透终端引脚高置信度预填协议与方向并标记 `confirm_status = SUGGESTED_CONFIRM`，**绝不猜测电压/载流**（保留 `TODO` 占位）；须人工核对并将 `confirm_status` 改为 `CONFIRMED` 后才可绑定 `role_table`，否则 `parse_role_table` 确定性抛出 `UNCONFIRMED_ROLE_TABLE` 硬拦截。
+- **工作区初始化与 `roles.csv` 协议预填硬门禁（`scaffold.py` / `role_inference.py` / `roles_editor.html` / `role_confirm.py`）**：`workspace_init`（MCP）/ `workspace init`（CLI，支持 `--assist-llm`）与零工单主入口 `diff-epro2` 从 EDA 导出生成 `workspace.json`、`harness_*.json`、`roles_*.csv` 及离线单文件交互确认页 `roles_editor.html`；`role_inference.py` 基于网络名、引脚名与穿透终端引脚高置信度预填协议与方向并标记 `confirm_status = SUGGESTED_CONFIRM`，**绝不猜测电压/载流**（保留 `TODO` 占位）；工程师可在 `roles_editor.html` 核对并导出 `role-confirmations/1` JSON 后经 `confirm-roles --from-file`（或 MCP `confirm_board_roles` 传入 `confirmations_file` / `confirmations`）逐引脚显式升级为 `CONFIRMED` 并绑定 `role_table`，严禁空清单或通配符自动放行，否则 `parse_role_table` 确定性抛出 `UNCONFIRMED_ROLE_TABLE` 硬拦截。
 - **台架通断回执**：`continuity-receipt/1` 导入后，通断等级按 `unmeasured → partial → measured` 诚实升级；出现断路、超阻或未声明短路则为 `failed`。审阅包附带可直接回导入的 `continuity_receipt_template.json`。
 
 ---
@@ -150,12 +150,14 @@ tests/
 ## 6. 工程交付物与 CLI 快速上手
 
 ### 6.1 审阅包内容（`export_review_bundle`，原子写出）
-`audit_summary.json`（含各文件 SHA-256）、`compat_matrix.md/.csv`（Before→After 矩阵 + 跨版本误插 S0/S1/S2 分级）、`rework_sop.md/.html`（料号、`resolve_connector_views` 过滤 `mechanical_only` 固定脚并按真实物理 `x_um` 排序的插合面 vs 线侧双视角、锁孔与电源/地禁动红框、置换环退插步序、展示 `AWG` 与 `terminal_parts` 压接端子料号并在异线径对调时给出告警、改前高危警示、通断点检表）、`wiring_viewer.html`（单文件离线交互：Before/After/Diff、四视角切换、板版本切换、点击针脚弹出证据链抽屉）、`stock_recommendation.md`、`continuity_receipt_template.json`。
+`audit_summary.json`（含各文件 SHA-256）、`compat_matrix.md/.csv`（Before→After 矩阵 + 跨版本误插 S0/S1/S2 分级）、`rework_sop.md/.html`（现场工位级交互 SOP：料号、`resolve_connector_views` 过滤 `mechanical_only` 固定脚并按真实物理 `x_um` 排序的插合面 vs 线侧双视角、锁孔与电源/地禁动红框、置换环退插步序、展示 `AWG` 与 `terminal_parts` 压接端子料号并在异线径对调时给出告警、改前高危警示、通断点检与回执导出）、`wiring_viewer.html`（单文件离线工位级交互接线台：Before/After/Diff、四视角切换、板版本切换、点击针脚弹出证据链抽屉）、`stock_recommendation.md`、`continuity_receipt_template.json`（当由 `diff-epro2` 导出时另附 `diff_report.json` 与 `diff_report.md`）。
 
 ### 6.2 命令（统一以 `python -B -m harness` 为前缀）
 退出码：`0` PASS/REPIN、`1` 基准认证失败、`2` 参数/IO/复核失败、`3` UNSAT、`4` NEEDS_CONFIRMATION。
 
 ```powershell
+# 零工单端到端主入口（.epro2/.eprj* 或已导出目录 -> 脚手架 -> roles_editor.html 确认门禁 -> 求解复核与审阅包）
+python -B -m harness diff-epro2 --host <主板> --old <旧版子板> --new <新版子板> --out-dir out/diff_run [--confirmations <role-confirmations.json>] [--old-target-conn J1 --new-target-conn J2] [--l3-node-budget <N>] --json
 # 全链路基准：3 个 eda_verified 真实 M1 案例 + 5 套 synthetic_benchmark（期望 8/8 认证通过）
 python -B -m harness benchmark
 
@@ -183,8 +185,9 @@ python -B -m harness catalog add --out out/custom_catalog.json --part MY-CONN-4P
 python -B -m harness mcp --doctor
 python -B -m harness mcp
 
-# 工作区脚手架、增量工单对话与通断回执导入
-python -B -m harness workspace init --out-dir out/my_ws --host main=exports/mainA --target sub=exports/subB0 --harness-id H01 --json
+# 工作区脚手架、角色确认、增量工单对话与通断回执导入
+python -B -m harness workspace init --out-dir out/my_ws --host main=exports/mainA --target sub=exports/subB0 --harness-id H01 [--assist-llm] --json
+python -B -m harness confirm-roles --workspace out/my_ws --from-file out/my_ws/role_confirmations.json --json
 python -B -m harness dialog start --order-id T01 --text "<工单文本>"
 python -B -m harness workspace import-continuity <receipt.json>
 
