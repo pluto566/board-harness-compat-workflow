@@ -12,6 +12,7 @@ from typing import Any
 from ..adapters.parsers import parse_role_table
 from ..contracts import SCHEMA_WORKSPACE_V2
 from ..io_utils import ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json, is_exact_int, strict_json_object
+from .role_checks import check_voltage_tolerance
 
 _FORBIDDEN_AUTO_KEYS: frozenset[str] = frozenset(
     {"auto_confirm", "confirm_all", "approve_all", "accept_all", "accept_suggested", "all", "auto", "force_all"}
@@ -115,14 +116,6 @@ def _parse_opt_int(val: Any, *, field: str, loc: str, allow_negative: bool = Fal
     return parsed
 
 
-def _check_tolerance(v_nom: int | None, v_tol: int | None, *, loc: str) -> None:
-    """Compare only same-sign rails; negative rails compare magnitudes."""
-    if v_nom is None or v_tol is None or (v_nom < 0) != (v_tol < 0):
-        return
-    if (v_tol < v_nom) if v_nom >= 0 else (v_tol > v_nom):
-        raise ConfirmationRequiredV2("INVALID_ATTRIBUTE", loc, f"max_tolerant_mv ({v_tol}) 绝对值不能小于 voltage_nom_mv ({v_nom})")
-
-
 def _parse_entry(raw: Any, idx: int, *, default_board_id: str | None, require_board_id: bool) -> dict[str, Any]:
     loc = f"confirmations[{idx}]"
     if not isinstance(raw, Mapping):
@@ -181,7 +174,7 @@ def _parse_entry(raw: Any, idx: int, *, default_board_id: str | None, require_bo
     v_nom = _parse_opt_int(raw.get("voltage_nom_mv"), field="voltage_nom_mv", loc=f"{loc}.voltage_nom_mv", allow_negative=True)
     v_tol = _parse_opt_int(raw.get("max_tolerant_mv"), field="max_tolerant_mv", loc=f"{loc}.max_tolerant_mv", allow_negative=True)
     curr_ma = _parse_opt_int(raw.get("current_ma"), field="current_ma", loc=f"{loc}.current_ma")
-    _check_tolerance(v_nom, v_tol, loc=f"{loc}.max_tolerant_mv")
+    check_voltage_tolerance(v_nom, v_tol, loc=f"{loc}.max_tolerant_mv")
 
     sig = raw.get("signal") if raw.get("signal") is not None else raw.get("signal_name")
     if sig is not None and not isinstance(sig, str):
@@ -282,7 +275,7 @@ def _apply_board_confirmations(
         eff_v_tol = _parse_opt_int(row.get("max_tolerant_mv"), field="max_tolerant_mv", loc=f"{key[0]}.{key[1]}", allow_negative=True)
         if proto == "PWR" and eff_v_nom is None:
             raise ConfirmationRequiredV2("EXPLICIT_CONFIRMATION_REQUIRED", f"{src_csv}#{key[0]}.{key[1]}", f"引脚 {key[0]}.{key[1]} 为 PWR，必须显式提供 voltage_nom_mv，禁止留空自动放行")
-        _check_tolerance(eff_v_nom, eff_v_tol, loc=f"{src_csv}#{key[0]}.{key[1]}")
+        check_voltage_tolerance(eff_v_nom, eff_v_tol, loc=f"{src_csv}#{key[0]}.{key[1]}")
 
         if entry["current_ma"] is not None:
             row["current_ma"] = str(entry["current_ma"])

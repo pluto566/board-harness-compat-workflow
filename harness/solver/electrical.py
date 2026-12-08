@@ -331,50 +331,6 @@ def evaluate_board_pair_hazard(
     )
 
 
-def _joint_y_branch_hazard_findings(
-    workspace: WorkspaceEvidenceV2,
-    order: WorkOrderV2,
-    harness: HarnessTopologyV2,
-    slots: Sequence[tuple[str, str, str, str, str]],
-) -> tuple[CompatibilityFinding, ...]:
-    """Evaluate all multi-end Y branches as ONE simultaneous assembly, not branch-by-branch."""
-    by_end: dict[str, tuple[str, str]] = {}
-    for _host_b, _host_c, board_id, conn_ref, end_id in slots:
-        by_end.setdefault(end_id, (board_id, conn_ref))
-    if len(by_end) <= 1:
-        return ()
-    catalog = workspace.connector_catalog_map()
-    host_conn = workspace.get_board(slots[0][0]).get_connector(slots[0][1])
-    conns = {eid: workspace.get_board(b).get_connector(c) for eid, (b, c) in by_end.items()}
-    return evaluate_assembly_rules(
-        host_connector=host_conn,
-        target_connectors=conns,
-        harness=harness,
-        host_end_id=order.host_end_id,
-        catalog=catalog,
-        board_id="+".join(f"{eid}:{b}.{c}" for eid, (b, c) in sorted(by_end.items())),
-    )
-
-
-def _with_joint_hazard_findings(
-    assessment: HazardAssessment,
-    joint_findings: Sequence[CompatibilityFinding],
-) -> HazardAssessment:
-    """Merge assembly-wide Y-branch findings into one per-target hazard assessment."""
-    extra = tuple(f for f in joint_findings if f not in assessment.findings)
-    if not extra:
-        return assessment
-    findings = assessment.findings + extra
-    sev = max_severity(findings)
-    return replace(
-        assessment,
-        compatible=False,
-        max_severity=sev,
-        hazard_class=hazard_class_from_severity(sev),
-        findings=findings,
-    )
-
-
 def evaluate_wiring_hazards(
     workspace: WorkspaceEvidenceV2,
     order: WorkOrderV2,
@@ -415,6 +371,8 @@ def evaluate_wiring_hazards(
                 state=state,
             )
         )
+
+    from .joint_hazards import _joint_y_branch_hazard_findings, _with_joint_hazard_findings
 
     joint_findings = _joint_y_branch_hazard_findings(workspace, order, harness, slots)
     if joint_findings:

@@ -165,12 +165,13 @@ def _rc_audit_merged_net(
     if len(protos) == 1 and not (protos & {"PWR", "GND", "SHIELD"}):
         dn = [p.electrical.voltage_nom_mv for p in active if _rc_is_driver(p) and p.electrical.voltage_nom_mv is not None]
         rn = [p.electrical.voltage_nom_mv for p in active if not _rc_is_driver(p) and p.electrical.voltage_nom_mv is not None]
-        if dn and rn and min(dn) < max(rn):
+        under_voltage_hit = bool(dn and rn and min(dn) < max(rn))
+        if under_voltage_hit:
             out.append(CompatibilityFinding("S1", "LOGIC_LEVEL_MISMATCH", "复核检出逻辑驱动电平不足",
                                             board_id=board_id, cavity_ids=cavs, conductor_ids=cids, net_names=nets))
         all_noms = [p.electrical.voltage_nom_mv for p in active if p.electrical.voltage_nom_mv is not None]
         if (len([p for p in active if _rc_is_driver(p)]) >= 2 and all_noms
-                and min(all_noms) < max(all_noms) and not overvoltage_hit):
+                and min(all_noms) < max(all_noms) and not overvoltage_hit and not under_voltage_hit):
             out.append(CompatibilityFinding("S1", "LOGIC_LEVEL_MISMATCH", "复核检出同协议多驱动电平冲突",
                                             board_id=board_id, cavity_ids=cavs, conductor_ids=cids, net_names=nets))
 

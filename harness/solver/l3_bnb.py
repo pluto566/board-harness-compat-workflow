@@ -209,9 +209,13 @@ def _solve_l3_constrained_bnb(
                     ma = 0 if a == a0 else 1
                     mb = 0 if b == b0 else 1
                     opts.append((a, b, ma * ca + mb * cb, ma, mb))
-        if order.allow_park_wire and move_b and not lock_b_w and a0 not in empty_a:
-            # Dual-end only: keep the host terminal in place, park the target terminal.
-            opts.append((a0, None, order.cost_model.park_wire_cost, 0, 0))
+        if order.allow_park_wire and move_b and not lock_b_w:
+            # Dual-end only: park the target terminal; the host terminal may move to a legal cavity.
+            for a in cand_a:
+                if max_crimps_a.get(a, 1) <= 0 or host_conn.pin_by_cavity(a) is None:
+                    continue
+                moved = 0 if a == a0 else 1
+                opts.append((a, None, order.cost_model.park_wire_cost + moved * ca, moved, 0))
         if not opts:
             return L3SearchOutcome(solutions=[], budget_exhausted=False, nodes_visited=0, node_budget=node_budget)
         if prefer_cost:
@@ -238,10 +242,10 @@ def _solve_l3_constrained_bnb(
     max_b_moves = order.max_moved_for_end(target_end)
 
     best_key: tuple[int, int] | None = None
-    best_assign: dict[str, tuple[str, str] | None] | None = None
+    best_assign: dict[str, tuple[str, str | None]] | None = None
     used_a: dict[str, int] = defaultdict(int)
     used_b: dict[str, int] = defaultdict(int)
-    chosen: dict[str, tuple[str, str] | None] = {}
+    chosen: dict[str, tuple[str, str | None]] = {}
     nodes_visited = 0
     budget_exhausted = False
 
@@ -292,7 +296,7 @@ def _solve_l3_constrained_bnb(
             used_a[a] += 1
             if b is not None:
                 used_b[b] += 1
-            chosen[cond.conductor_id] = (a, b) if b is not None else None
+            chosen[cond.conductor_id] = (a, b)
             _dfs(pos + 1, cur_cost + cost, cur_ma + ma, cur_mb + mb)
             del chosen[cond.conductor_id]
             if b is not None:

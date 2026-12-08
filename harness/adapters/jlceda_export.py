@@ -104,18 +104,23 @@ def resolve_lceda_exe(lceda_exe: str | Path | None = None) -> str:
     )
 
 
+_SCRIPT_CACHE: dict[str, Path] = {}
+
+
 def _materialize_packaged_script(pkg_res: Any) -> Path:
     """Return an on-disk script path; zipimport Traversables are copied out of their archive."""
     if isinstance(pkg_res, os.PathLike):
         on_disk = Path(pkg_res)
         if on_disk.is_file():
             return on_disk.resolve()
+    key = str(pkg_res)
+    if (cached := _SCRIPT_CACHE.get(key)) and cached.is_file(): return cached
     script_dir = Path(tempfile.mkdtemp(prefix="jlceda-export-script-"))
     atexit.register(shutil.rmtree, script_dir, True)
     target = script_dir / Path(str(pkg_res)).name
     with resources.as_file(pkg_res) as extracted:
         shutil.copy2(extracted, target)
-    return target.resolve()
+    return _SCRIPT_CACHE.setdefault(key, target.resolve())
 
 
 def locate_export_script(script_path: str | Path | None = None) -> Path:

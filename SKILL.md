@@ -83,7 +83,7 @@ MCP 服务（`harness-compatibility-mcp v2.0.0`）支持 NDJSON 逐行帧与 `Co
 仓库已内置一键诊断与国内外 **10 类常用 Agent 客户端**（国外：`claude-code`、`codex`、`cursor`、`antigravity`、`cline`；国内：`dsh`、`workbuddy`、`kimi`、`zcode`、`minimax`）配置生成器（详见 [多 Agent 接入指南与横向评测卷](docs/agent-integration-guide.md)）：
 
 ```powershell
-# 一键诊断 3 档协议握手、6 项标准方法/通知、14 工具注解及源码/wheel 模式安全冒烟（含 diff_boards 与 workspace_init 写保护，预期 19/19 checks PASS）
+# 一键诊断 3 档协议握手、6 项标准方法/通知、15 工具注解及源码/wheel 模式安全冒烟（含 diff_boards 与 workspace_init 写保护，预期 22/22 checks PASS）
 python -B -m harness mcp --doctor
 python -B -m harness mcp --doctor --json
 
@@ -126,7 +126,7 @@ harness-mcp
 harness-mcp --doctor
 ```
 
-> **仓库外 wheel 运行范围提示**：非源码安装环境不含仓库私有或示例 `cases/`（`cases/case01~03.json`）、`exports/`、`fixtures/` 等目录，仅可运行随包内置合成基准（`cases/benchmarks/`）与用户显式传入的外部工程路径；`--doctor` 在无本地 `cases/` 时会自动切换随包内置 `industrial_16pin_mixed`、连接器机械对插校验及 `diff_boards` / `workspace_init` 写保护冒烟完成全量 **19/19 checks**。
+> **仓库外 wheel 运行范围提示**：非源码安装环境不含仓库私有或示例 `cases/`（`cases/case01~03.json`）、`exports/`、`fixtures/` 等目录，仅可运行随包内置合成基准（`cases/benchmarks/`）与用户显式传入的外部工程路径；`--doctor` 在无本地 `cases/` 时会自动切换随包内置 `industrial_16pin_mixed`、连接器机械对插校验及 `diff_boards` / `workspace_init` 写保护冒烟完成全量 **22/22 checks**。
 
 ---
 

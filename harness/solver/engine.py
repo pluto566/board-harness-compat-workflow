@@ -170,6 +170,7 @@ class StdlibExactBackend:
         budget_exhausted_harnesses: list[str] = []
         y_combo_overflow: YBranchComboLimitExceeded | None = None
         l3_add_wire_unsupported = False
+        y_add_wire_blocked = False
 
         def _run_l3_bnb(
             stock_item: HarnessTopologyV2,
@@ -207,6 +208,8 @@ class StdlibExactBackend:
             if is_y_branch:
                 used_level = "L3"
                 any_heuristic_path = True
+                if order.allow_add_wire:
+                    y_add_wire_blocked = True
                 try:
                     sols = _solve_l3_y_branch(
                         workspace,
@@ -369,9 +372,9 @@ class StdlibExactBackend:
         if y_combo_overflow is not None:
             return _l3_downgrade_result("Y_BRANCH_COMBO_LIMIT_EXCEEDED", str(y_combo_overflow))
 
-        if l3_add_wire_unsupported:
+        if l3_add_wire_unsupported or y_add_wire_blocked:
             add_msg = (
-                "order.allow_add_wire=True 且 L2 已升级至 L3，但 L3 精确分支定界暂不支持混线径自动补线；"
+                "order.allow_add_wire=True 且已进入 L3，但 L3 精确分支定界暂不支持自动补线；"
                 "为避免虚假 UNSAT 已显式降级为 NEEDS_CONFIRMATION（请人工确认补线方案）"
             )
             return _l3_downgrade_result("L3_ADD_WIRE_UNSUPPORTED", add_msg)

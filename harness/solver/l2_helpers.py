@@ -24,7 +24,7 @@ def _apply_dual_end_assignment(
     target_end: str,
     host_connector_ref: str,
     target_connector_ref: str,
-    wire_assignments: dict[str, tuple[str, str] | None],
+    wire_assignments: dict[str, tuple[str, str | None] | None],
     added_wires: list[tuple[str, str, int, int]],
 ) -> HarnessTopologyV2:
     """Build updated HarnessTopologyV2 for dual-end moves, parked wires and added wires."""
@@ -41,7 +41,10 @@ def _apply_dual_end_assignment(
             elif term.end_id == host_end:
                 new_terms.append(replace(term, cavity_id=assigned[0], parked=False))
             elif term.end_id == target_end:
-                new_terms.append(replace(term, cavity_id=assigned[1], parked=False))
+                if assigned[1] is None:
+                    new_terms.append(replace(term, parked=True))
+                else:
+                    new_terms.append(replace(term, cavity_id=assigned[1], parked=False))
             else:
                 new_terms.append(term)
         new_conductors.append(replace(cond, terminals=tuple(new_terms)))

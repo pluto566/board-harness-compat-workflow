@@ -36,6 +36,7 @@ from .certificates import (
     _rc_verify_moves_locks_cost,
 )
 from .circuit import _rc_simulate_assembly
+from .joint_hazards import _rc_joint_y_hazard_findings, _rc_merge_joint_hazards
 from .matrix_check import (
     DEFAULT_MAX_Y_BRANCH_COMBOS,
     _rc_resolve_matrix_slot,
@@ -154,54 +155,6 @@ def _load_candidate(
     except ConfirmationRequiredV2 as exc:
         raise RecheckErrorV2(f"{path}: 候选线序 JSON 解析失败 ({exc})") from exc
     return _parse_candidate_dict(parsed, str(path)), digest, len(raw)
-
-
-def _rc_joint_y_hazard_findings(
-    workspace: WorkspaceEvidenceV2,
-    order: WorkOrderV2,
-    topology: HarnessTopologyV2,
-) -> list[CompatibilityFinding]:
-    """Independently simulate all distinct Y-branch ends together instead of one at a time."""
-    by_end: dict[str, TargetSpec] = {}
-    for t in order.targets:
-        by_end.setdefault(t.end_id, t)
-    if len(by_end) <= 1:
-        return []
-    conns = {
-        eid: workspace.get_board(t.board_id).get_connector(t.connector_ref)
-        for eid, t in by_end.items()
-    }
-    label = "+".join(f"{eid}:{t.board_id}.{t.connector_ref}" for eid, t in sorted(by_end.items()))
-    _, findings = _rc_simulate_assembly(
-        workspace,
-        order.host_board_id,
-        order.host_connector_ref,
-        order.host_end_id,
-        conns,
-        topology,
-        report_board_id=label,
-    )
-    return findings
-
-
-def _rc_merge_joint_hazards(
-    assessments: Sequence[HazardAssessment],
-    joint_findings: Sequence[CompatibilityFinding],
-) -> list[HazardAssessment]:
-    """Attach joint Y-branch findings to every per-target hazard record and recompute severity."""
-    if not joint_findings:
-        return list(assessments)
-    merged: list[HazardAssessment] = []
-    for a in assessments:
-        findings = tuple(a.findings) + tuple(f for f in joint_findings if f not in a.findings)
-        sev = _rc_max_sev(findings)
-        merged.append(
-            HazardAssessment(
-                a.board_id, a.connector_ref, a.harness_id, a.state,
-                False, sev, _rc_hazard_class(sev), findings,
-            )
-        )
-    return merged
 
 
 def recheck_v2(

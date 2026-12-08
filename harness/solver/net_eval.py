@@ -270,7 +270,8 @@ def evaluate_net_compatibility(
     if len(protocols) == 1 and not (has_pwr or has_gnd or has_shield):
         drv_noms = [p.electrical.voltage_nom_mv for p in active_pins if _is_driver(p) and p.electrical.voltage_nom_mv is not None]
         rcv_noms = [p.electrical.voltage_nom_mv for p in active_pins if not _is_driver(p) and p.electrical.voltage_nom_mv is not None]
-        if drv_noms and rcv_noms and min(drv_noms) < max(rcv_noms):
+        under_voltage_hit = bool(drv_noms and rcv_noms and min(drv_noms) < max(rcv_noms))
+        if under_voltage_hit:
             findings.append(
                 CompatibilityFinding(
                     severity="S1",
@@ -288,6 +289,7 @@ def evaluate_net_compatibility(
             and all_noms
             and min(all_noms) < max(all_noms)
             and not overvoltage_hit
+            and not under_voltage_hit
         ):
             findings.append(
                 CompatibilityFinding(
