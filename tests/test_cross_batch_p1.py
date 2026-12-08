@@ -18,6 +18,7 @@ from harness.contracts import (
     TerminalRef,
     WorkOrderV2,
 )
+from harness.evidence.role_checks import check_voltage_tolerance
 from harness.evidence.role_confirm import confirm_board_roles
 from harness.io_utils import ConfirmationRequiredV2
 from harness.recheck import recheck_v2
@@ -75,6 +76,27 @@ class MixedSignToleranceTests(unittest.TestCase):
             )
             self.assertTrue(res["ok"], res)
             self.assertIn("-5000", roles.read_text(encoding="utf-8"))
+
+    def test_zero_tolerance_on_positive_rail_is_rejected(self) -> None:
+        # 0 V (GND-like) and negative rails still treat max_tolerant_mv=0 as "unspecified".
+        check_voltage_tolerance(0, 0, loc="GND.1")
+        check_voltage_tolerance(-5000, 0, loc="PWR.2")
+        with self.assertRaises(ConfirmationRequiredV2) as ctx:
+            check_voltage_tolerance(3300, 0, loc="PWR.3")
+        self.assertEqual(ctx.exception.issue.code, "INVALID_ATTRIBUTE")
+
+        # End-to-end: the confirmation path must reject positive rails with zero tolerance.
+        with tempfile.TemporaryDirectory() as tmp:
+            roles = _write_roles(Path(tmp), ["J1,1,RAIL,PWR,TODO,TODO,TODO,TODO,,,SUGGESTED_CONFIRM"])
+            with self.assertRaises(ConfirmationRequiredV2) as e2e_ctx:
+                confirm_board_roles(
+                    roles_path=roles,
+                    confirmations=[{
+                        "connector_ref": "J1", "pin": "1", "role": "source",
+                        "voltage_nom_mv": 3300, "max_tolerant_mv": 0, "current_ma": 100,
+                    }],
+                )
+            self.assertEqual(e2e_ctx.exception.issue.code, "INVALID_ATTRIBUTE")
 
 
 class HostMoveParkTests(unittest.TestCase):
