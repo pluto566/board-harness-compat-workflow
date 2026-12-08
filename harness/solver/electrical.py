@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import replace
 
 from ..contracts import (
     BoardConnectorV2,
@@ -330,6 +331,50 @@ def evaluate_board_pair_hazard(
     )
 
 
+def _joint_y_branch_hazard_findings(
+    workspace: WorkspaceEvidenceV2,
+    order: WorkOrderV2,
+    harness: HarnessTopologyV2,
+    slots: Sequence[tuple[str, str, str, str, str]],
+) -> tuple[CompatibilityFinding, ...]:
+    """Evaluate all multi-end Y branches as ONE simultaneous assembly, not branch-by-branch."""
+    by_end: dict[str, tuple[str, str]] = {}
+    for _host_b, _host_c, board_id, conn_ref, end_id in slots:
+        by_end.setdefault(end_id, (board_id, conn_ref))
+    if len(by_end) <= 1:
+        return ()
+    catalog = workspace.connector_catalog_map()
+    host_conn = workspace.get_board(slots[0][0]).get_connector(slots[0][1])
+    conns = {eid: workspace.get_board(b).get_connector(c) for eid, (b, c) in by_end.items()}
+    return evaluate_assembly_rules(
+        host_connector=host_conn,
+        target_connectors=conns,
+        harness=harness,
+        host_end_id=order.host_end_id,
+        catalog=catalog,
+        board_id="+".join(f"{eid}:{b}.{c}" for eid, (b, c) in sorted(by_end.items())),
+    )
+
+
+def _with_joint_hazard_findings(
+    assessment: HazardAssessment,
+    joint_findings: Sequence[CompatibilityFinding],
+) -> HazardAssessment:
+    """Merge assembly-wide Y-branch findings into one per-target hazard assessment."""
+    extra = tuple(f for f in joint_findings if f not in assessment.findings)
+    if not extra:
+        return assessment
+    findings = assessment.findings + extra
+    sev = max_severity(findings)
+    return replace(
+        assessment,
+        compatible=False,
+        max_severity=sev,
+        hazard_class=hazard_class_from_severity(sev),
+        findings=findings,
+    )
+
+
 def evaluate_wiring_hazards(
     workspace: WorkspaceEvidenceV2,
     order: WorkOrderV2,
@@ -339,40 +384,41 @@ def evaluate_wiring_hazards(
     targets: Sequence[tuple[str, str, str]] | None = None,
 ) -> tuple[HazardAssessment, ...]:
     """Evaluate safety & compatibility hazards across all target slots of an order."""
-    assessments: list[HazardAssessment] = []
+    slots: list[tuple[str, str, str, str, str]] = []
     if targets is not None:
         for board_id, conn_ref, end_id in targets:
-            assessments.append(
-                evaluate_board_pair_hazard(
-                    workspace,
-                    order.host_board_id,
-                    board_id,
-                    harness,
-                    host_connector_ref=order.host_connector_ref,
-                    target_connector_ref=conn_ref,
-                    host_end_id=order.host_end_id,
-                    target_end_id=end_id,
-                    state=state,
+            slots.append((order.host_board_id, order.host_connector_ref, board_id, conn_ref, end_id))
+    else:
+        for target in order.targets:
+            slots.append(
+                (
+                    target.host_board_id or order.host_board_id,
+                    target.host_connector_ref or order.host_connector_ref,
+                    target.board_id,
+                    target.connector_ref,
+                    target.end_id,
                 )
             )
-        return tuple(assessments)
 
-    for target in order.targets:
-        host_b = target.host_board_id or order.host_board_id
-        host_c = target.host_connector_ref or order.host_connector_ref
+    assessments: list[HazardAssessment] = []
+    for host_b, host_c, board_id, conn_ref, end_id in slots:
         assessments.append(
             evaluate_board_pair_hazard(
                 workspace,
                 host_b,
-                target.board_id,
+                board_id,
                 harness,
                 host_connector_ref=host_c,
-                target_connector_ref=target.connector_ref,
+                target_connector_ref=conn_ref,
                 host_end_id=order.host_end_id,
-                target_end_id=target.end_id,
+                target_end_id=end_id,
                 state=state,
             )
         )
+
+    joint_findings = _joint_y_branch_hazard_findings(workspace, order, harness, slots)
+    if joint_findings:
+        assessments = [_with_joint_hazard_findings(a, joint_findings) for a in assessments]
     return tuple(assessments)
 
 

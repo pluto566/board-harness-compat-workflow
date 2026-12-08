@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import functools
 import json
 import os
@@ -103,6 +104,20 @@ def resolve_lceda_exe(lceda_exe: str | Path | None = None) -> str:
     )
 
 
+def _materialize_packaged_script(pkg_res: Any) -> Path:
+    """Return an on-disk script path; zipimport Traversables are copied out of their archive."""
+    if isinstance(pkg_res, os.PathLike):
+        on_disk = Path(pkg_res)
+        if on_disk.is_file():
+            return on_disk.resolve()
+    script_dir = Path(tempfile.mkdtemp(prefix="jlceda-export-script-"))
+    atexit.register(shutil.rmtree, script_dir, True)
+    target = script_dir / Path(str(pkg_res)).name
+    with resources.as_file(pkg_res) as extracted:
+        shutil.copy2(extracted, target)
+    return target.resolve()
+
+
 def locate_export_script(script_path: str | Path | None = None) -> Path:
     """Locate packaged export_board_v2.js or fall back to tools/export_board_v2.js."""
     if script_path is not None:
@@ -112,7 +127,7 @@ def locate_export_script(script_path: str | Path | None = None) -> Path:
         return target.resolve()
     pkg_res = resources.files("harness.adapters.assets").joinpath("export_board_v2.js")
     if pkg_res.is_file():
-        return Path(str(pkg_res)).resolve()
+        return _materialize_packaged_script(pkg_res)
     fallback = Path(__file__).resolve().parents[2] / "tools" / "export_board_v2.js"
     if fallback.is_file():
         return fallback.resolve()

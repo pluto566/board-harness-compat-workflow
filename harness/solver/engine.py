@@ -165,6 +165,7 @@ class StdlibExactBackend:
         any_heuristic_path = False
         budget_exhausted_harnesses: list[str] = []
         y_combo_overflow: YBranchComboLimitExceeded | None = None
+        l3_add_wire_unsupported = False
 
         def _run_l3_bnb(
             stock_item: HarnessTopologyV2,
@@ -173,8 +174,10 @@ class StdlibExactBackend:
             *,
             is_primary_req: bool,
         ) -> None:
-            nonlocal used_level, any_budget_exhausted
+            nonlocal used_level, any_budget_exhausted, l3_add_wire_unsupported
             used_level = "L3"
+            if order.allow_add_wire:
+                l3_add_wire_unsupported = True
             outcome = _solve_l3_constrained_bnb(
                 workspace,
                 order,
@@ -341,11 +344,10 @@ class StdlibExactBackend:
                 optimality_proven=False,
             )
 
-        def _y_combo_downgrade_result(exc: YBranchComboLimitExceeded) -> SolveResultV2:
+        def _l3_downgrade_result(code: str, msg: str) -> SolveResultV2:
             mat = _build_order_matrix(
                 workspace, order, primary_stock, None, None, fallback_verdict="NEEDS_CONFIRMATION"
             )
-            msg = str(exc)
             return SolveResultV2(
                 verdict="NEEDS_CONFIRMATION",
                 snapshot_id=workspace.snapshot_id,
@@ -353,18 +355,22 @@ class StdlibExactBackend:
                 solver_backend=self.name,
                 solver_level="L3",
                 solutions=(),
-                unsat_certificate=None,
                 before_hazards=before_hazards,
-                after_hazards=(),
                 matrix=mat,
-                issues=(IssueV2("Y_BRANCH_COMBO_LIMIT_EXCEEDED", f"{order.order_id}#solver", msg),),
+                issues=(IssueV2(code, f"{order.order_id}#solver", msg),),
                 reason=msg,
-                budget_exhausted=False,
                 optimality_proven=False,
             )
 
         if y_combo_overflow is not None:
-            return _y_combo_downgrade_result(y_combo_overflow)
+            return _l3_downgrade_result("Y_BRANCH_COMBO_LIMIT_EXCEEDED", str(y_combo_overflow))
+
+        if l3_add_wire_unsupported:
+            add_msg = (
+                "order.allow_add_wire=True 且 L2 已升级至 L3，但 L3 精确分支定界暂不支持混线径自动补线；"
+                "为避免虚假 UNSAT 已显式降级为 NEEDS_CONFIRMATION（请人工确认补线方案）"
+            )
+            return _l3_downgrade_result("L3_ADD_WIRE_UNSUPPORTED", add_msg)
 
         # UNSAT: produce structured MUS / Hall witness / ranked MCS diagnostics.
         try:
@@ -377,7 +383,7 @@ class StdlibExactBackend:
                 max_y_branch_combos=max_y_branch_combos,
             )
         except YBranchComboLimitExceeded as exc:
-            return _y_combo_downgrade_result(exc)
+            return _l3_downgrade_result("Y_BRANCH_COMBO_LIMIT_EXCEEDED", str(exc))
         matrix = _build_order_matrix(workspace, order, primary_stock, None, None)
         return SolveResultV2(
             verdict="UNSAT",

@@ -156,6 +156,8 @@ def _solve_l3_constrained_bnb(
     for cs in cav_sets_b[1:]:
         common_b &= set(cs)
     all_b = tuple(c for c in cav_sets_b[0] if c in common_b)
+    empty_a = order.empty_locks_for_end(host_end)
+    empty_b = order.empty_locks_for_end(target_end)
 
     host_cav_specs = host_spec.cavity_map() if host_spec is not None else {}
     target_cav_specs_list = [
@@ -173,8 +175,10 @@ def _solve_l3_constrained_bnb(
 
     prefer_cost = order.cost_model.objective in ("min_cost", "prefer_reuse")
 
-    # Precompute legal (a_cav, b_cav, cost, move_a_flag, move_b_flag) per conductor.
-    domains: list[list[tuple[str, str, int, int, int]]] = []
+    # Precompute legal (a_cav, b_cav_or_None, cost, move_a_flag, move_b_flag) per conductor.
+    # b_cav_or_None == None is an allow_park_wire option: the target terminal is parked and
+    # therefore consumes no target-end crimp slot.
+    domains: list[list[tuple[str, str | None, int, int, int]]] = []
     for cond in conductors:
         a0 = next(t.cavity_id for t in cond.terminals if t.end_id == host_end and not t.parked)
         b0 = next(t.cavity_id for t in cond.terminals if t.end_id == target_end and not t.parked)
@@ -183,9 +187,15 @@ def _solve_l3_constrained_bnb(
         ca = move_cost_for_conductor(order.cost_model, cond, host_end)
         cb = move_cost_for_conductor(order.cost_model, cond, target_end)
 
-        cand_a = (a0,) if lock_a_w else tuple(a for a in all_a if a == a0 or a not in forbidden_a)
-        cand_b = (b0,) if lock_b_w else tuple(b for b in all_b if b == b0 or b not in forbidden_b)
-        opts: list[tuple[str, str, int, int, int]] = []
+        # Empty-locked cavities must be vacant at the end: a locked wire cannot sit
+        # there, and an unlocked wire gets no self-loop on its original cavity.
+        cand_a = () if (lock_a_w and a0 in empty_a) else (
+            (a0,) if lock_a_w else tuple(a for a in all_a if a not in empty_a and (a == a0 or a not in forbidden_a))
+        )
+        cand_b = () if (lock_b_w and b0 in empty_b) else (
+            (b0,) if lock_b_w else tuple(b for b in all_b if b not in empty_b and (b == b0 or b not in forbidden_b))
+        )
+        opts: list[tuple[str, str | None, int, int, int]] = []
         for a in cand_a:
             if max_crimps_a.get(a, 1) <= 0:
                 continue
@@ -199,12 +209,15 @@ def _solve_l3_constrained_bnb(
                     ma = 0 if a == a0 else 1
                     mb = 0 if b == b0 else 1
                     opts.append((a, b, ma * ca + mb * cb, ma, mb))
+        if order.allow_park_wire and move_b and not lock_b_w:
+            # Dual-end only: keep the host terminal in place, park the target terminal.
+            opts.append((a0, None, order.cost_model.park_wire_cost, 0, 0))
         if not opts:
             return L3SearchOutcome(solutions=[], budget_exhausted=False, nodes_visited=0, node_budget=node_budget)
         if prefer_cost:
-            opts.sort(key=lambda x: (x[2], x[3] + x[4], x[0], x[1]))
+            opts.sort(key=lambda x: (x[2], x[3] + x[4], x[0], x[1] or ""))
         else:
-            opts.sort(key=lambda x: (x[3] + x[4], x[2], x[0], x[1]))
+            opts.sort(key=lambda x: (x[3] + x[4], x[2], x[0], x[1] or ""))
         domains.append(opts)
 
     # Order conductors by MRV (smallest domain first) for rapid pruning.
@@ -225,10 +238,10 @@ def _solve_l3_constrained_bnb(
     max_b_moves = order.max_moved_for_end(target_end)
 
     best_key: tuple[int, int] | None = None
-    best_assign: dict[str, tuple[str, str]] | None = None
+    best_assign: dict[str, tuple[str, str] | None] | None = None
     used_a: dict[str, int] = defaultdict(int)
     used_b: dict[str, int] = defaultdict(int)
-    chosen: dict[str, tuple[str, str]] = {}
+    chosen: dict[str, tuple[str, str] | None] = {}
     nodes_visited = 0
     budget_exhausted = False
 
@@ -272,15 +285,19 @@ def _solve_l3_constrained_bnb(
         for a, b, cost, ma, mb in ordered_domains[pos]:
             if budget_exhausted:
                 break
-            if used_a[a] >= max_crimps_a.get(a, 1) or used_b[b] >= max_crimps_b.get(b, 1):
+            if used_a[a] >= max_crimps_a.get(a, 1):
+                continue
+            if b is not None and used_b[b] >= max_crimps_b.get(b, 1):
                 continue
             used_a[a] += 1
-            used_b[b] += 1
-            chosen[cond.conductor_id] = (a, b)
+            if b is not None:
+                used_b[b] += 1
+            chosen[cond.conductor_id] = (a, b) if b is not None else None
             _dfs(pos + 1, cur_cost + cost, cur_ma + ma, cur_mb + mb)
             del chosen[cond.conductor_id]
+            if b is not None:
+                used_b[b] -= 1
             used_a[a] -= 1
-            used_b[b] -= 1
             if budget_exhausted:
                 break
 
