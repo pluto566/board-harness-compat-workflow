@@ -228,8 +228,19 @@ def run_mcp_doctor() -> dict[str, Any]:
 
     tools = by_id.get(7, {}).get("result", {}).get("tools", [])
     ann_keys = {"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"}
-    ann_ok = len(tools) == 15 and all(ann_keys.issubset((t.get("annotations") or {}).keys()) for t in tools)
-    _record("tools/list:15_with_annotations", ann_ok, f"count={len(tools)}, names={[t['name'] for t in tools]}")
+    confirm_tool = next((t for t in tools if t.get("name") == "confirm_board_roles"), {})
+    confirm_props = (confirm_tool.get("inputSchema") or {}).get("properties") or {}
+    has_confirm_file = "confirmations_file" in confirm_props
+    ann_ok = (
+        len(tools) == 15
+        and all(ann_keys.issubset((t.get("annotations") or {}).keys()) for t in tools)
+        and has_confirm_file
+    )
+    _record(
+        "tools/list:15_with_annotations",
+        ann_ok,
+        f"count={len(tools)}, confirmations_file={has_confirm_file}, names={[t['name'] for t in tools]}",
+    )
 
     # 3. Eleven Agent safety capability smoke tests (with wheel/non-source fallback when cases/ is absent)
     has_local_m1 = _has_local_m1_evidence()

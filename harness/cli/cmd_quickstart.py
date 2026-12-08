@@ -15,14 +15,13 @@ from ..adapters.jlceda_export import LcedaExportError, export_jlceda_project
 from ..adapters.parsers import parse_role_table
 from ..evidence import init_workspace_scaffold, load_workspace_manifest, parse_board_spec, validate_safe_output_dir
 from ..evidence.role_confirm import confirm_board_roles
-from ..io_utils import ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json, strict_json_loads, strict_json_object
+from ..io_utils import ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json, strict_json_object
 from ..reporting import export_review_bundle
 from ..solver import diff_board_revisions, finalize_board_diff_report
 from .common import EXIT_ERROR, EXIT_NEEDS_CONFIRMATION, VERDICT_EXIT_CODES, _compute_order_matrix_cells, _emit_error, _emit_json, solve_and_recheck
 
 _JLCEDA_PROJECT_SUFFIXES: frozenset[str] = frozenset({".epro2", ".eprj", ".eprj2", ".eprj3"})
 _EPRJ_SUFFIXES: frozenset[str] = frozenset({".eprj", ".eprj2", ".eprj3"})
-_BENIGN_CONFIRM_META_KEYS: frozenset[str] = frozenset({"schema", "workspace_id", "exported_at", "generated_by"})
 _UNCONFIRMED_STATUSES: frozenset[str] = frozenset({"TODO", "SUGGESTED_CONFIRM"})
 _REQUIRED_ROLE_COLS: tuple[str, ...] = ("protocol", "role", "voltage_nom_mv", "max_tolerant_mv", "current_ma")
 
@@ -111,22 +110,6 @@ def _prepare_board_source(
         kw["board"] = pcb_name
     export_jlceda_project(src_path, export_dir, **kw)
     return export_dir
-
-
-def _load_confirmations_payload(path: Path) -> tuple[list[Any], dict[str, Any]]:
-    if not path.is_file():
-        raise FileNotFoundError(f"未找到确认清单文件: {path}")
-    parsed = strict_json_loads(path.read_text(encoding="utf-8-sig"), str(path))
-    if isinstance(parsed, list):
-        return parsed, {}
-    if isinstance(parsed, dict):
-        schema = parsed.get("schema")
-        if schema is not None and schema != "role-confirmations/1":
-            raise ValueError(f"不支持的确认清单 schema: {schema!r}（仅支持 'role-confirmations/1'）")
-        extra = {k: v for k, v in parsed.items() if k != "confirmations" and k not in _BENIGN_CONFIRM_META_KEYS}
-        items = parsed.get("confirmations")
-        return ([] if items is None else (items if isinstance(items, list) else [items])), extra
-    raise ValueError(f"{path} 必须为 JSON 数组或 role-confirmations/1 对象")
 
 
 def _is_row_pending(row: dict[str, str]) -> bool:
@@ -219,8 +202,11 @@ def _cmd_diff_epro2(args: argparse.Namespace) -> int:
         )
 
     if args.confirmations:
-        items, extra = _load_confirmations_payload(Path(args.confirmations))
-        confirm_board_roles(confirmations=items, workspace_path=ws_manifest, bind_workspace=True, extra_args=extra or None)
+        confirm_board_roles(
+            confirmations_file=Path(args.confirmations),
+            workspace_path=ws_manifest,
+            bind_workspace=True,
+        )
 
     board_statuses, total_pending = _audit_workspace_roles(ws_manifest)
     editor_html = ws_dir / "roles_editor.html"

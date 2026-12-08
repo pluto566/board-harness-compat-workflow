@@ -103,7 +103,11 @@ class U2DiffEpro2Tests(unittest.TestCase):
             self.assertEqual(d1["verdict"], "NEEDS_CONFIRMATION")
             self.assertEqual(d1["status"], "NEEDS_CONFIRMATION")
             self.assertTrue(Path(d1["workspace_manifest"]).is_file())
-            self.assertTrue(d1["roles_editor_html"].endswith("roles_editor.html"))
+            editor_html = out_dir / "workspace" / "roles_editor.html"
+            self.assertEqual(Path(d1["roles_editor_html"]).resolve(), editor_html.resolve())
+            self.assertTrue(editor_html.is_file(), "Missing roles_editor.html in out_dir/workspace/")
+            editor_text = editor_html.read_text(encoding="utf-8")
+            self.assertIn("role-confirmations/1", editor_text)
             self.assertGreater(d1["pending_count"], 0)
             self.assertIn("--confirmations", d1["next_command"])
 
