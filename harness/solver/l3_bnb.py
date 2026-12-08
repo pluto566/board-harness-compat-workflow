@@ -209,7 +209,7 @@ def _solve_l3_constrained_bnb(
                     ma = 0 if a == a0 else 1
                     mb = 0 if b == b0 else 1
                     opts.append((a, b, ma * ca + mb * cb, ma, mb))
-        if order.allow_park_wire and move_b and not lock_b_w:
+        if order.allow_park_wire and move_b and not lock_b_w and a0 not in empty_a:
             # Dual-end only: keep the host terminal in place, park the target terminal.
             opts.append((a0, None, order.cost_model.park_wire_cost, 0, 0))
         if not opts:

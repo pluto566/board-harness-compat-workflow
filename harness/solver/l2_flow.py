@@ -255,7 +255,7 @@ def _solve_l2_dual_or_flow(
             flow_edges.append((w_off + i, g_off + g, 1, edge_cost))
             flow_lbs.append(0)
 
-        if order.allow_park_wire and not lock_b_w:
+        if order.allow_park_wire and not lock_b_w and a0 not in empty_a:
             w_to_park_idx[i] = len(flow_edges)
             flow_edges.append((w_off + i, park_node, 1, order.cost_model.park_wire_cost))
             flow_lbs.append(0)
