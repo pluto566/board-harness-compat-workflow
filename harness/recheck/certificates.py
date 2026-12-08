@@ -16,12 +16,8 @@ from ..contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
-from .rules import (
-    RecheckErrorV2,
-    _rc_is_nc,
-    _rc_pair_ok,
-    _rc_pin_matches_signals,
-)
+from .rules import RecheckErrorV2, _rc_is_nc, _rc_pair_ok, _rc_pin_matches_signals
+from .span_check import _rc_check_move_span, _rc_span_ok
 
 
 def _rc_move_cost(order: WorkOrderV2, cond: ConductorV2, end_id: str) -> int:
@@ -191,6 +187,7 @@ def _rc_verify_moves_locks_cost(
                     raise RecheckErrorV2(f"锁定/受保护导线 {cid} 在 {eid} 端违规移动 ({ot.cavity_id}->{nt.cavity_id})")
                 if nt.cavity_id in forb_dest:
                     raise RecheckErrorV2(f"导线 {cid} 违规移入锁定/受保护/空锁孔位 {eid}:{nt.cavity_id}")
+                _rc_check_move_span(order, old_c, eid, ot.cavity_id, nt.cavity_id, host_conn, by_end_conns, stock, catalog)
                 moved += 1
                 moves_by_end[eid] += 1
                 recomputed_cost += _rc_move_cost(order, old_c, eid)
@@ -323,6 +320,8 @@ def _rc_verify_dual_certificate(
                 if cand_cav in empty_locks:  # mirror L1: no edge, including the original cavity
                     continue
                 if cand_cav != orig_cav and cand_cav in forb_dest:
+                    continue
+                if not _rc_span_ok(cond, order, orig_cav, cand_cav, is_host_movable, host_spec, target_conns, parsed_right, catalog):
                     continue
                 if is_host_movable:
                     hp = host_conn.pin_by_cavity(cand_cav)

@@ -42,6 +42,7 @@ class ConductorV2(_ContractBase):
     repin_cost_weight: int = 100
     wire_color: str = ""
     signal_hint: str = ""
+    max_cavity_span: int | None = None
 
     def __post_init__(self) -> None:
         _check_non_empty_str("conductor_id", self.conductor_id)
@@ -51,6 +52,7 @@ class ConductorV2(_ContractBase):
         _check_int("rated_current_ma", self.rated_current_ma, min_value=0)
         _check_int("length_mm", self.length_mm, min_value=0)
         _check_int("repin_cost_weight", self.repin_cost_weight, min_value=0)
+        _check_opt_int("max_cavity_span", self.max_cavity_span, min_value=0)
 
     @property
     def is_floating(self) -> bool:

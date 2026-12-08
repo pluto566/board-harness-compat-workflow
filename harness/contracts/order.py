@@ -163,6 +163,8 @@ class WorkOrderV2(_ContractBase):
     allow_fix_miswired_protected: bool = False
     max_moved: int | None = None
     max_moved_by_end: tuple[tuple[str, int], ...] = ()
+    max_cavity_span: int | None = None
+    repin_mode: str = "reuse_terminal"
     allow_add_wire: bool = False
     allow_park_wire: bool = False
     allow_rehouse: bool = False
@@ -185,6 +187,8 @@ class WorkOrderV2(_ContractBase):
             ("specific", "candidate_pool", "auto_select", "new_build_allowed"),
         )
         _check_opt_int("max_moved", self.max_moved, min_value=0)
+        _check_opt_int("max_cavity_span", self.max_cavity_span, min_value=0)
+        _check_choice("repin_mode", self.repin_mode, ("reuse_terminal", "recrimp_new"))
         _check_int("top_k", self.top_k, min_value=1)
         seen: set[str] = set()
         for end_id, limit in self.max_moved_by_end:

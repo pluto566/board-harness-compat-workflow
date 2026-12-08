@@ -125,25 +125,25 @@ h3 {
 .badge-pass {
   background: var(--pass-bg);
   color: var(--pass-fg);
-  border-color: var(--pass-border);
+  border: 1.5px solid var(--pass-fg);
 }
 
 .badge-repin {
   background: var(--repin-bg);
   color: var(--repin-fg);
-  border-color: var(--repin-border);
+  border: 1.5px solid var(--repin-fg);
 }
 
 .badge-unsat {
   background: var(--unsat-bg);
   color: var(--unsat-fg);
-  border-color: var(--unsat-border);
+  border: 2px double var(--unsat-strong);
 }
 
 .badge-warn {
   background: var(--warn-bg);
   color: var(--warn-fg);
-  border-color: var(--warn-border);
+  border: 1.5px dashed var(--warn-fg);
 }
 
 .badge-info {
@@ -180,22 +180,22 @@ header + .card {
 }
 
 .stop-box {
-  border: 2px solid var(--unsat-strong);
-  border-left: 5px solid #b91c1c;
+  border: 3px double var(--unsat-strong);
+  border-left: 6px solid #b91c1c;
   background: var(--unsat-bg);
   color: #7f1d1d;
 }
 
 .hazard-box {
-  border: 1px solid var(--unsat-border);
-  border-left: 5px solid var(--unsat-strong);
+  border: 1.5px dashed var(--unsat-strong);
+  border-left: 6px solid var(--unsat-strong);
   background: #fff5f5;
   color: var(--text-primary);
 }
 
 .prohibit-box {
-  border: 2px solid #b91c1c;
-  border-left: 5px solid var(--unsat-fg);
+  border: 3px double #b91c1c;
+  border-left: 6px solid var(--unsat-fg);
   background: var(--unsat-bg);
   color: var(--text-primary);
 }
@@ -319,6 +319,7 @@ code {
 .sev-s0 {
   background: var(--unsat-strong);
   color: #ffffff;
+  border: 2px solid #7f1d1d;
 }
 
 .sev-s1 {
@@ -483,8 +484,17 @@ tr[data-pair-idx] td {
   background: var(--pass-bg);
 }
 
+.row-pass td:first-child {
+  box-shadow: inset 5px 0 0 var(--pass-fg);
+}
+
 .row-fail td {
   background: var(--unsat-bg);
+  border-style: dashed;
+}
+
+.row-fail td:first-child {
+  box-shadow: inset 5px 0 0 var(--unsat-strong);
 }
 
 tr.row-fail[data-step-row] td:first-child {
@@ -631,13 +641,57 @@ tr.row-fail[data-step-row] td:first-child {
 .judge-pass:has(input:checked) {
   background: var(--pass-bg);
   color: var(--pass-fg);
-  box-shadow: inset 0 0 0 1px var(--pass-border);
+  border: 2px solid var(--pass-fg);
 }
 
 .judge-fail:has(input:checked) {
   background: var(--unsat-bg);
   color: var(--unsat-fg);
-  box-shadow: inset 0 0 0 1px var(--unsat-border);
+  border: 2px dashed var(--unsat-strong);
+}
+
+.recrimp-bom-box,
+.recrimp-step-banner {
+  margin: 12px 0;
+}
+
+.lcsc-bom-box,
+.csv-paste-panel {
+  margin: 12px 0;
+  padding: 12px 14px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.lcsc-bom-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lcsc-bom-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lcsc-bom-text {
+  font-family: var(--font-mono);
+}
+
+.csv-paste-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.csv-paste-row .rc-textarea {
+  flex: 1 1 280px;
 }
 
 .fault-panel {
@@ -871,6 +925,11 @@ tr.row-fail[data-step-row] td:first-child {
 }
 
 @media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
   body {
     background: #ffffff;
     padding: 0;
@@ -889,6 +948,21 @@ tr.row-fail[data-step-row] td:first-child {
 
   .table-wrap {
     overflow: visible;
+  }
+
+  section.card {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  h2,
+  h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  thead {
+    display: table-header-group;
   }
 
   .view-pair,

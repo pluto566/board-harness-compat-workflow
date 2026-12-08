@@ -92,6 +92,7 @@ def _parse_candidate_dict(data: dict[str, Any], source: str) -> CandidateWiringV
                 repin_cost_weight=c.get("repin_cost_weight", 100),
                 wire_color=c.get("wire_color", ""),
                 signal_hint=c.get("signal_hint", ""),
+                max_cavity_span=c.get("max_cavity_span"),
             )
             for c in topo_raw["conductors"]
         )

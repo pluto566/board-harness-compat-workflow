@@ -192,10 +192,23 @@ def build_work_order_v2(
             issues.append(IssueV2("MOVE_SCOPE", f"{source}#movable_ends", f"未知改针端别 {bad_ends}，可用端别为 {sorted(valid_ends)}"))
         movable_ends = frozenset(normalized_ends)
 
-    # 5. Move limits
+    # 5. Move limits & process constraints
     max_moved = state.get("max_moved")
     if max_moved is not None and (not is_exact_int(max_moved) or max_moved < 0):
         issues.append(IssueV2("MOVE_LIMIT", f"{source}#max_moved", "全局移动上限须为非负整数"))
+    max_cavity_span = state.get("max_cavity_span")
+    if max_cavity_span is not None and (not is_exact_int(max_cavity_span) or max_cavity_span < 0):
+        issues.append(IssueV2("MOVE_LIMIT", f"{source}#max_cavity_span", "最大跨孔距离上限须为非负整数"))
+    raw_repin_mode = state.get("repin_mode")
+    repin_mode = "reuse_terminal" if raw_repin_mode is None else raw_repin_mode
+    if repin_mode not in ("reuse_terminal", "recrimp_new"):
+        issues.append(
+            IssueV2(
+                "REPIN_MODE",
+                f"{source}#repin_mode",
+                f"不支持的改针模式 {repin_mode!r}，可选: reuse_terminal / recrimp_new",
+            )
+        )
     by_end_pairs: list[tuple[str, int]] = []
     for item in state.get("max_moved_by_end", ()):
         eid = str(item["end_id"]).strip().upper()
@@ -338,6 +351,8 @@ def build_work_order_v2(
         protected_signals=protected,
         max_moved=max_moved,
         max_moved_by_end=tuple(by_end_pairs),
+        max_cavity_span=max_cavity_span,
+        repin_mode=repin_mode,
         allow_add_wire=bool(cpref.get("allow_add_wire", False)),
         allow_park_wire=bool(cpref.get("allow_park_wire", False)),
         allow_rehouse=bool(cpref.get("allow_rehouse", False)),

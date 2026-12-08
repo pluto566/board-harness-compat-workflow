@@ -42,6 +42,20 @@
   </div>
   <label class="ctrl"><span>目标板卡版本</span><select id="sel-board">__BOARD_OPTS__</select></label>
   __SOL_SELECTOR__
+  <label class="ctrl ctrl-toggle"><input type="checkbox" id="chk-diff-only"><span>仅显示变动导线（Diff Only）</span></label>
+  <div class="ctrl">
+    <span>信号分组</span>
+    <div class="seg" id="signal-filter-group">
+      <button type="button" data-sig="ALL" class="active">全部</button>
+      <button type="button" data-sig="PWR">PWR</button>
+      <button type="button" data-sig="GND">GND</button>
+      <button type="button" data-sig="UART">UART</button>
+      <button type="button" data-sig="I2C">I2C</button>
+      <button type="button" data-sig="SPI">SPI</button>
+      <button type="button" data-sig="CAN_DIFF">CAN/DIFF</button>
+      <button type="button" data-sig="OTHER">OTHER</button>
+    </div>
+  </div>
   <button type="button" class="btn btn-print" id="btn-print">打印视图</button>
 </div>
 

@@ -15,6 +15,7 @@ from ..contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
+from .cavity_span import cavity_within_span, effective_cavity_span_limit
 from .common import (
     _apply_single_end_assignment,
     _assembly_findings_for_targets,
@@ -52,6 +53,7 @@ def _build_l1_bipartite(
     """Build sparse bipartite matching instance for a single movable/fixed end."""
     catalog = workspace.connector_catalog_map()
     host_spec = catalog.get(host_conn.part_number)
+    target_specs = tuple(catalog.get(tc.part_number) for tc in target_conns)
     end_allowed = ignore_soft_policy or (movable_end in order.movable_ends)
 
     if ignore_soft_policy:
@@ -112,6 +114,8 @@ def _build_l1_bipartite(
             other_cav = host_term.cavity_id
 
         wire_locked = (not end_allowed) or (cond.conductor_id in locked_conds)
+        eff_limit = None if ignore_soft_policy else effective_cavity_span_limit(cond, order)
+        span_specs = (host_spec,) if is_host_movable else target_specs
         unit_move_cost = move_cost_for_conductor(order.cost_model, cond, movable_end)
 
         for v, cand_cav in enumerate(right_cavs):
@@ -122,6 +126,10 @@ def _build_l1_bipartite(
             if cand_cav in empty_locks:
                 continue
             if cand_cav != orig_cav and cand_cav in forbidden_dest:
+                continue
+            if cand_cav != orig_cav and not cavity_within_span(
+                orig_cav, cand_cav, span_specs, right_cavs, eff_limit
+            ):
                 continue
 
             if is_host_movable:

@@ -21,6 +21,12 @@ from .sop_continuity import (
     render_continuity_alert_html,
     resolve_continuity_status,
 )
+from .sop_html_blocks import (
+    render_csv_paste_panel,
+    render_lcsc_bom_copy_block,
+    render_recrimp_bom_block,
+    render_recrimp_steps_banner,
+)
 from .sop_planner import ReworkStep, _build_sop_context
 from .sop_views import render_mini_view_svg as _render_mini_view_svg
 
@@ -46,6 +52,8 @@ def render_rework_sop_html(
     before_hazards: list[HazardAssessment] = ctx["before_hazards"]
     after_hazards: list[HazardAssessment] = ctx["after_hazards"]
     locked_rows: list[dict[str, str]] = ctx["locked_rows"]
+    recrimp_summary: dict[str, Any] = ctx["recrimp_summary"]
+    lcsc_bom_items: list[dict[str, str]] = ctx["lcsc_bom_items"]
     receipt: dict[str, Any] = build_continuity_receipt_template(workspace, order, solve_result)
     esc = html.escape
 
@@ -223,8 +231,9 @@ def render_rework_sop_html(
             if any(st.awg_mismatch_warning for st in steps)
             else ""
         )
+        recrimp_step_banner = render_recrimp_steps_banner(recrimp_summary)
         steps_html = (
-            f"{awg_banner}"
+            f"{recrimp_step_banner}{awg_banner}"
             '<div class="table-wrap"><table><thead><tr><th>步序</th><th>完成</th><th>端别</th><th>环/链分组</th><th>阶段</th>'
             "<th>导线</th><th>线规 / 压接端子</th><th>源孔</th><th>目标孔</th><th>防错检查要点</th></tr></thead>"
             f"<tbody>{step_trs}</tbody></table></div>"
@@ -247,8 +256,8 @@ def render_rework_sop_html(
         f"<input type='text' inputmode='numeric' class='pair-res' data-pair-idx='{idx}' placeholder='整数 mΩ' aria-label='实测阻值 {esc(p['conductor_id'])} {esc(p['end_a'])}:{esc(p['cavity_a'])}'>"
         f"<span class='res-unit'>m&Omega;</span></div><div class='field-err no-print' data-pair-err='{idx}'></div></td>"
         f"<td class='chk judge-td'><div class='judge-seg'>"
-        f"<label class='judge-pill judge-pass'><input type='radio' name='pair-judge-{idx}' value='pass' class='pair-judge' data-pair-idx='{idx}'> PASS</label>"
-        f"<label class='judge-pill judge-fail'><input type='radio' name='pair-judge-{idx}' value='fail' class='pair-judge' data-pair-idx='{idx}'> FAIL</label>"
+        f"<label class='judge-pill judge-pass'><input type='radio' name='pair-judge-{idx}' value='pass' class='pair-judge' data-pair-idx='{idx}'> ✓ PASS</label>"
+        f"<label class='judge-pill judge-fail'><input type='radio' name='pair-judge-{idx}' value='fail' class='pair-judge' data-pair-idx='{idx}'> ✕ FAIL</label>"
         f"</div></td></tr>"
         for idx, p in enumerate(receipt["pairs"])
     ) or "<tr><td colspan='8' class='muted'>无可测端子对。</td></tr>"
@@ -299,6 +308,8 @@ def render_rework_sop_html(
       <thead><tr><th>导线号</th><th>拓扑</th><th>线色</th><th>线规</th><th>载流</th><th>线长</th><th>目标端头连接</th></tr></thead>
       <tbody>{wire_rows}</tbody>
     </table></div>
+    {render_recrimp_bom_block(recrimp_summary)}
+    {render_lcsc_bom_copy_block(lcsc_bom_items)}
   </section>
 
   <section class="card">
@@ -329,6 +340,7 @@ def render_rework_sop_html(
       <label class="rc-field"><span>万用表/夹具 (instrument)</span><input type="text" id="rc-instrument" class="rc-input" value="{esc(receipt['instrument'])}" placeholder="必填：仪表型号/编号"></label>
       <label class="rc-field"><span>最大导通阈值 (m&Omega;)</span><input type="text" inputmode="numeric" id="rc-max-res" class="rc-input" value="{esc(str(receipt['max_resistance_mohm']))}"><span class="field-err no-print" id="rc-max-res-err"></span></label>
     </div>
+    {render_csv_paste_panel()}
     <div class="table-wrap"><table>
       <thead><tr><th>#</th><th>导线</th><th>线色</th><th>A 端孔位</th><th>B/分支端孔位</th><th>信号提示</th><th>实测阻值</th><th>判定</th></tr></thead>
       <tbody>{cont_trs}</tbody>
@@ -357,6 +369,7 @@ def render_rework_sop_html(
       <button type="button" class="btn btn-secondary" id="btn-mark-all-pass">全部标为 PASS</button>
       <button type="button" class="btn btn-primary" id="btn-export-receipt">一键导出导通回执 JSON (continuity-receipt/1)</button>
       <button type="button" class="btn btn-secondary" id="btn-copy-receipt">复制 JSON</button>
+      <button type="button" class="btn btn-secondary" id="btn-reset-draft">重置暂存</button>
     </div>
     <div id="rc-feedback" class="rc-feedback no-print" role="status" aria-live="polite"></div>
     <details id="rc-preview-details" class="rc-preview no-print">

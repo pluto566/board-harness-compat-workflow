@@ -14,6 +14,113 @@
   }
 
   var extraShortPairs = [];
+  var DRAFT_KEY = "harness_sop_draft_v1:" + String(TEMPLATE.order_id || "") + ":" + String(TEMPLATE.snapshot_id || "");
+
+  function readDraft() {
+    try {
+      if (!window.localStorage) return null;
+      var raw = window.localStorage.getItem(DRAFT_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function saveDraft() {
+    try {
+      if (!window.localStorage) return;
+      var stepChecks = {};
+      document.querySelectorAll(".step-check").forEach(function(chk) {
+        stepChecks[chk.getAttribute("data-step") || ""] = Boolean(chk.checked);
+      });
+      var postChecks = {};
+      document.querySelectorAll(".post-check").forEach(function(chk) {
+        postChecks[chk.getAttribute("data-post-idx") || ""] = Boolean(chk.checked);
+      });
+      var pairRes = {};
+      document.querySelectorAll(".pair-res").forEach(function(inp) {
+        pairRes[inp.getAttribute("data-pair-idx") || ""] = String(inp.value || "");
+      });
+      var pairJudge = {};
+      document.querySelectorAll(".pair-judge:checked").forEach(function(r) {
+        pairJudge[r.getAttribute("data-pair-idx") || ""] = String(r.value || "");
+      });
+      var payload = {
+        stepChecks: stepChecks,
+        postChecks: postChecks,
+        measurement_id: byId("rc-measurement-id") ? byId("rc-measurement-id").value : "",
+        measured_at: byId("rc-measured-at") ? byId("rc-measured-at").value : "",
+        operator: byId("rc-operator") ? byId("rc-operator").value : "",
+        instrument: byId("rc-instrument") ? byId("rc-instrument").value : "",
+        max_res: byId("rc-max-res") ? byId("rc-max-res").value : "",
+        extraOpen: byId("rc-extra-open-faults") ? byId("rc-extra-open-faults").value : "",
+        shortFaults: byId("rc-short-faults") ? byId("rc-short-faults").value : "",
+        pairRes: pairRes,
+        pairJudge: pairJudge,
+        extraShortPairs: extraShortPairs
+      };
+      window.localStorage.setItem(DRAFT_KEY, JSON.stringify(payload));
+    } catch (err) {
+      // Ignore storage errors under restricted file:// or sandboxed origins.
+    }
+  }
+
+  function applyDraft(draft) {
+    if (!draft || typeof draft !== "object") return;
+    if (draft.stepChecks && typeof draft.stepChecks === "object") {
+      document.querySelectorAll(".step-check").forEach(function(chk) {
+        var k = chk.getAttribute("data-step") || "";
+        if (Object.prototype.hasOwnProperty.call(draft.stepChecks, k)) {
+          chk.checked = Boolean(draft.stepChecks[k]);
+        }
+      });
+    }
+    if (draft.postChecks && typeof draft.postChecks === "object") {
+      document.querySelectorAll(".post-check").forEach(function(chk) {
+        var k = chk.getAttribute("data-post-idx") || "";
+        if (Object.prototype.hasOwnProperty.call(draft.postChecks, k)) {
+          chk.checked = Boolean(draft.postChecks[k]);
+        }
+      });
+    }
+    var fieldMap = [
+      ["rc-measurement-id", "measurement_id"],
+      ["rc-measured-at", "measured_at"],
+      ["rc-operator", "operator"],
+      ["rc-instrument", "instrument"],
+      ["rc-max-res", "max_res"],
+      ["rc-extra-open-faults", "extraOpen"],
+      ["rc-short-faults", "shortFaults"]
+    ];
+    fieldMap.forEach(function(pair) {
+      var el = byId(pair[0]);
+      if (el && typeof draft[pair[1]] === "string") {
+        el.value = draft[pair[1]];
+      }
+    });
+    if (draft.pairRes && typeof draft.pairRes === "object") {
+      document.querySelectorAll(".pair-res").forEach(function(inp) {
+        var k = inp.getAttribute("data-pair-idx") || "";
+        if (Object.prototype.hasOwnProperty.call(draft.pairRes, k)) {
+          inp.value = String(draft.pairRes[k] || "");
+        }
+      });
+    }
+    if (draft.pairJudge && typeof draft.pairJudge === "object") {
+      Object.keys(draft.pairJudge).forEach(function(k) {
+        var val = draft.pairJudge[k];
+        if (val === "pass" || val === "fail") {
+          var r = document.querySelector('.pair-judge[data-pair-idx="' + k + '"][value="' + val + '"]');
+          if (r) r.checked = true;
+        }
+      });
+    }
+    if (Array.isArray(draft.extraShortPairs)) {
+      extraShortPairs = draft.extraShortPairs.filter(function(sp) {
+        return sp && sp.end_a && sp.cavity_a && sp.end_b && sp.cavity_b;
+      });
+    }
+  }
 
   function byId(id) {
     return document.getElementById(id);
@@ -448,7 +555,154 @@
     var radios = document.querySelectorAll('.pair-judge[value="pass"]');
     radios.forEach(function(r) { r.checked = true; });
     refreshLiveSummary();
+    saveDraft();
     showFeedback("info", "\u5df2\u5c06\u5168\u90e8 " + radios.length + " \u6761\u7aef\u5b50\u5bf9\u6807\u8bb0\u4e3a PASS\uff08\u8bf7\u786e\u8ba4\u64cd\u4f5c\u5458\u3001\u4eea\u8868\u4e0e\u5b9e\u6d4b\u963b\u503c\u540e\u5bfc\u51fa\uff09\u3002");
+  }
+
+  function handleResetDraft() {
+    try {
+      if (window.localStorage) {
+        window.localStorage.removeItem(DRAFT_KEY);
+      }
+    } catch (err) {
+      // Ignore storage errors.
+    }
+    document.querySelectorAll(".step-check, .post-check").forEach(function(chk) {
+      chk.checked = false;
+    });
+    document.querySelectorAll(".pair-res").forEach(function(inp) {
+      inp.value = "";
+      inp.classList.remove("input-invalid");
+    });
+    document.querySelectorAll(".pair-judge").forEach(function(r) {
+      r.checked = false;
+    });
+    if (byId("rc-measurement-id")) byId("rc-measurement-id").value = String(TEMPLATE.measurement_id || "");
+    if (byId("rc-measured-at")) byId("rc-measured-at").value = utcNowIso();
+    if (byId("rc-operator")) byId("rc-operator").value = String(TEMPLATE.operator || "");
+    if (byId("rc-instrument")) byId("rc-instrument").value = String(TEMPLATE.instrument || "");
+    if (byId("rc-max-res")) byId("rc-max-res").value = String(TEMPLATE.max_resistance_mohm || 500);
+    if (byId("rc-extra-open-faults")) byId("rc-extra-open-faults").value = "";
+    if (byId("rc-short-faults")) byId("rc-short-faults").value = "";
+    extraShortPairs = [];
+    renderShortPairsList();
+    updateStepProgress();
+    updatePostChecks();
+    refreshLiveSummary();
+    showFeedback("info", "\u5df2\u6e05\u9664\u672c\u5730\u6682\u5b58\u5e76\u91cd\u7f6e\u70b9\u68c0\u8868\u5355\u3002");
+  }
+
+  function handleCopyLcscBom() {
+    var box = byId("lcsc-bom-text");
+    var fb = byId("lcsc-copy-feedback");
+    if (!box) return;
+    var text = String(box.value || "");
+    function setMsg(msg) {
+      if (fb) fb.textContent = msg;
+    }
+    if (window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard.writeText(text).then(function() {
+        setMsg("\u5df2\u590d\u5236\u5230\u526a\u8d34\u677f");
+      }, function() {
+        setMsg(fallbackCopyText(text) ? "\u5df2\u590d\u5236\u5230\u526a\u8d34\u677f" : "\u8bf7\u624b\u52a8 Ctrl+C \u590d\u5236");
+      });
+      return;
+    }
+    if (fallbackCopyText(text)) {
+      setMsg("\u5df2\u590d\u5236\u5230\u526a\u8d34\u677f");
+    } else {
+      box.focus();
+      box.select();
+      setMsg("\u8bf7\u6309 Ctrl+C \u590d\u5236");
+    }
+  }
+
+  function normEndCavToken(tok) {
+    var m = /^([A-Za-z0-9_-]+)[:.]([A-Za-z0-9_-]+)$/.exec(String(tok || "").trim());
+    return m ? (m[1].toUpperCase() + ":" + m[2]) : null;
+  }
+
+  function parseResistanceCell(raw) {
+    var cleaned = String(raw || "").trim().replace(/\s*(?:m\u03A9|mohm|\u03A9)$/i, "");
+    return parseStrictNonNegInt(cleaned);
+  }
+
+  function handleApplyCsvRes() {
+    var ta = byId("rc-paste-csv");
+    if (!ta) return;
+    var lines = splitLines(ta.value);
+    if (!lines.length) {
+      showFeedback("err", "\u8bf7\u5148\u7c98\u8d34 CSV \u6216\u5236\u8868\u7b26\u963b\u503c\u6570\u636e\u3002");
+      return;
+    }
+    var pairs = TEMPLATE.pairs || [];
+    var maxRes = getMaxResInfo().value;
+    var filled = 0;
+    var unmatched = [];
+
+    lines.forEach(function(line) {
+      var cols = line.split(/[\t,;]+/).map(function(c) { return c.trim(); }).filter(function(c) { return c.length > 0; });
+      if (cols.length < 2) {
+        unmatched.push(line);
+        return;
+      }
+      var resInfo = parseResistanceCell(cols[cols.length - 1]);
+      if (!resInfo.ok || resInfo.empty || resInfo.value === null) {
+        if (/^(#|id|\u5e8f\u53f7|\u5bfc\u7ebf|wire|conductor|end)/i.test(cols[0])) return;
+        unmatched.push(line);
+        return;
+      }
+      var matchedIndices = [];
+      if (cols.length >= 3) {
+        var ec1 = normEndCavToken(cols[0]);
+        var ec2 = normEndCavToken(cols[1]);
+        if (ec1 && ec2) {
+          pairs.forEach(function(p, idx) {
+            var pa = String(p.end_a || "").toUpperCase() + ":" + String(p.cavity_a || "");
+            var pb = String(p.end_b || "").toUpperCase() + ":" + String(p.cavity_b || "");
+            if ((pa === ec1 && pb === ec2) || (pa === ec2 && pb === ec1)) {
+              matchedIndices.push(idx);
+            }
+          });
+        }
+      }
+      if (!matchedIndices.length) {
+        var keyUpper = cols[0].toUpperCase();
+        pairs.forEach(function(p, idx) {
+          if (String(p.conductor_id || "").toUpperCase() === keyUpper) {
+            matchedIndices.push(idx);
+          }
+        });
+      }
+      if (!matchedIndices.length && /^\d+$/.test(cols[0])) {
+        var rowNum = Number(cols[0]);
+        if (rowNum >= 1 && rowNum <= pairs.length) {
+          matchedIndices.push(rowNum - 1);
+        }
+      }
+      if (!matchedIndices.length) {
+        unmatched.push(line);
+        return;
+      }
+      matchedIndices.forEach(function(idx) {
+        var inp = document.querySelector('.pair-res[data-pair-idx="' + idx + '"]');
+        if (inp) inp.value = String(resInfo.value);
+        var judgeVal = resInfo.value <= maxRes ? "pass" : "fail";
+        var radio = document.querySelector('.pair-judge[data-pair-idx="' + idx + '"][value="' + judgeVal + '"]');
+        if (radio) radio.checked = true;
+        filled += 1;
+      });
+    });
+
+    refreshLiveSummary();
+    saveDraft();
+    if (filled > 0) {
+      var msg = "\u5df2\u89e3\u6790\u5e76\u586b\u5165 " + filled + " \u6761\u5b9e\u6d4b\u963b\u503c\u5e76\u81ea\u52a8\u5224\u5b9a PASS/FAIL";
+      if (unmatched.length) msg += "\uff08" + unmatched.length + " \u884c\u672a\u5339\u914d\uff09";
+      showFeedback("ok", msg);
+    } else {
+      showFeedback("err", "\u672a\u80fd\u5339\u914d\u4efb\u4f55\u7aef\u5b50\u5bf9\uff0c\u8bf7\u68c0\u67e5 CSV/\u5236\u8868\u7b26\u683c\u5f0f\u3002");
+    }
   }
 
   function handleAddShortPair() {
@@ -482,10 +736,16 @@
     if (resEl) resEl.value = "";
     renderShortPairsList();
     refreshLiveSummary();
+    saveDraft();
     showFeedback("info", "\u5df2\u6dfb\u52a0\u77ed\u8def\u7aef\u5b50\u5bf9 " + ea + ":" + ca + " \u2194 " + eb + ":" + cb + "\u3002");
   }
 
   function init() {
+    var draft = readDraft();
+    if (draft) {
+      applyDraft(draft);
+    }
+
     var measuredAtEl = byId("rc-measured-at");
     if (measuredAtEl) {
       var cur = String(measuredAtEl.value || "").trim();
@@ -495,21 +755,38 @@
     }
 
     document.querySelectorAll(".step-check").forEach(function(chk) {
-      chk.addEventListener("change", updateStepProgress);
+      chk.addEventListener("change", function() {
+        updateStepProgress();
+        saveDraft();
+      });
     });
     document.querySelectorAll(".post-check").forEach(function(chk) {
-      chk.addEventListener("change", updatePostChecks);
+      chk.addEventListener("change", function() {
+        updatePostChecks();
+        saveDraft();
+      });
     });
     document.querySelectorAll(".pair-res").forEach(function(inp) {
-      inp.addEventListener("input", refreshLiveSummary);
+      inp.addEventListener("input", function() {
+        refreshLiveSummary();
+        saveDraft();
+      });
     });
     document.querySelectorAll(".pair-judge").forEach(function(r) {
-      r.addEventListener("change", refreshLiveSummary);
+      r.addEventListener("change", function() {
+        refreshLiveSummary();
+        saveDraft();
+      });
     });
 
     ["rc-max-res", "rc-extra-open-faults", "rc-short-faults"].forEach(function(id) {
       var el = byId(id);
-      if (el) el.addEventListener("input", refreshLiveSummary);
+      if (el) {
+        el.addEventListener("input", function() {
+          refreshLiveSummary();
+          saveDraft();
+        });
+      }
     });
     ["rc-measurement-id", "rc-measured-at", "rc-operator", "rc-instrument"].forEach(function(id) {
       var el = byId(id);
@@ -518,6 +795,7 @@
           if (String(el.value || "").trim()) {
             el.classList.remove("input-invalid");
           }
+          saveDraft();
         });
       }
     });
@@ -527,6 +805,7 @@
       btnNow.addEventListener("click", function() {
         measuredAtEl.value = utcNowIso();
         measuredAtEl.classList.remove("input-invalid");
+        saveDraft();
       });
     }
     var btnAllPass = byId("btn-mark-all-pass");
@@ -535,6 +814,12 @@
     if (btnExport) btnExport.addEventListener("click", handleExport);
     var btnCopy = byId("btn-copy-receipt");
     if (btnCopy) btnCopy.addEventListener("click", handleCopy);
+    var btnResetDraft = byId("btn-reset-draft");
+    if (btnResetDraft) btnResetDraft.addEventListener("click", handleResetDraft);
+    var btnCopyLcsc = byId("btn-copy-lcsc-bom");
+    if (btnCopyLcsc) btnCopyLcsc.addEventListener("click", handleCopyLcscBom);
+    var btnApplyCsv = byId("btn-apply-csv-res");
+    if (btnApplyCsv) btnApplyCsv.addEventListener("click", handleApplyCsvRes);
     var btnAddShort = byId("btn-add-short-pair");
     if (btnAddShort) btnAddShort.addEventListener("click", handleAddShortPair);
 
@@ -548,10 +833,12 @@
           extraShortPairs.splice(idx, 1);
           renderShortPairsList();
           refreshLiveSummary();
+          saveDraft();
         }
       });
     }
 
+    renderShortPairsList();
     updateStepProgress();
     updatePostChecks();
     refreshLiveSummary();

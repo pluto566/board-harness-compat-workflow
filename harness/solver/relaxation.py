@@ -18,6 +18,7 @@ from .common import _compute_end_locks, move_cost_for_conductor
 from .flow import min_cost_bipartite_matching
 from .l1_bipartite import _build_l1_bipartite, _solve_l1_single_end
 from .l2_flow import _solve_l2_dual_or_flow
+from .l3_bnb import _solve_l3_constrained_bnb
 from .mechanical import check_mechanical_mating
 
 
@@ -97,6 +98,9 @@ def _soft_order_with_atoms(
     max_moved = base_order.max_moved if (
         base_order.max_moved is not None and f"MAX_MOVED:{base_order.max_moved}" in active_atoms
     ) else None
+    max_cavity_span = base_order.max_cavity_span if (
+        base_order.max_cavity_span is not None and f"MAX_CAVITY_SPAN:{base_order.max_cavity_span}" in active_atoms
+    ) else None
     max_by_end = tuple(
         (end_id, lim) for end_id, lim in base_order.max_moved_by_end
         if f"MAX_MOVED_END:{end_id}:{lim}" in active_atoms
@@ -108,6 +112,7 @@ def _soft_order_with_atoms(
         protected_signals=prot,
         max_moved=max_moved,
         max_moved_by_end=max_by_end,
+        max_cavity_span=max_cavity_span,
         top_k=1,
     )
 
@@ -131,6 +136,8 @@ def _collect_soft_atoms(order: WorkOrderV2, target_end: str) -> list[str]:
         atoms.append(f"PROTECTED_SIGNAL:{s}")
     if order.max_moved is not None:
         atoms.append(f"MAX_MOVED:{order.max_moved}")
+    if order.max_cavity_span is not None:
+        atoms.append(f"MAX_CAVITY_SPAN:{order.max_cavity_span}")
     for end_id, lim in order.max_moved_by_end:
         atoms.append(f"MAX_MOVED_END:{end_id}:{lim}")
     return list(dict.fromkeys(atoms))
@@ -221,6 +228,23 @@ def _is_l1_feasible_for_order(
     required_targets: Sequence[TargetSpec],
     target_end: str,
 ) -> tuple[bool, int, int]:
+    both_movable = (order.host_end_id in order.movable_ends) and (target_end in order.movable_ends)
+    if both_movable:
+        sols_l2, escalate = _solve_l2_dual_or_flow(
+            workspace, order, stock, host_conn, target_conns, required_targets, target_end,
+            is_primary_requested=True,
+        )
+        if sols_l2:
+            return True, sols_l2[0].moved_terminals, sols_l2[0].total_cost
+        if escalate:
+            outcome = _solve_l3_constrained_bnb(
+                workspace, order, stock, host_conn, target_conns, required_targets, target_end,
+                is_primary_requested=True,
+            )
+            if outcome.solutions:
+                s0 = outcome.solutions[0]
+                return True, s0.moved_terminals, s0.total_cost
+        return False, 0, 0
     only_host = (order.host_end_id in order.movable_ends) and (target_end not in order.movable_ends)
     movable_end = order.host_end_id if only_host else target_end
     sols, _, _ = _solve_l1_single_end(
@@ -279,6 +303,19 @@ def _collect_soft_policy_mcs(
                 cst, mv, "RELAX_MAX_MOVED",
                 f"将最大改针上限 max_moved 从 {order.max_moved} 放宽至 {mv}（最少需移动 {mv} 个端子）",
                 (f"MAX_MOVED:{order.max_moved}",), "REPIN" if mv else "PASS", stock.harness_id, mv,
+            ))
+
+    # MCS 2b: Relax max_cavity_span if set.
+    if order.max_cavity_span is not None:
+        relaxed_o = replace(order, max_cavity_span=None, top_k=1)
+        ok, mv, cst = _is_l1_feasible_for_order(
+            workspace, relaxed_o, stock, host_conn, target_conns, targets_on_end, target_end
+        )
+        if ok:
+            mcs_entries.append((
+                cst, mv, "RELAX_MAX_CAVITY_SPAN",
+                f"放宽最大跨孔距离限制 max_cavity_span（当前 {order.max_cavity_span}）后可改针完成（移动 {mv} 个端子）",
+                (f"MAX_CAVITY_SPAN:{order.max_cavity_span}",), "REPIN" if mv else "PASS", stock.harness_id, mv,
             ))
 
     # MCS 3: Enable target-end repinning if currently fixed.

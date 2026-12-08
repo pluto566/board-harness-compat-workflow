@@ -113,6 +113,7 @@ def parse_harness_topology(data: dict[str, Any], source: str) -> HarnessTopology
             repin_cost_weight=c.get("repin_cost_weight", 100),
             wire_color=str(c.get("wire_color", "")),
             signal_hint=str(c.get("signal_hint", "")),
+            max_cavity_span=c.get("max_cavity_span"),
         )
         for c in conds_raw
     )

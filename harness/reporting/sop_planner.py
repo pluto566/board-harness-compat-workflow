@@ -88,6 +88,7 @@ def plan_rework_steps(
     moves: Sequence[MoveOperation],
     *,
     catalog: Any = None,
+    repin_mode: str = "reuse_terminal",
 ) -> tuple[ReworkStep, ...]:
     """Decompose terminal moves into error-proof bench steps with cycle/rho/multi-crimp staging.
 
@@ -131,10 +132,15 @@ def plan_rework_steps(
         phase: str, end_id: str, conductor_id: str, from_cav: str, to_cav: str,
         cycle_group: str, safety_check: str, note: str = "",
     ) -> None:
+        final_safety = safety_check
+        if repin_mode == "recrimp_new" and phase in (
+            "move", "extract_to_temp", "insert_from_temp", "move_to_vacant"
+        ):
+            final_safety = f"{safety_check}；【重压新端子模式】原退针端子报废，严禁回插旧端子，须剪断重压新端子"
         steps.append(ReworkStep(
             step_no=len(steps) + 1, phase=phase, end_id=end_id, conductor_id=conductor_id,
             wire_color=color_map.get(conductor_id, ""), from_cavity=from_cav, to_cavity=to_cav,
-            cycle_group=cycle_group, safety_check=safety_check, note=note,
+            cycle_group=cycle_group, safety_check=final_safety, note=note,
             awg=awg_map.get(conductor_id), terminal_part=_resolve_terminal_part(conductor_id, end_id),
         ))
 
@@ -280,7 +286,9 @@ def _build_sop_context(
     primary = solve_result.primary_solution
     moves = primary.moves if primary is not None else ()
     catalog = workspace.connector_catalog_map()
-    steps = plan_rework_steps(before_topo, after_topo, moves, catalog=catalog)
+    steps = plan_rework_steps(
+        before_topo, after_topo, moves, catalog=catalog, repin_mode=order.repin_mode
+    )
     target_topo = after_topo or before_topo
 
     bom_ends: list[dict[str, Any]] = []
@@ -328,11 +336,97 @@ def _build_sop_context(
                 "terminals_after": " -> ".join(f"{t.end_id}:{t.cavity_id}" + ("(parked)" if t.parked else "") for t in cond.terminals),
             })
 
+    recrimp_summary = _build_recrimp_summary(order.repin_mode, before_topo, after_topo, moves, catalog)
+    lcsc_bom_items = _collect_lcsc_bom_items(bom_ends, catalog)
+
     return {
         "harness_id": harness_id, "before_topo": before_topo, "after_topo": after_topo,
         "primary": primary, "moves": moves, "steps": steps,
         "bom_ends": bom_ends, "dual_views": dual_views, "wire_specs": wire_specs,
+        "recrimp_summary": recrimp_summary, "lcsc_bom_items": lcsc_bom_items,
         "locked_rows": _collect_protected_and_locked_rows(workspace, order, before_topo),
         "before_hazards": _collect_hazards(solve_result, recheck_proof, "before"),
         "after_hazards": _collect_hazards(solve_result, recheck_proof, "after"),
     }
+
+
+def _build_recrimp_summary(
+    repin_mode: str,
+    before_topo: HarnessTopologyV2 | None,
+    after_topo: HarnessTopologyV2 | None,
+    moves: Sequence[MoveOperation],
+    catalog: Any,
+) -> dict[str, Any]:
+    if repin_mode != "recrimp_new":
+        return {"enabled": False, "repin_mode": repin_mode, "total_new_crimps": 0, "items": []}
+    eff_moves = list(moves)
+    if not eff_moves and before_topo is not None and after_topo is not None:
+        eff_moves = _infer_moves_from_topologies(before_topo, after_topo)
+    crimp_map: dict[tuple[str, str], str] = {}
+    end_housing: dict[str, str] = {}
+    for topo in (before_topo, after_topo):
+        if topo is None:
+            continue
+        for end in topo.ends:
+            if end.housing_part and end.end_id not in end_housing:
+                end_housing[end.end_id] = end.housing_part
+        for cond in topo.conductors:
+            for term in cond.terminals:
+                if term.crimp_part and (cond.conductor_id, term.end_id) not in crimp_map:
+                    crimp_map[(cond.conductor_id, term.end_id)] = term.crimp_part
+
+    counts: dict[tuple[str, str], int] = {}
+    for m in eff_moves:
+        if m.action == "move" and m.from_cavity is not None and m.to_cavity is not None and m.from_cavity != m.to_cavity:
+            pass
+        elif m.action == "add":
+            pass
+        else:
+            continue
+        tpart = crimp_map.get((m.conductor_id, m.end_id), "")
+        if not tpart:
+            spec = _lookup_catalog_spec(catalog, end_housing.get(m.end_id, ""))
+            tpart = ", ".join(spec.terminal_parts) if spec and spec.terminal_parts else "-"
+        counts[(m.end_id, tpart)] = counts.get((m.end_id, tpart), 0) + 1
+    return {
+        "enabled": True,
+        "repin_mode": repin_mode,
+        "total_new_crimps": sum(counts.values()),
+        "items": [
+            {"end_id": eid, "terminal_part": tpart, "count": cnt}
+            for (eid, tpart), cnt in sorted(counts.items())
+        ],
+    }
+
+
+def _collect_lcsc_bom_items(bom_ends: Sequence[dict[str, Any]], catalog: Any) -> list[dict[str, str]]:
+    items: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str, str]] = set()
+
+    def _add(end_id: str, role: str, part_number: str, lcsc_part: str) -> None:
+        key = (end_id, role, part_number, lcsc_part)
+        if key not in seen:
+            seen.add(key)
+            items.append({"end_id": end_id, "role": role, "part_number": part_number, "lcsc_part": lcsc_part})
+
+    for b in bom_ends:
+        eid = str(b.get("end_id", "-"))
+        hlcsc = str(b.get("lcsc_part") or "")
+        if _valid_lcsc(hlcsc):
+            _add(eid, "胶壳", str(b["housing_part"]), hlcsc)
+        bspec = _lookup_catalog_spec(catalog, str(b.get("board_header_part", "")))
+        if bspec is not None and bspec.lcsc_part:
+            _add(eid, "板端座", bspec.part_number, bspec.lcsc_part)
+        hspec = _lookup_catalog_spec(catalog, str(b.get("housing_part", "")))
+        tparts = list(hspec.terminal_parts) if hspec and hspec.terminal_parts else [
+            x.strip() for x in str(b.get("terminal_parts", "")).split(",") if x.strip() and x.strip() != "-"
+        ]
+        for tp in tparts:
+            tspec = _lookup_catalog_spec(catalog, tp)
+            tlcsc = (tspec.lcsc_part or "-") if tspec else "-"
+            _add(eid, "压接端子", tp, tlcsc)
+    return items
+
+
+def _valid_lcsc(val: str) -> bool:
+    return bool(val and val != "-")

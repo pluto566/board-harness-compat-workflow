@@ -5,8 +5,31 @@
     mode: DATA.default_mode || "diff",
     face: DATA.default_face || "mating_face",
     boardId: DATA.default_target_board,
-    solIdx: 0
+    solIdx: 0,
+    diffOnly: false,
+    signalFilter: "ALL"
   };
+
+  function styleKeyToGroup(sk) {
+    if (sk === "PWR" || sk === "PWR_HV") return "PWR";
+    if (sk === "GND") return "GND";
+    if (sk === "UART_TX" || sk === "UART_RX") return "UART";
+    if (sk === "I2C" || sk === "SPI") return sk;
+    if (sk === "CAN_DIFF" || sk === "DIFF_ALT") return "CAN_DIFF";
+    return "OTHER";
+  }
+
+  function hintToGroup(hint) {
+    const h = String(hint || "").toUpperCase();
+    if (!h) return "OTHER";
+    if (h.includes("24V") || h.includes("12V") || h.includes("PWR") || h.includes("VCC") || h.includes("3V3") || h.includes("5V")) return "PWR";
+    if (h.includes("GND")) return "GND";
+    if (h.includes("CAN") || h.includes("DIFF") || h.includes("485")) return "CAN_DIFF";
+    if (h.includes("SPI")) return "SPI";
+    if (h.includes("I2C")) return "I2C";
+    if (h.includes("TX") || h.includes("RX") || h.includes("UART")) return "UART";
+    return "OTHER";
+  }
 
   const FACE_LABELS = {
     mating_face: "插合面 (Mating Face)",
@@ -255,7 +278,8 @@
 
             out.push(`<line x1="${cx.toFixed(1)}" y1="${cy.toFixed(1)}" x2="${wireX.toFixed(1)}" y2="${cy.toFixed(1)}" stroke="#cbd5e1" stroke-width="1"/>`);
             out.push(`<line x1="${cx.toFixed(1)}" y1="${cy.toFixed(1)}" x2="${outerX.toFixed(1)}" y2="${cy.toFixed(1)}" stroke="#cbd5e1" stroke-width="1"/>`);
-            out.push(`<g class="cavity-hit${isS0 ? " s0-pulse" : ""}" data-kind="pin" data-end="${esc(eid)}" data-board="${esc(bid || "")}" data-conn="${esc(cref)}" data-cavity="${esc(cav)}" style="cursor:pointer;">`);
+            const cavSigGroup = pin ? styleKeyToGroup(pin.style_key) : "OTHER";
+            out.push(`<g class="cavity-hit${isS0 ? " s0-pulse" : ""}" data-kind="pin" data-sig-group="${esc(cavSigGroup)}" data-end="${esc(eid)}" data-board="${esc(bid || "")}" data-conn="${esc(cref)}" data-cavity="${esc(cav)}" style="cursor:pointer;">`);
             if (isS0 || isConf) {
               out.push(`<rect x="${(cx - boxW/2 - 3).toFixed(1)}" y="${(cy - boxH/2 - 3).toFixed(1)}" width="${boxW + 6}" height="${boxH + 6}" rx="6" fill="none" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="4 2"/>`);
             }
@@ -310,6 +334,13 @@
       }
       return "#475569";
     }
+    function wireSigGroup(c) {
+      for (const t of c.terminals) {
+        const a = anchors[t.end_id + ":" + t.cavity_id];
+        if (a && a.pin && a.pin.style_key !== "NC") return styleKeyToGroup(a.pin.style_key);
+      }
+      return hintToGroup(c.signal_hint);
+    }
     function termSig(c) {
       if (!c) return "";
       return c.terminals.map(t => t.end_id + ":" + t.cavity_id + ":" + (t.parked ? 1 : 0)).sort().join("|");
@@ -334,8 +365,9 @@
       const op = isGhost ? "0.38" : "0.95";
       const cls = "wire-hit " + (isGhost ? "wire-before" : "wire-after") + (isS0W ? " s0-pulse" : "") + (isChanged ? " wire-changed" : "");
       const targetLayer = isGhost ? layerGhost : (isS0W ? layerS0 : (isChanged ? layerChanged : layerNormal));
+      const wSigGroup = wireSigGroup(c);
       const spread = ((idx % 7) - 3) * 18;
-      const seg = [`<g class="${cls}" data-kind="wire" data-cid="${esc(cid)}" style="cursor:pointer;">`];
+      const seg = [`<g class="${cls}" data-kind="wire" data-sig-group="${esc(wSigGroup)}" data-cid="${esc(cid)}" style="cursor:pointer;">`];
       if (pts.length === 1) {
         const a0 = pts[0], dx = a0.side === "left" ? 60 : -60;
         seg.push(`<line x1="${a0.wireX.toFixed(1)}" y1="${a0.cy.toFixed(1)}" x2="${(a0.wireX + dx).toFixed(1)}" y2="${a0.cy.toFixed(1)}" stroke="${stroke}" stroke-width="${sw}" stroke-dasharray="4 3" opacity="${op}"/>`);
@@ -354,6 +386,7 @@
             cid, text: btxt, w: bw, h: 18.0,
             fill: isS0W ? "#dc2626" : "#1d4ed8",
             isS0: isS0W,
+            sigGroup: wSigGroup,
             curve: [a0.wireX, a0.cy, c1x, a0.cy, c2x, a1.cy, a1.wireX, a1.cy]
           });
         }
@@ -376,6 +409,9 @@
     allCids.forEach((cid, idx) => {
       const bc = bConds[cid], ac = aConds[cid];
       const changed = termSig(bc) !== termSig(ac);
+      if (state.diffOnly && (state.mode === "diff" || state.mode === "after") && !changed) {
+        return;
+      }
       if (state.mode === "before") {
         if (bc) drawWire(bc, idx, false, false, cid);
       } else if (state.mode === "after") {
@@ -436,7 +472,7 @@
       const [cx, cy, ax, ay] = chosen;
       placedPills.push([cx, cy, bw, bh]);
       const pCls = "wire-hit wire-pill" + (p.isS0 ? " s0-pulse" : "");
-      out.push(`<g class="${pCls}" data-kind="wire" data-role="wire-pill" data-cid="${esc(p.cid)}" data-cx="${cx.toFixed(1)}" data-cy="${cy.toFixed(1)}" data-w="${bw.toFixed(1)}" data-h="${bh.toFixed(1)}" style="cursor:pointer;">`);
+      out.push(`<g class="${pCls}" data-kind="wire" data-sig-group="${esc(p.sigGroup || "OTHER")}" data-role="wire-pill" data-cid="${esc(p.cid)}" data-cx="${cx.toFixed(1)}" data-cy="${cy.toFixed(1)}" data-w="${bw.toFixed(1)}" data-h="${bh.toFixed(1)}" style="cursor:pointer;">`);
       if (Math.abs(cx - ax) > 8.0 || Math.abs(cy - ay) > 8.0) {
         out.push(`<line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${cy.toFixed(1)}" stroke="${p.fill}" stroke-width="1" stroke-dasharray="2 2" opacity="0.65"/>`);
       }
@@ -448,8 +484,19 @@
     out.push("</svg>");
     const host = document.getElementById("svg-host");
     host.innerHTML = out.join("");
+    applySignalFilter();
     renderOverviewDrawer();
     bindInteractions();
+  }
+
+  function applySignalFilter() {
+    const svgEl = document.getElementById("wiring-svg");
+    if (!svgEl) return;
+    const active = state.signalFilter && state.signalFilter !== "ALL";
+    svgEl.classList.toggle("has-sig-filter", Boolean(active));
+    document.querySelectorAll("#svg-host .cavity-hit, #svg-host .wire-hit").forEach(el => {
+      el.classList.toggle("is-sig-match", active && el.dataset.sigGroup === state.signalFilter);
+    });
   }
 
   function kvTable(rows) {
@@ -711,6 +758,20 @@
   document.getElementById("sel-solution").addEventListener("change", e => {
     state.solIdx = parseInt(e.target.value, 10) || 0;
     buildSvg();
+  });
+  const chkDiffOnly = document.getElementById("chk-diff-only");
+  if (chkDiffOnly) {
+    chkDiffOnly.addEventListener("change", () => {
+      state.diffOnly = Boolean(chkDiffOnly.checked);
+      buildSvg();
+    });
+  }
+  document.querySelectorAll("#signal-filter-group button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.signalFilter = btn.dataset.sig || "ALL";
+      document.querySelectorAll("#signal-filter-group button").forEach(b => b.classList.toggle("active", b === btn));
+      buildSvg();
+    });
   });
   document.getElementById("btn-print").addEventListener("click", () => window.print());
 

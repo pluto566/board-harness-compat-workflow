@@ -14,6 +14,7 @@ from ..contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
+from .cavity_span import cavity_within_span, effective_cavity_span_limit
 from .common import (
     DEFAULT_MAX_Y_BRANCH_COMBOS,
     _apply_single_end_assignment,
@@ -160,9 +161,10 @@ def _solve_l3_constrained_bnb(
     empty_b = order.empty_locks_for_end(target_end)
 
     host_cav_specs = host_spec.cavity_map() if host_spec is not None else {}
+    target_specs = tuple(catalog.get(tc.part_number) for tc in target_conns)
     target_cav_specs_list = [
-        (catalog[tc.part_number].cavity_map() if tc.part_number in catalog else {})
-        for tc in target_conns
+        (sp.cavity_map() if sp is not None else {})
+        for sp in target_specs
     ]
     orig_cavs_a = {
         t.cavity_id for c in conductors for t in c.terminals if t.end_id == host_end and not t.parked
@@ -187,13 +189,22 @@ def _solve_l3_constrained_bnb(
         ca = move_cost_for_conductor(order.cost_model, cond, host_end)
         cb = move_cost_for_conductor(order.cost_model, cond, target_end)
 
+        eff_limit = effective_cavity_span_limit(cond, order)
         # Empty-locked cavities must be vacant at the end: a locked wire cannot sit
         # there, and an unlocked wire gets no self-loop on its original cavity.
         cand_a = () if (lock_a_w and a0 in empty_a) else (
-            (a0,) if lock_a_w else tuple(a for a in all_a if a not in empty_a and (a == a0 or a not in forbidden_a))
+            (a0,) if lock_a_w else tuple(
+                a for a in all_a
+                if a not in empty_a
+                and (a == a0 or (a not in forbidden_a and cavity_within_span(a0, a, (host_spec,), all_a, eff_limit)))
+            )
         )
         cand_b = () if (lock_b_w and b0 in empty_b) else (
-            (b0,) if lock_b_w else tuple(b for b in all_b if b not in empty_b and (b == b0 or b not in forbidden_b))
+            (b0,) if lock_b_w else tuple(
+                b for b in all_b
+                if b not in empty_b
+                and (b == b0 or (b not in forbidden_b and cavity_within_span(b0, b, target_specs, all_b, eff_limit)))
+            )
         )
         opts: list[tuple[str, str | None, int, int, int]] = []
         for a in cand_a:

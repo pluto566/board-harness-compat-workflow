@@ -75,6 +75,8 @@ def _solve_l2_dual_or_flow(
     ]
     if not conductors and not order.allow_add_wire:
         return [], False
+    if order.max_cavity_span is not None or any(c.max_cavity_span is not None for c in conductors):
+        return [], True
 
     orig_a: dict[str, str] = {}
     orig_b: dict[str, str] = {}

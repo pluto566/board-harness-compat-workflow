@@ -32,6 +32,8 @@ def render_rework_sop_md(
     before_hazards: list[HazardAssessment] = ctx["before_hazards"]
     after_hazards: list[HazardAssessment] = ctx["after_hazards"]
     locked_rows: list[dict[str, str]] = ctx["locked_rows"]
+    recrimp_summary: dict[str, Any] = ctx["recrimp_summary"]
+    lcsc_bom_items: list[dict[str, str]] = ctx["lcsc_bom_items"]
     receipt: dict[str, Any] = build_continuity_receipt_template(workspace, order, solve_result)
     continuity_status = resolve_continuity_status(
         workspace,
@@ -118,6 +120,25 @@ def render_rework_sop_md(
             f"| {w['awg']} AWG | {w['rated_current_ma']} | {w['length_mm']} | {_md_esc(tp)} | `{_md_esc(w['terminals_after'])}` |"
         )
     lines.append("")
+    if recrimp_summary.get("enabled"):
+        lines.append("### 【重压新端子模式 (recrimp_new)】新增压接端子备料清单")
+        lines.append("")
+        lines.append(
+            f"> 原退针端子报废，严禁回插旧端子，须剪断重压新端子；共需新压接端子 **{recrimp_summary['total_new_crimps']}** 个。"
+        )
+        if recrimp_summary.get("items"):
+            lines.append("")
+            lines.append("| 端别 | 压接端子料号 | 需新压接数量 |")
+            lines.append("| --- | --- | --- |")
+            for it in recrimp_summary["items"]:
+                lines.append(f"| `{_md_esc(it['end_id'])}` | `{_md_esc(it['terminal_part'])}` | {it['count']} |")
+        lines.append("")
+    if lcsc_bom_items:
+        lines.append("### 立创商城采购料号清单")
+        lines.append("")
+        for it in lcsc_bom_items:
+            lines.append(f"- 端 `{it['end_id']}` | {it['role']} | 型号 `{it['part_number']}` | LCSC: `{it['lcsc_part']}`")
+        lines.append("")
 
     # Section 3: Dual-View Physical Pin Reading Reference
     lines.append("## 3. 双视角物理读针基准（插合面 vs 线侧，防镜像插反）")
@@ -172,6 +193,11 @@ def render_rework_sop_md(
         lines.append("- 当前无可执行改针步序。")
     else:
         lines.append("执行前确认：① 全链路已**断电脱板**；② 准备退针器、绝缘暂存槽与线号标签；③ 严格按步序逐一勾选确认。")
+        if recrimp_summary.get("enabled"):
+            lines.append("")
+            lines.append(
+                f"> **【重压新端子模式】** 原退针端子报废，严禁回插旧端子，须剪断重压新端子（共需 **{recrimp_summary['total_new_crimps']}** 个新端子）。"
+            )
         if any(st.awg_mismatch_warning for st in steps):
             lines.append("")
             lines.append("> **【异线径对调告警】** 同环存在不同线规导线互换，请核对压接端子规格与退针器，严禁混插错压！")
