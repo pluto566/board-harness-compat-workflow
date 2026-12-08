@@ -247,7 +247,7 @@ class StdlibExactBackend:
                 )
                 if sols:
                     all_solutions.extend(sols)
-                elif escalate:
+                elif escalate or order.allow_park_wire:
                     _run_l3_bnb(stock, target_conns, target_end, is_primary_req=is_primary)
             else:
                 only_host_movable = (order.host_end_id in order.movable_ends) and (target_end not in order.movable_ends)

@@ -128,8 +128,13 @@ class ParkAndEmptyLockInvariantTests(SolverRecheckConsistencyMixin, unittest.Tes
     def test_l2_park_cannot_strand_host_terminal_in_empty_lock(self) -> None:
         ws, order = _dual_end_fixture(mixed_gauge=False, host_empty_lock=True)
         res = self._solve_checked(ws, order)
-        self.assertEqual(res.verdict, "UNSAT")
-        self.assertIsNone(res.primary_solution)
+        self.assertEqual(res.verdict, "REPIN")
+        sol = res.primary_solution
+        self.assertIsNotNone(sol)
+        assert sol is not None
+        w1 = {t.end_id: (t.cavity_id, t.parked) for t in sol.candidate.topology.conductor_map()["W1"].terminals}
+        self.assertNotEqual(w1["A"], ("1", False), w1)
+        self.assertTrue(w1["B"][1], w1)
 
     def test_l3_park_cannot_strand_host_terminal_in_empty_lock(self) -> None:
         ws, order = _dual_end_fixture(mixed_gauge=True, host_empty_lock=True)

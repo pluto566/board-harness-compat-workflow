@@ -120,6 +120,46 @@ class HostMoveParkTests(unittest.TestCase):
         self.assertEqual(w1, {"A": ("3", False), "B": ("1", True)})
         self.assertTrue(recheck_v2(ws, order, sol.candidate, res).passed)
 
+    def test_l2_park_falls_back_to_l3_for_host_move(self) -> None:
+        hdr = make_spec("H4", "XH", "header", 4, "P4")
+        hsg = make_spec("P4", "XH", "housing", 4, "H4")
+        host = make_board("HOST", "host", [make_board_conn("HOST", "J1", "H4", [
+            ("1", "HTX", attr_uart("tx", "U1")),
+            ("2", "GND", attr_gnd()),
+            ("3", "HTX2", attr_uart("tx", "U2")),
+            ("4", "GND2", attr_gnd()),
+        ])])
+        target = make_board("TGT", "daughter", [
+            make_board_conn("TGT", "J1", "H4", [("2", "GND", attr_gnd())]),
+        ])
+        stock = HarnessTopologyV2(
+            "H4_UNI",
+            (HarnessEndV2("A", "P4", "XH-4", "HOST", "J1", 4),
+             HarnessEndV2("B", "P4", "XH-4", "TGT", "J1", 4)),
+            (
+                ConductorV2("W1", (TerminalRef("A", "1", "J1"), TerminalRef("B", "1", "J1")),
+                            awg=20, rated_current_ma=3000),
+                ConductorV2("W2", (TerminalRef("A", "2", "J1"), TerminalRef("B", "2", "J1")),
+                            awg=20, rated_current_ma=3000),
+            ),
+        )
+        ws = make_ws("snap-p1-park-l2", (host, target), (hdr, hsg), (stock,))
+        order = WorkOrderV2(
+            "p1-park-l2", "HOST", (TargetSpec("TGT", "J1", "B"),),
+            host_end_id="A", candidate_harnesses=("H4_UNI",),
+            movable_ends=frozenset({"A", "B"}),
+            locks=(LockConstraint(kind="empty", end_id="A", cavities=("1",)),),
+            allow_park_wire=True, cost_model=CostModel(park_wire_cost=200, objective="min_moves"),
+        )
+        res = solve_v2(ws, order)
+        self.assertEqual(res.verdict, "REPIN", res.reason)
+        sol = res.primary_solution
+        self.assertIsNotNone(sol)
+        assert sol is not None
+        w1 = {t.end_id: (t.cavity_id, t.parked) for t in sol.candidate.topology.conductor_map()["W1"].terminals}
+        self.assertEqual(w1, {"A": ("3", False), "B": ("1", True)})
+        self.assertTrue(recheck_v2(ws, order, sol.candidate, res).passed)
+
 
 class YAddWireDowngradeTests(unittest.TestCase):
     """U8: Y-branch + allow_add_wire must downgrade instead of returning a silent UNSAT."""
