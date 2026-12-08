@@ -272,7 +272,11 @@ def recheck_v2(
             elif cert is not None and cert.stage == "SOFT_POLICY":
                 req_keys = {(t.board_id, t.connector_ref) for t in required_targets}
                 all_before_ok = all(h.compatible for h in before_hazards if (h.board_id, h.connector_ref) in req_keys)
-                if all_before_ok:
+                stock_empty_lock_bad = any(
+                    not term.parked and term.cavity_id in order.empty_locks_for_end(term.end_id)
+                    for cond in stock.conductors for term in cond.terminals
+                )
+                if all_before_ok and not stock_empty_lock_bad:
                     raise RecheckErrorV2("虚假 UNSAT 被拦截: 原库存线束经独立并查集仿真已直接兼容全部必选目标")
 
             mat_ok = True

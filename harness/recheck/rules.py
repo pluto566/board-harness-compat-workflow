@@ -66,6 +66,13 @@ def _rc_is_driver(pin: BoardPinV2) -> bool:
     )
 
 
+def _rc_ov_exceeds(drv_mv: int, tol_mv: int) -> bool:
+    """Negative rails compare magnitudes; other rails keep the signed comparison."""
+    if drv_mv < 0 and tol_mv < 0:
+        return abs(drv_mv) > abs(tol_mv)
+    return drv_mv > tol_mv
+
+
 def _rc_audit_merged_net(
     pins: Sequence[BoardPinV2],
     conds: Sequence[ConductorV2],
@@ -119,10 +126,12 @@ def _rc_audit_merged_net(
     ]
     drv_max_clean = [v for v in drv_max if v is not None]
     tols = [p.electrical.max_tolerant_mv for p in active if p.electrical.max_tolerant_mv is not None and p.electrical.protocol.strip().upper() != "GND"]
-    overvoltage_hit = bool(drv_max_clean and tols and max(drv_max_clean) > min(tols))
+    drv_worst = (min(drv_max_clean) if all(v < 0 for v in drv_max_clean) else max(drv_max_clean)) if drv_max_clean else None
+    overvoltage_hit = bool(drv_worst is not None and tols and any(_rc_ov_exceeds(drv_worst, t) for t in tols))
     if overvoltage_hit:
+        tight_tol = min((t for t in tols if _rc_ov_exceeds(drv_worst, t)), key=abs)
         out.append(CompatibilityFinding("S0", "OVERVOLTAGE_INJECTION",
-                                        f"复核检出超耐压注入: {max(drv_max_clean)} mV > {min(tols)} mV",
+                                        f"复核检出超耐压注入: {drv_worst} mV > {tight_tol} mV",
                                         board_id=board_id, cavity_ids=cavs, conductor_ids=cids, net_names=nets))
 
     if protos == {"PWR"}:

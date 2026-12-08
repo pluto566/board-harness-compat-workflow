@@ -19,6 +19,13 @@ from .protocols import (
 )
 
 
+def _ov_exceeds(drv_mv: int, tol_mv: int) -> bool:
+    """Negative rails compare magnitudes; other rails keep the signed comparison."""
+    if drv_mv < 0 and tol_mv < 0:
+        return abs(drv_mv) > abs(tol_mv)
+    return drv_mv > tol_mv
+
+
 def evaluate_net_compatibility(
     pins: Sequence[BoardPinV2],
     conductors: Sequence[ConductorV2] = (),
@@ -160,11 +167,11 @@ def evaluate_net_compatibility(
     ]
     overvoltage_hit = False
     if driver_maxes and tol_limits:
-        max_drv = max(driver_maxes)
-        violated = [(p, tol) for p, tol in tol_limits if max_drv > tol]
+        max_drv = min(driver_maxes) if all(v < 0 for v in driver_maxes) else max(driver_maxes)
+        violated = [(p, tol) for p, tol in tol_limits if _ov_exceeds(max_drv, tol)]
         if violated:
             overvoltage_hit = True
-            min_tol = min(tol for _, tol in violated)
+            min_tol = min((tol for _, tol in violated), key=abs)
             findings.append(
                 CompatibilityFinding(
                     severity="S0",

@@ -33,7 +33,7 @@ from .electrical import (
 from .l1_bipartite import _solve_l1_single_end
 from .l2_flow import _solve_l2_dual_or_flow
 from .l3_bnb import DEFAULT_L3_NODE_BUDGET, _solve_l3_constrained_bnb, _solve_l3_y_branch
-from .order_checks import fixed_end_empty_lock_conflicts
+from .order_checks import screen_empty_lock_harnesses
 from .order_matrix import _build_order_matrix
 
 
@@ -98,19 +98,9 @@ def _validate_order_inputs(
             if not harnesses:
                 issues.append(IssueV2("UNKNOWN_INVENTORY", f"{order.source}#inventory", "工作区没有可用库存线束"))
 
-    blocked = [h for h in harnesses if fixed_end_empty_lock_conflicts(order, h)]
-    if blocked:
-        blocked_ids = {h.harness_id for h in blocked}
-        harnesses = [h for h in harnesses if h.harness_id not in blocked_ids]
-        if not harnesses:
-            conflicts = fixed_end_empty_lock_conflicts(order, blocked[0])
-            issues.append(
-                IssueV2(
-                    "EMPTY_LOCK_FIXED_END_CONFLICT",
-                    f"{order.source}#locks",
-                    f"不可动端存在被原端子占用的空锁孔，无法通过改针清空: {list(conflicts)}",
-                )
-            )
+    harnesses, lock_issue = screen_empty_lock_harnesses(order, harnesses, required_targets)
+    if lock_issue is not None:
+        issues.append(lock_issue)
     return issues, harnesses, required_targets
 
 
