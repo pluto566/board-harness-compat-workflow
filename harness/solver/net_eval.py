@@ -158,10 +158,12 @@ def evaluate_net_compatibility(
         for p in active_pins
         if p.electrical.max_tolerant_mv is not None and _norm_protocol(p) != "GND"
     ]
+    overvoltage_hit = False
     if driver_maxes and tol_limits:
         max_drv = max(driver_maxes)
         violated = [(p, tol) for p, tol in tol_limits if max_drv > tol]
         if violated:
+            overvoltage_hit = True
             min_tol = min(tol for _, tol in violated)
             findings.append(
                 CompatibilityFinding(
@@ -257,16 +259,34 @@ def evaluate_net_compatibility(
             )
         )
 
-    # 3. Logic voltage-level mismatch (under-voltage drive that fails VIH without overvoltage).
+    # 3. Logic voltage-level mismatch (under-voltage drive or divergent multi-driver bus levels).
     if len(protocols) == 1 and not (has_pwr or has_gnd or has_shield):
         drv_noms = [p.electrical.voltage_nom_mv for p in active_pins if _is_driver(p) and p.electrical.voltage_nom_mv is not None]
         rcv_noms = [p.electrical.voltage_nom_mv for p in active_pins if not _is_driver(p) and p.electrical.voltage_nom_mv is not None]
-        if drv_noms and rcv_noms and max(drv_noms) < min(rcv_noms):
+        if drv_noms and rcv_noms and min(drv_noms) < max(rcv_noms):
             findings.append(
                 CompatibilityFinding(
                     severity="S1",
                     code="LOGIC_LEVEL_MISMATCH",
-                    message=f"逻辑电平不兼容: 驱动端 {max(drv_noms)} mV 低于接收端标称电平 {min(rcv_noms)} mV",
+                    message=f"逻辑电平不兼容: 驱动端最低 {min(drv_noms)} mV 低于接收端最高标称电平 {max(rcv_noms)} mV",
+                    board_id=board_id,
+                    cavity_ids=cavs,
+                    conductor_ids=cids,
+                    net_names=nets,
+                )
+            )
+        all_noms = [p.electrical.voltage_nom_mv for p in active_pins if p.electrical.voltage_nom_mv is not None]
+        if (
+            len([p for p in active_pins if _is_driver(p)]) >= 2
+            and all_noms
+            and min(all_noms) < max(all_noms)
+            and not overvoltage_hit
+        ):
+            findings.append(
+                CompatibilityFinding(
+                    severity="S1",
+                    code="LOGIC_LEVEL_MISMATCH",
+                    message=f"逻辑电平冲突: 同协议多驱动/双向引脚标称电平不一致 {sorted(set(all_noms))} mV",
                     board_id=board_id,
                     cavity_ids=cavs,
                     conductor_ids=cids,

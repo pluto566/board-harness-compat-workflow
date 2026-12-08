@@ -49,7 +49,7 @@ harness/
 ├── order_flow/         # 动态词表(vocabulary)、Schema、规则/LLM 抽取、四层防幻觉审计(audit)、单轮澄清(clarify)、增量对话(dialog/dialog_store)、受控解释(explainer)与评测(eval_v2)
 ├── reporting/          # 8+1 件确定性审阅包（bundle/matrix_report/sop_views/sop_planner/sop_*/viewer_*/wiring_svg*/stock_report/continuity_template）
 │   └── templates/      # 离线静态资源模板（通过 importlib.resources 读取，随包打包，确保生成产物零外链）
-├── cli/                # 模块化命令行子命令（cmd_review/cmd_matrix/cmd_dialog/cmd_catalog/cmd_workspace/cmd_legacy/cmd_mcp/common）与 14 工具 MCP stdio 服务
+├── cli/                # 模块化命令行子命令（cmd_review/cmd_matrix/cmd_dialog/cmd_catalog/cmd_workspace/cmd_legacy/cmd_mcp/common）与 15 工具 MCP stdio 服务
 ├── legacy/             # 冻结的 M1–M4 基线包（snapshot/evidence/m2_snapshot/orders/solver/recheck/workflow/dialog/draft/providers/export/m1_cli/evaluation）
 └── __main__.py         # 统一命令行入口 `python -B -m harness <subcommand>`
 cases/
@@ -179,7 +179,7 @@ python -B -m harness catalog view B4B-XH-A --face mounting_surface --key boss_ri
 python -B -m harness catalog draft-from-eda exports/mainA/export.json --ref J1 --json
 python -B -m harness catalog add --out out/custom_catalog.json --part MY-CONN-4P --series MY-SERIES --gender header --circuits 4 --pitch-mm 2.54 --json
 
-# MCP 自检与服务（14 工具，19/19 checks）
+# MCP 自检与服务（15 工具，22/22 checks）
 python -B -m harness mcp --doctor
 python -B -m harness mcp
 

@@ -119,7 +119,8 @@ def _rc_audit_merged_net(
     ]
     drv_max_clean = [v for v in drv_max if v is not None]
     tols = [p.electrical.max_tolerant_mv for p in active if p.electrical.max_tolerant_mv is not None and p.electrical.protocol.strip().upper() != "GND"]
-    if drv_max_clean and tols and max(drv_max_clean) > min(tols):
+    overvoltage_hit = bool(drv_max_clean and tols and max(drv_max_clean) > min(tols))
+    if overvoltage_hit:
         out.append(CompatibilityFinding("S0", "OVERVOLTAGE_INJECTION",
                                         f"复核检出超耐压注入: {max(drv_max_clean)} mV > {min(tols)} mV",
                                         board_id=board_id, cavity_ids=cavs, conductor_ids=cids, net_names=nets))
@@ -155,8 +156,13 @@ def _rc_audit_merged_net(
     if len(protos) == 1 and not (protos & {"PWR", "GND", "SHIELD"}):
         dn = [p.electrical.voltage_nom_mv for p in active if _rc_is_driver(p) and p.electrical.voltage_nom_mv is not None]
         rn = [p.electrical.voltage_nom_mv for p in active if not _rc_is_driver(p) and p.electrical.voltage_nom_mv is not None]
-        if dn and rn and max(dn) < min(rn):
+        if dn and rn and min(dn) < max(rn):
             out.append(CompatibilityFinding("S1", "LOGIC_LEVEL_MISMATCH", "复核检出逻辑驱动电平不足",
+                                            board_id=board_id, cavity_ids=cavs, conductor_ids=cids, net_names=nets))
+        all_noms = [p.electrical.voltage_nom_mv for p in active if p.electrical.voltage_nom_mv is not None]
+        if (len([p for p in active if _rc_is_driver(p)]) >= 2 and all_noms
+                and min(all_noms) < max(all_noms) and not overvoltage_hit):
+            out.append(CompatibilityFinding("S1", "LOGIC_LEVEL_MISMATCH", "复核检出同协议多驱动电平冲突",
                                             board_id=board_id, cavity_ids=cavs, conductor_ids=cids, net_names=nets))
 
     # S2 protocol checks

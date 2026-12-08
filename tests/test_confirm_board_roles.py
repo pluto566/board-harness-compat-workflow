@@ -82,7 +82,14 @@ class ConfirmBoardRolesAndCrossRefDiffTests(unittest.TestCase):
 
             parsed = parse_role_table(ws_dir / "roles_mainA.csv")
             self.assertEqual((parsed["by_pin"]["J1.1"]["role"], parsed["by_pin"]["J1.1"]["current_ma"]), ("source", "500"))
-            self.assertEqual((parsed["by_pin"]["J1.3"]["max_tolerant_mv"], parsed["by_pin"]["J1.3"]["confirm_status"]), ("3300", "CONFIRMED"))
+            self.assertEqual(
+                (
+                    parsed["by_pin"]["J1.3"]["voltage_nom_mv"],
+                    parsed["by_pin"]["J1.3"]["max_tolerant_mv"],
+                    parsed["by_pin"]["J1.3"]["confirm_status"],
+                ),
+                ("3300", "", "CONFIRMED"),
+            )
             j1 = load_workspace_manifest(ws_file).workspace.get_board("mainA").get_connector("J1").pin_map()
             self.assertEqual((j1["1"].electrical.role, j1["1"].electrical.current_ma, j1["2"].electrical.role, j1["3"].electrical.role), ("source", 500, "tx", "rx"))
 
