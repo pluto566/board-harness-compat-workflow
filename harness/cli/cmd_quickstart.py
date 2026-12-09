@@ -49,6 +49,10 @@ def register_quickstart_subparser(sub: argparse._SubParsersAction[argparse.Argum
     p.add_argument("--lceda-exe", default=None, help="指定 lceda-pro 可执行文件路径")
     p.add_argument("--l3-node-budget", type=int, default=None, help="L3 分支定界最大搜索节点预算（默认 50000）")
     p.add_argument("--overwrite", action="store_true", help="允许重新导出并覆盖既有工作区脚手架")
+    p.add_argument(
+        "--assist-llm", action="store_true",
+        help="可选：启用受控 LLM 整板批量草案推断（未配置模型时自动安全降级为纯规则）",
+    )
     p.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p.set_defaults(handler=_cmd_diff_epro2)
 
@@ -316,14 +320,16 @@ def _cmd_diff_epro2(args: argparse.Namespace) -> int:
 
     ws_dir = out_root / "workspace"
     ws_manifest = ws_dir / "workspace.json"
+    init_summary: dict[str, Any] | None = None
     if not ws_manifest.is_file() or args.overwrite:
         specs = [
             f"{bid}={src}" + (f":{pcb}" if pcb else "")
             for bid, src, pcb in ((host_id, host_src, host_pcb), (old_id, old_src, old_pcb), (new_id, new_src, new_pcb))
         ]
-        init_workspace_scaffold(
+        init_summary = init_workspace_scaffold(
             ws_dir, host_specs=[specs[0]], target_specs=specs[1:],
             catalog=Path(args.catalog) if args.catalog else None, harness_id=args.harness_id, overwrite=bool(args.overwrite),
+            assist_llm=bool(getattr(args, "assist_llm", False)),
         )
 
     if args.confirmations:
@@ -343,6 +349,7 @@ def _cmd_diff_epro2(args: argparse.Namespace) -> int:
         _refresh_roles_editor_html(ws_manifest)
 
     board_statuses, total_pending = _audit_workspace_roles(ws_manifest)
+    assist_llm_note = str((init_summary or {}).get("assist_llm_note") or "")
     editor_html = ws_dir / "roles_editor.html"
     if total_pending > 0:
         next_cmd = _build_next_command(args, out_root / "role_confirmations.json")
@@ -351,11 +358,13 @@ def _cmd_diff_epro2(args: argparse.Namespace) -> int:
                 "verdict": "NEEDS_CONFIRMATION", "status": "NEEDS_CONFIRMATION",
                 "workspace_manifest": str(ws_manifest), "roles_editor_html": str(editor_html),
                 "pending_count": total_pending, "boards": board_statuses, "next_command": next_cmd,
-                "role_inheritance": inheritance_report,
+                "role_inheritance": inheritance_report, "assist_llm_note": assist_llm_note or None,
             })
         else:
             print(f"[NEEDS_CONFIRMATION] 存在 {total_pending} 条待人工确认引脚（严禁自动放行）")
             print(f"  工作区清单 : {ws_manifest}\n  角色确认页 : {editor_html}")
+            if assist_llm_note:
+                print(f"  [LLM提示] {assist_llm_note}")
             for bs in board_statuses:
                 print(f"  - {bs['board_id']}: 待确认 {bs['pending_count']}/{bs['total_rows']} ({bs['roles_csv']})")
             for line in _format_inheritance_lines(inheritance_report):
@@ -393,6 +402,7 @@ def _cmd_diff_epro2(args: argparse.Namespace) -> int:
             "harness_id": sol.harness_id if sol is not None else None,
             "recheck_passed": recheck_proof.passed, "cross_plugging_hazard": after_old,
             "pending_count": 0, "role_inheritance": inheritance_report,
+            "assist_llm_note": assist_llm_note or None,
             "diff_report": diff_report, "review_bundle": bundle,
         })
     else:
@@ -402,6 +412,8 @@ def _cmd_diff_epro2(args: argparse.Namespace) -> int:
         print(f"[{solve_result.verdict}] 线束={hid_lbl} | 动针={moves_lbl} | 独立复核={'PASSED' if recheck_proof.passed else 'FAILED'}")
         print(f"  改后反插旧板危害 : {haz_lbl}\n  接线对比视图     : {bundle_dir / 'wiring_viewer.html'}")
         print(f"  改针作业 SOP     : {bundle_dir / 'rework_sop.html'}\n  差异报告         : {diff_md_path}")
+        if assist_llm_note:
+            print(f"  [LLM提示] {assist_llm_note}")
         for line in _format_inheritance_lines(inheritance_report):
             print(line)
     return VERDICT_EXIT_CODES.get(solve_result.verdict, EXIT_ERROR)

@@ -6,6 +6,7 @@ import argparse
 import csv
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -91,6 +92,7 @@ class TrackU1RolesAndEditorTests(unittest.TestCase):
         for non_pwr in ("GND", "PWR_EN", "VBUS_DET", "VMOT_FAULT"):
             self.assertIsNone(infer_power_rail(non_pwr), non_pwr)
 
+    @patch.dict(os.environ, {"HARNESS_DISABLE_LLM": "1"})
     def test_ic_kb_matching_and_scaffold_backward_compatibility(self) -> None:
         sample_pins = [
             ("U1", "STM32F407VGT6", "", "1", "USART1_TX"),
@@ -130,14 +132,15 @@ class TrackU1RolesAndEditorTests(unittest.TestCase):
             self.assertEqual(by_cav["1"]["confirm_status"], "AUTO_SAFE")
             self.assertEqual((by_cav["2"]["protocol"], by_cav["2"]["voltage_nom_mv"], by_cav["2"]["max_tolerant_mv"], by_cav["2"]["confirm_status"]), ("PWR", "-5000", "-5000", "SUGGESTED_CONFIRM"))
             self.assertEqual((by_cav["3"]["protocol"], by_cav["3"]["voltage_nom_mv"], by_cav["3"]["confirm_status"]), ("PWR", "TODO", "SUGGESTED_CONFIRM"))
-            self.assertEqual((by_cav["4"]["protocol"], by_cav["4"]["voltage_nom_mv"], by_cav["4"]["confirm_status"]), ("PWR", "TODO", "SUGGESTED_CONFIRM"))
+            self.assertEqual((by_cav["4"]["protocol"], by_cav["4"]["voltage_nom_mv"], by_cav["4"]["max_tolerant_mv"], by_cav["4"]["confirm_status"]), ("PWR", "3300", "3300", "SUGGESTED_CONFIRM"))
             self.assertIn("AMS1117-3.3", by_cav["4"]["notes"])
-            self.assertEqual((by_cav["5"]["protocol"], by_cav["5"]["role"], by_cav["5"]["voltage_nom_mv"], by_cav["5"]["confirm_status"]), ("UART", "tx", "TODO", "SUGGESTED_CONFIRM"))
+            self.assertEqual((by_cav["5"]["protocol"], by_cav["5"]["role"], by_cav["5"]["voltage_nom_mv"], by_cav["5"]["max_tolerant_mv"], by_cav["5"]["confirm_status"]), ("UART", "tx", "3300", "3600", "SUGGESTED_CONFIRM"))
             self.assertIn("3300/3600mV", by_cav["5"]["notes"])
             self.assertEqual((by_cav["6"]["protocol"], by_cav["6"]["role"]), ("CAN", "can_h"))
             self.assertEqual((by_cav["7"]["protocol"], by_cav["7"]["role"]), ("RS485", "a"))
             self.assertEqual((by_cav["8"]["protocol"], by_cav["8"]["confirm_status"]), ("TODO", "TODO"))
 
+    @patch.dict(os.environ, {}, clear=True)
     def test_assist_llm_sanitization_and_fallback(self) -> None:
         san = sanitize_llm_suggestion(
             {"protocol": "GPIO", "role": "out", "voltage_nom_mv": 3300, "confirm_status": "CONFIRMED", "reason": "PA0 输出"},
@@ -162,7 +165,8 @@ class TrackU1RolesAndEditorTests(unittest.TestCase):
                 by_cav = {r["cavity"]: r for r in csv.DictReader(fh)}
             self.assertEqual(by_cav["8"]["protocol"], "GPIO")
             self.assertEqual(by_cav["8"]["role"], "in")
-            self.assertEqual(by_cav["8"]["voltage_nom_mv"], "TODO")
+            self.assertEqual(by_cav["8"]["voltage_nom_mv"], "3300")
+            self.assertEqual(by_cav["8"]["max_tolerant_mv"], "3300")
             self.assertEqual(by_cav["8"]["confirm_status"], "SUGGESTED_CONFIRM")
             self.assertIn(LLM_DRAFT_TAG, by_cav["8"]["notes"])
 
@@ -196,7 +200,8 @@ class TrackU1RolesAndEditorTests(unittest.TestCase):
             net_path = tmp_dir / "ic_rails.kicad_net"
             net_path.write_text(_IC_AND_RAILS_KICAD_NET, encoding="utf-8")
             ws_dir = tmp_dir / "ws_html"
-            init_workspace_scaffold(ws_dir, host_specs=[f"icb={net_path}"], assist_llm=True)
+            with patch.dict(os.environ, {"HARNESS_DISABLE_LLM": "1"}):
+                init_workspace_scaffold(ws_dir, host_specs=[f"icb={net_path}"], assist_llm=True)
 
             html_text = (ws_dir / "roles_editor.html").read_text(encoding="utf-8")
             standalone_html = render_roles_editor_html(ws_dir)

@@ -302,6 +302,13 @@ def sanitize_llm_suggestion(
     )
 
 
+def suggested_voltage_csv(obj: InferredSignalRole) -> tuple[str, str]:
+    """Return CSV `(voltage_nom_mv, max_tolerant_mv)` prefills, or `TODO` when no reference exists."""
+    if obj.suggested_voltage_nom_mv is None:
+        return "TODO", "TODO"
+    return str(obj.suggested_voltage_nom_mv), str(obj.suggested_max_tolerant_mv or obj.suggested_voltage_nom_mv)
+
+
 def has_configured_llm(llm_suggester: Callable[..., Any] | None = None) -> bool:
     """Return True when an explicit `llm_suggester` callback is provided (no unrequested network calls)."""
     return callable(llm_suggester) and not bool(os.environ.get("HARNESS_DISABLE_LLM"))
@@ -333,4 +340,5 @@ __all__ = [
     "is_named_power_net",
     "parse_power_rail_mv",
     "sanitize_llm_suggestion",
+    "suggested_voltage_csv",
 ]

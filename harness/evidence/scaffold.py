@@ -14,21 +14,17 @@ from ..adapters.parsers import _GND_NET_RE, _NC_NET_RE, _SHIELD_NET_RE
 from ..catalog.registry import ConnectorCatalog
 from ..contracts import SCHEMA_HARNESS_INVENTORY_V2, SCHEMA_WORKSPACE_V2
 from ..io_utils import ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json
-from .role_inherit import RoleInheritanceResult, apply_role_inheritance, roles_csv_text
+from .llm_role_suggester import build_default_llm_suggester, collect_unmatched_pin_contexts, resolve_llm_suggester
+from .role_inherit import ROLE_CSV_COLUMNS, RoleInheritanceResult, apply_role_inheritance, roles_csv_text
 from .role_inference import (
     InferredSignalRole, collect_peer_ic_pins, collect_peer_pin_names,
-    has_configured_llm, infer_power_rail, infer_signal_role, invoke_llm_suggester,
+    infer_power_rail, infer_signal_role, invoke_llm_suggester, suggested_voltage_csv,
 )
 from .tracer import trace_connector_pin
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROTECTED_DIR_NAMES: tuple[str, ...] = (
-    "fixtures", "exports", "pintable", "eval", "cases",
-    "harness", "tools", "tests", "docs", ".git", ".github",
-)
-_ROLE_CSV_HEADER = (
-    "connector_ref", "cavity", "net_name", "device_pins", "series_components",
-    "protocol", "role", "voltage_nom_mv", "max_tolerant_mv", "current_ma", "signal", "notes", "confirm_status",
+    "fixtures", "exports", "pintable", "eval", "cases", "harness", "tools", "tests", "docs", ".git", ".github",
 )
 
 
@@ -36,8 +32,7 @@ def parse_board_spec(spec: str) -> tuple[str, Path, str | None]:
     """Parse `<board_id>=<path>[:pcb_name]`, preserving Windows drive colons like `D:\\...`."""
     if "=" not in spec:
         raise ValueError(f"板卡参数格式错误，需要 <board_id>=<path>[:pcb_name]: {spec!r}")
-    raw_id, raw_rest = spec.split("=", 1)
-    board_id, rest = raw_id.strip(), raw_rest.strip()
+    board_id, rest = (part.strip() for part in spec.split("=", 1))
     if not board_id or any(ch in board_id for ch in ("/", "\\", ":")):
         raise ValueError(f"无效 board_id: {board_id!r}")
     if not rest:
@@ -48,15 +43,11 @@ def parse_board_spec(spec: str) -> tuple[str, Path, str | None]:
     # On Windows, index 1 after a single ASCII letter (`D:\...`, `C:rel`) is a drive colon.
     if colon_idx >= 2:
         cand_path, cand_pcb = rest[:colon_idx].strip(), rest[colon_idx + 1 :].strip()
-        if not cand_pcb:
-            raise ValueError(f"板卡 {board_id!r} 的 :pcb_name 不能为空")
-        if "/" in cand_pcb or "\\" in cand_pcb:
-            raise ValueError(f"无效 pcb_name: {cand_pcb!r}")
+        if not cand_pcb or "/" in cand_pcb or "\\" in cand_pcb:
+            raise ValueError(f"板卡 {board_id!r} 的 :pcb_name 为空或非法: {cand_pcb!r}")
         rest, pcb_name = cand_path, cand_pcb
-    elif colon_idx == 1 and not rest[0].isalpha():
+    elif colon_idx == 0 or (colon_idx == 1 and not rest[0].isalpha()):
         raise ValueError(f"无效板卡路径规格: {spec!r}")
-    elif colon_idx == 0:
-        raise ValueError(f"板卡 {board_id!r} 缺少数据源路径")
     return board_id, Path(rest), pcb_name
 
 
@@ -78,9 +69,6 @@ def validate_safe_output_dir(out_dir: Path | str) -> Path:
     if primary.exists() and not primary.is_dir():
         raise ConfirmationRequiredV2("INVALID_OUT_DIR", raw_str, f"out_dir 已存在且不是目录: {raw_str}")
     return primary
-
-
-_validate_out_dir = validate_safe_output_dir
 
 
 def _detect_adapter(source_path: Path) -> str:
@@ -162,9 +150,17 @@ def _render_roles_csv(
     """Generate draft `roles_<board_id>.csv` and structured editor rows with confirmation gates."""
     buf = io.StringIO(newline="")
     writer = csv.writer(buf, lineterminator="\n")
-    writer.writerow(_ROLE_CSV_HEADER)
+    writer.writerow(ROLE_CSV_COLUMNS)
     todo_rows, suggested_rows = 0, 0
     editor_rows: list[dict[str, Any]] = []
+    batch_fn = getattr(llm_suggester, "suggest_board_pins_batch", None) if assist_llm else None
+    batch_map: dict[tuple[str, str], InferredSignalRole] = {}
+    if callable(batch_fn):
+        specs = [(item, pad, cav) for item in discovered for pad, cav in _electrical_cavities(graph, item)]
+        try:
+            batch_map = batch_fn(collect_unmatched_pin_contexts(graph, specs)) or {}
+        except Exception:
+            batch_map = {}
 
     for item in discovered:
         pin_map = graph.components[item.designator].pin_map()
@@ -189,23 +185,28 @@ def _render_roles_csv(
                 proto, role_val, v_nom, v_tol, curr, sig, cstatus = "GND", "gnd", "0", "0", "", "GND", "AUTO_SAFE"
             elif (pwr := infer_power_rail(net_name, peer_ic_pins=peer_ic_pins)) is not None:
                 inferred_obj = pwr
-                v_s = str(pwr.suggested_voltage_nom_mv) if (pwr.source == "power_rail" and pwr.suggested_voltage_nom_mv is not None) else "TODO"
-                proto, role_val, v_nom, v_tol, curr, sig, cstatus = "PWR", "TODO", v_s, v_s, "TODO", pwr.signal, "SUGGESTED_CONFIRM"
+                v_nom, v_tol = suggested_voltage_csv(pwr)
+                proto, role_val, curr, sig, cstatus = "PWR", "TODO", "TODO", pwr.signal, "SUGGESTED_CONFIRM"
                 note_parts.append(pwr.reason)
             elif (inferred := infer_signal_role(net_name, pin_name=pin.pin_name, peer_pin_names=peer_names, peer_ic_pins=peer_ic_pins)) is not None:
                 inferred_obj = inferred
-                proto, role_val, v_nom, v_tol, curr, sig, cstatus = inferred.protocol, inferred.role, "TODO", "TODO", "TODO", inferred.signal, "SUGGESTED_CONFIRM"
+                v_nom, v_tol = suggested_voltage_csv(inferred)
+                proto, role_val, curr, sig, cstatus = inferred.protocol, inferred.role, "TODO", inferred.signal, "SUGGESTED_CONFIRM"
                 note_parts.append(f"由 {inferred.source} 高置信预填，请核对电平/耐压/电流后改为 CONFIRMED")
                 if inferred.suggested_voltage_nom_mv is not None:
                     tol_mv = inferred.suggested_max_tolerant_mv or inferred.suggested_voltage_nom_mv
                     note_parts.append(f"参考电平 {inferred.suggested_voltage_nom_mv}/{tol_mv}mV（{inferred.peer_ic_hint or inferred.reason}）")
             else:
                 proto, role_val, v_nom, v_tol, curr, sig, cstatus = "TODO", "TODO", "TODO", "TODO", "TODO", net_name, "TODO"
-                if assist_llm and (san := invoke_llm_suggester(llm_suggester, {
-                    "connector_ref": item.designator, "cavity": cav_id, "net_name": net_name,
-                    "pin_name": pin.pin_name, "device_pins": dev_pins, "peer_ic_pins": peer_ic_pins,
-                })) is not None:
+                san = batch_map.get((item.designator, cav_id))
+                if san is None and assist_llm and not callable(batch_fn):
+                    san = invoke_llm_suggester(llm_suggester, {
+                        "connector_ref": item.designator, "cavity": cav_id, "net_name": net_name,
+                        "pin_name": pin.pin_name, "device_pins": dev_pins, "peer_ic_pins": peer_ic_pins,
+                    })
+                if san is not None:
                     inferred_obj = san
+                    v_nom, v_tol = suggested_voltage_csv(san)
                     proto, role_val, sig, cstatus = san.protocol, san.role, san.signal, "SUGGESTED_CONFIRM"
                     note_parts.append(san.reason)
 
@@ -308,7 +309,7 @@ def init_workspace_scaffold(
     hid = str(harness_id or "").strip()
     if not hid:
         raise ValueError("harness_id 不能为空")
-    out_root = _validate_out_dir(out_dir)
+    out_root = validate_safe_output_dir(out_dir)
 
     cat = ConnectorCatalog.builtin()
     catalog_src_path: Path | None = None
@@ -340,9 +341,8 @@ def init_workspace_scaffold(
     generated_files, pending_confirmations, boards_manifest, board_summaries, editor_boards = [], [], [], [], []
     discovered_map: dict[str, list[dict[str, Any]]] = {}
     parsed_graphs: dict[str, tuple[ParsedBoardGraph, list[DiscoveredConnector]]] = {}
-    assist_llm_note = ""
-    if assist_llm and not has_configured_llm(llm_suggester):
-        assist_llm_note = "已指定 --assist-llm，但当前未配置 LLM 回调/模型配置，已自动降级为纯确定性规则推断。"
+    effective_llm, assist_llm_note = resolve_llm_suggester(assist_llm, llm_suggester, factory=build_default_llm_suggester)
+    if assist_llm_note:
         pending_confirmations.append(assist_llm_note)
 
     for role_name, bid, src_path, pcb_name in parsed_specs:
@@ -355,7 +355,7 @@ def init_workspace_scaffold(
         rel_source, rel_net, rel_pcb, copied = _copy_board_sources(out_root, bid, adapter_name, src_path)
         generated_files.extend(copied)
         csv_text, todo_rows, suggested_rows, editor_rows = _render_roles_csv(
-            graph, discovered, assist_llm=assist_llm, llm_suggester=llm_suggester,
+            graph, discovered, assist_llm=bool(effective_llm), llm_suggester=effective_llm,
         )
         prev_roles = (inherit_roles or {}).get(bid)
         if prev_roles is not None:
@@ -393,8 +393,7 @@ def init_workspace_scaffold(
             "board_id": bid, "role": role_name, "adapter": adapter_name,
             "pcb_name": graph.pcb_name or None, "source": rel_source, "netlist": rel_net, "pcb": rel_pcb,
             "role_table_draft": roles_rel, "component_count": len(graph.components),
-            "net_count": len(graph.nets), "connector_count": len(discovered),
-            "todo_rows": todo_rows, "suggested_rows": suggested_rows,
+            "net_count": len(graph.nets), "connector_count": len(discovered), "todo_rows": todo_rows, "suggested_rows": suggested_rows,
             "role_inheritance": inh.summary() if prev_roles is not None else None,
         })
 
@@ -437,8 +436,8 @@ def init_workspace_scaffold(
     atomic_write_bytes(out_root / editor_rel, render_roles_editor_html({"workspace_id": ws_doc["workspace_id"], "harness_id": hid, "assist_llm_note": assist_llm_note, "boards": editor_boards}).encode("utf-8"))
     generated_files.append(editor_rel)
     return {
-        "ok": True, "out_dir": str(out_root), "workspace_manifest": str(out_root / ws_rel),
-        "harness_id": hid, "harness_manifest": str(out_root / harness_rel), "roles_editor_html": str(out_root / editor_rel),
+        "ok": True, "out_dir": str(out_root), "workspace_manifest": str(out_root / ws_rel), "harness_id": hid,
+        "harness_manifest": str(out_root / harness_rel), "roles_editor_html": str(out_root / editor_rel),
         "assist_llm_note": assist_llm_note or None, "boards": board_summaries, "discovered_connectors": discovered_map,
         "generated_files": sorted(set(generated_files)), "pending_confirmations": pending_confirmations,
     }
