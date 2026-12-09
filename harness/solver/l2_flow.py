@@ -120,6 +120,8 @@ def _solve_l2_dual_or_flow(
     ):
         return [], True
 
+    if not all_a or not all_b:
+        return [], False
     rep_cond = conductors[0] if conductors else ConductorV2(
         conductor_id="REP",
         terminals=(TerminalRef(host_end, all_a[0]), TerminalRef(target_end, all_b[0])),
@@ -134,7 +136,7 @@ def _solve_l2_dual_or_flow(
     active_sig_domains: set[str] = set()
     for a_grp, _ in blocks:
         hp0 = host_conn.pin_by_cavity(a_grp[0])
-        if hp0 is not None and _norm_protocol(hp0) not in ("PWR", "GND", "SHIELD", "NC"):
+        if hp0 is not None and _norm_protocol(hp0) not in ("GND", "SHIELD", "NC"):
             active_sig_domains.add(hp0.electrical.isolation_domain)
 
     host_net_counts = _connector_non_nc_net_counts(host_conn)

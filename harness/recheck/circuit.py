@@ -195,6 +195,7 @@ def _rc_simulate_assembly(
                         v_nom = next((p.electrical.voltage_nom_mv for p in active_here if p.electrical.voltage_nom_mv is not None), 0)
                         rkey = (dom0, v_nom)
                         rail_wired.add(rkey)
+                        active_sig_domains.add(dom0)
                         for cond in bridging:
                             caps = [cond.rated_current_ma]
                             for term in cond.terminals:

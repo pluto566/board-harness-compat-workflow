@@ -91,6 +91,7 @@ def evaluate_assembly_rules(
             v_nom = next((p.electrical.voltage_nom_mv for p in active_here if p.electrical.voltage_nom_mv is not None), 0)
             rkey = (dom0, v_nom)
             rail_wired.add(rkey)
+            active_signal_domains.add(dom0)
             for cond in comp.bridging_conductors:
                 rail_carry_ma[rkey] += _conductor_carry_ma(cond, cav_specs_by_end)
                 rail_conductors[rkey].append(cond.conductor_id)

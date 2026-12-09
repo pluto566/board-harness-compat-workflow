@@ -29,7 +29,6 @@ from .common import (
     build_moves_and_cycles,
     move_cost_for_conductor,
 )
-from .electrical import _is_nc, _norm_protocol
 from .escalation import BULK_REDLINE_FINDING_CODES
 from .flow import min_cost_bipartite_matching, murty_top_k_matching
 
@@ -149,10 +148,9 @@ def _build_l1_bipartite(
             edges.append((u, v, cost))
 
         if order.allow_park_wire and not wire_locked:
-            # Allow parking only if conductor's fixed host pin is NC or spare (not active required signal).
-            hp_fixed = host_conn.pin_by_cavity(other_cav) if not is_host_movable else None
-            if hp_fixed is None or _is_nc(hp_fixed) or _norm_protocol(hp_fixed) in ("GND", "PWR", "SHIELD"):
-                edges.append((u, park_offset + u, order.cost_model.park_wire_cost))
+            # Any unlocked wire may park; downstream assembly and recheck guards reject
+            # parking that unwires a required or protected signal.
+            edges.append((u, park_offset + u, order.cost_model.park_wire_cost))
 
     return conductors, right_labels, edges, right_idx_to_cav
 

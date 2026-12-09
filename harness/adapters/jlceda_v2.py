@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -197,6 +198,17 @@ class JlcedaV2Adapter:
                     continue
                 pnum = str(pad.get("padNumber") or "")
                 if pnum:
+                    previous_pad = pcb_pads_by_key.get((des, pnum))
+                    if previous_pad is not None:
+                        previous_net = str(previous_pad.get("net") or "")
+                        current_net = str(pad.get("net") or "")
+                        if previous_net and current_net and previous_net != current_net:
+                            warnings.warn(
+                                f"PAD_NET_CONFLICT: {des}.{pnum} 同号焊盘网络冲突 "
+                                f"{previous_net!r} != {current_net!r}，保留后一个焊盘",
+                                UserWarning,
+                                stacklevel=2,
+                            )
                     pcb_pads_by_key[(des, pnum)] = pad
                     pnet = str(pad.get("net") or "")
                     if pnet:

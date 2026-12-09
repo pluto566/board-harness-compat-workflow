@@ -99,15 +99,15 @@ def parse_power_rail_mv(net_name: str) -> int | None:
     clean = net_name.strip()
     if not clean or _GND_NET_RE.match(clean) or _SHIELD_NET_RE.match(clean) or _NC_NET_RE.match(clean):
         return None
+    if _NON_POWER_SUFFIX_RE.search(clean):
+        return None
     match = _SIGNED_RAIL_RE.match(clean)
     if not match:
         return None
     sign = -1 if (match.group("lead") == "-" or match.group("inner") == "-") else 1
     whole, frac, dec = match.group("whole"), match.group("frac"), match.group("dec")
     if whole is not None and frac is not None:
-        scale = 1000 // (10 ** len(frac))
-        mv = int(whole) * 1000 + int(frac) * scale
-        return sign * mv
+        return sign * int(round(float(f"{whole}.{frac}") * 1000.0))
     if dec is not None:
         return sign * int(round(float(dec) * 1000.0))
     return None

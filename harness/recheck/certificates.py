@@ -16,7 +16,7 @@ from ..contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
-from .rules import RecheckErrorV2, _rc_is_nc, _rc_pair_ok, _rc_pin_matches_signals
+from .rules import RecheckErrorV2, _rc_pair_ok, _rc_pin_matches_signals
 from .span_check import _rc_check_move_span, _rc_span_ok
 
 
@@ -308,9 +308,6 @@ def _rc_verify_dual_certificate(
         for j, (rkind, rval) in enumerate(parsed_right):
             if rkind == "PARK":
                 if not (order.allow_park_wire and not wire_locked and rval == cid):
-                    continue
-                hp_fixed = host_conn.pin_by_cavity(other_cav) if not is_host_movable else None
-                if hp_fixed is not None and not _rc_is_nc(hp_fixed) and hp_fixed.electrical.protocol.strip().upper() not in ("GND", "PWR", "SHIELD"):
                     continue
                 edge_cost = order.cost_model.park_wire_cost
             else:

@@ -326,6 +326,13 @@ def _cmd_diff_epro2(args: argparse.Namespace) -> int:
             catalog=Path(args.catalog) if args.catalog else None, harness_id=args.harness_id, overwrite=bool(args.overwrite),
         )
 
+    if args.confirmations:
+        confirm_board_roles(
+            confirmations_file=Path(args.confirmations),
+            workspace_path=ws_manifest,
+            bind_workspace=True,
+        )
+
     inheritance_report = None
     if args.inherit_old_roles:
         inheritance_report = _apply_old_roles_inheritance(
@@ -334,13 +341,6 @@ def _cmd_diff_epro2(args: argparse.Namespace) -> int:
             old_conn=args.old_target_conn, new_conn=args.new_target_conn,
         )
         _refresh_roles_editor_html(ws_manifest)
-
-    if args.confirmations:
-        confirm_board_roles(
-            confirmations_file=Path(args.confirmations),
-            workspace_path=ws_manifest,
-            bind_workspace=True,
-        )
 
     board_statuses, total_pending = _audit_workspace_roles(ws_manifest)
     editor_html = ws_dir / "roles_editor.html"
