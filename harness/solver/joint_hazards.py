@@ -28,7 +28,7 @@ def _joint_y_branch_hazard_findings(
     by_end: dict[str, list[tuple[str, str]]] = {}
     for _host_b, _host_c, board_id, conn_ref, end_id in slots:
         by_end.setdefault(end_id, []).append((board_id, conn_ref))
-    if sum(len(group) for group in by_end.values()) <= 1:
+    if len(by_end) <= 1:
         return ()
     groups = list(by_end.values())
     total = 1

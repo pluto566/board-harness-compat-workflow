@@ -39,7 +39,7 @@ def _rc_joint_y_hazard_findings(
     by_end: dict[str, list[TargetSpec]] = {}
     for t in order.targets:
         by_end.setdefault(t.end_id, []).append(t)
-    if sum(len(group) for group in by_end.values()) <= 1:
+    if len(by_end) <= 1:
         return []
     groups = list(by_end.values())
     total = 1

@@ -177,10 +177,11 @@ def _solve_l3_constrained_bnb(
 
     prefer_cost = order.cost_model.objective in ("min_cost", "prefer_reuse")
 
-    # Precompute legal (a_cav, b_cav_or_None, cost, move_a_flag, move_b_flag) per conductor.
-    # b_cav_or_None == None is an allow_park_wire option: the target terminal is parked and
-    # therefore consumes no target-end crimp slot.
-    domains: list[list[tuple[str, str | None, int, int, int]]] = []
+    # Precompute legal (a_cav_or_None, b_cav_or_None, cost, move_a_flag, move_b_flag,
+    # optimization_step_count) per conductor. A None a/b cavity is an allow_park_wire
+    # option: that terminal is parked and consumes no crimp slot. The step count charges
+    # one step per parked terminal even though recheck reports it outside moved_terminals.
+    domains: list[list[tuple[str | None, str | None, int, int, int, int]]] = []
     for cond in conductors:
         a0 = next(t.cavity_id for t in cond.terminals if t.end_id == host_end and not t.parked)
         b0 = next(t.cavity_id for t in cond.terminals if t.end_id == target_end and not t.parked)
@@ -206,7 +207,7 @@ def _solve_l3_constrained_bnb(
                 and (b == b0 or (b not in forbidden_b and cavity_within_span(b0, b, target_specs, all_b, eff_limit)))
             )
         )
-        opts: list[tuple[str, str | None, int, int, int]] = []
+        opts: list[tuple[str | None, str | None, int, int, int, int]] = []
         for a in cand_a:
             if max_crimps_a.get(a, 1) <= 0:
                 continue
@@ -219,20 +220,25 @@ def _solve_l3_constrained_bnb(
                 if _compatible_across_targets(hp, target_conns, b, cond, host_spec, catalog):
                     ma = 0 if a == a0 else 1
                     mb = 0 if b == b0 else 1
-                    opts.append((a, b, ma * ca + mb * cb, ma, mb))
+                    opts.append((a, b, ma * ca + mb * cb, ma, mb, ma + mb))
         if order.allow_park_wire and move_b and not lock_b_w:
             # Dual-end only: park the target terminal; the host terminal may move to a legal cavity.
             for a in cand_a:
                 if max_crimps_a.get(a, 1) <= 0 or host_conn.pin_by_cavity(a) is None:
                     continue
                 moved = 0 if a == a0 else 1
-                opts.append((a, None, order.cost_model.park_wire_cost + moved * ca, moved, 0))
+                opts.append((a, None, order.cost_model.park_wire_cost + moved * ca, moved, 0, moved + 1))
+        if order.allow_park_wire and move_a and not move_b and not lock_a_w:
+            # Only the host end is movable: park the host terminal and keep the fixed target
+            # terminal in its current (still legal) cavity, mirroring the L1 park column.
+            if cand_b:
+                opts.append((None, cand_b[0], order.cost_model.park_wire_cost, 0, 0, 1))
         if not opts:
             return L3SearchOutcome(solutions=[], budget_exhausted=False, nodes_visited=0, node_budget=node_budget)
         if prefer_cost:
-            opts.sort(key=lambda x: (x[2], x[3] + x[4], x[0], x[1] or ""))
+            opts.sort(key=lambda x: (x[2], x[3] + x[4], x[0] or "", x[1] or ""))
         else:
-            opts.sort(key=lambda x: (x[3] + x[4], x[2], x[0], x[1] or ""))
+            opts.sort(key=lambda x: (x[5], x[2], x[0] or "", x[1] or ""))
         domains.append(opts)
 
     # Order conductors by MRV (smallest domain first) for rapid pruning.
@@ -244,23 +250,25 @@ def _solve_l3_constrained_bnb(
     # Admissible suffix lower bounds on cost and moves.
     min_cost_suffix = [0] * (n + 1)
     min_move_suffix = [0] * (n + 1)
+    min_step_suffix = [0] * (n + 1)
     for i in range(n - 1, -1, -1):
         min_cost_suffix[i] = min_cost_suffix[i + 1] + min(o[2] for o in ordered_domains[i])
         min_move_suffix[i] = min_move_suffix[i + 1] + min(o[3] + o[4] for o in ordered_domains[i])
+        min_step_suffix[i] = min_step_suffix[i + 1] + min(o[5] for o in ordered_domains[i])
 
     max_total_moves = order.max_moved
     max_a_moves = order.max_moved_for_end(host_end)
     max_b_moves = order.max_moved_for_end(target_end)
 
     best_key: tuple[int, int] | None = None
-    best_assign: dict[str, tuple[str, str | None]] | None = None
+    best_assign: dict[str, tuple[str | None, str | None]] | None = None
     used_a: dict[str, int] = defaultdict(int)
     used_b: dict[str, int] = defaultdict(int)
-    chosen: dict[str, tuple[str, str | None]] = {}
+    chosen: dict[str, tuple[str | None, str | None]] = {}
     nodes_visited = 0
     budget_exhausted = False
 
-    def _dfs(pos: int, cur_cost: int, cur_ma: int, cur_mb: int) -> None:
+    def _dfs(pos: int, cur_cost: int, cur_ma: int, cur_mb: int, cur_steps: int) -> None:
         nonlocal best_key, best_assign, nodes_visited, budget_exhausted
         if nodes_visited >= node_budget:
             budget_exhausted = True
@@ -277,13 +285,13 @@ def _solve_l3_constrained_bnb(
         lb = (
             (cur_cost + min_cost_suffix[pos], cur_moves + min_move_suffix[pos])
             if prefer_cost
-            else (cur_moves + min_move_suffix[pos], cur_cost + min_cost_suffix[pos])
+            else (cur_steps + min_step_suffix[pos], cur_cost + min_cost_suffix[pos])
         )
         if best_key is not None and lb >= best_key:
             return
 
         if pos == n:
-            key = (cur_cost, cur_moves) if prefer_cost else (cur_moves, cur_cost)
+            key = (cur_cost, cur_moves) if prefer_cost else (cur_steps, cur_cost)
             if best_key is not None and key >= best_key:
                 return
             topo = _apply_dual_end_assignment(
@@ -297,26 +305,28 @@ def _solve_l3_constrained_bnb(
             return
 
         cond = ordered_conds[pos]
-        for a, b, cost, ma, mb in ordered_domains[pos]:
+        for a, b, cost, ma, mb, steps in ordered_domains[pos]:
             if budget_exhausted:
                 break
-            if used_a[a] >= max_crimps_a.get(a, 1):
+            if a is not None and used_a[a] >= max_crimps_a.get(a, 1):
                 continue
             if b is not None and used_b[b] >= max_crimps_b.get(b, 1):
                 continue
-            used_a[a] += 1
+            if a is not None:
+                used_a[a] += 1
             if b is not None:
                 used_b[b] += 1
             chosen[cond.conductor_id] = (a, b)
-            _dfs(pos + 1, cur_cost + cost, cur_ma + ma, cur_mb + mb)
+            _dfs(pos + 1, cur_cost + cost, cur_ma + ma, cur_mb + mb, cur_steps + steps)
             del chosen[cond.conductor_id]
             if b is not None:
                 used_b[b] -= 1
-            used_a[a] -= 1
+            if a is not None:
+                used_a[a] -= 1
             if budget_exhausted:
                 break
 
-    _dfs(0, 0, 0, 0)
+    _dfs(0, 0, 0, 0, 0)
     if best_assign is None:
         return L3SearchOutcome(
             solutions=[],

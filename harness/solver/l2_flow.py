@@ -200,6 +200,22 @@ def _solve_l2_dual_or_flow(
         block_caps.append(cap_g)
         block_lbs.append(lb_g)
 
+    # Lexicographic min_moves weights: each moved end costs BIG, so one extra terminal
+    # move dominates every possible weighted cost, including optional added wires.
+    big = 0
+    if order.cost_model.objective == "min_moves":
+        park_enabled = order.allow_park_wire and move_b
+        big = 1 + sum(
+            max(
+                move_cost_for_conductor(order.cost_model, cond, host_end)
+                + move_cost_for_conductor(order.cost_model, cond, target_end),
+                order.cost_model.park_wire_cost if park_enabled else 0,
+            )
+            for cond in conductors
+        )
+        if order.allow_add_wire:
+            big += sum(block_caps) * order.cost_model.add_wire_cost
+
     # Build Min-Cost Max-Flow network.
     num_w = len(conductors)
     num_g = len(blocks)
@@ -254,14 +270,14 @@ def _solve_l2_dual_or_flow(
                 continue
             if any(b in tmap and check_cavity_mechanical(cond, tmap[b]) for tmap in target_cav_specs_list for b in b_grp):
                 continue
-            edge_cost = (0 if in_a else cost_a) + (0 if in_b else cost_b)
+            edge_cost = (0 if in_a else big + cost_a) + (0 if in_b else big + cost_b)
             w_to_g_idx[(i, g)] = len(flow_edges)
             flow_edges.append((w_off + i, g_off + g, 1, edge_cost))
             flow_lbs.append(0)
 
         if order.allow_park_wire and not lock_b_w and a0 not in empty_a:
             w_to_park_idx[i] = len(flow_edges)
-            flow_edges.append((w_off + i, park_node, 1, order.cost_model.park_wire_cost))
+            flow_edges.append((w_off + i, park_node, 1, big + order.cost_model.park_wire_cost))
             flow_lbs.append(0)
 
     for g in range(num_g):

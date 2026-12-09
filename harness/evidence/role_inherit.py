@@ -1,9 +1,10 @@
 """Safe cross-revision incremental inheritance for `roles_*.csv` pin role tables.
 
-Only pins that match the strict quadruple (connector, cavity, named net, device-pin set)
-against a previously `CONFIRMED` row are copied into the new draft as `CONFIRMED`.
-Anonymous EDA nets, moved cavities, renamed nets, changed terminal device pins and
-previously unconfirmed rows always stay pending for explicit human review.
+Only pins that match the strict tuple (connector, cavity, named net, non-empty device-pin
+set, series components) against a previously `CONFIRMED` row are copied into the new draft
+as `CONFIRMED`. Anonymous EDA nets, moved cavities, renamed nets, changed device pins or
+series components, pins without device-pin evidence and previously unconfirmed rows always
+stay pending for explicit human review.
 """
 
 from __future__ import annotations
@@ -131,9 +132,9 @@ def apply_role_inheritance(
     """Copy strictly matching previous `CONFIRMED` pins into a new draft; never auto-approve deltas.
 
     `changed_count` counts rows that still have a confirmed record at the same mapped pin but
-    whose net name or device-pin set changed, plus named nets that only exist at another old
-    cavity (a moved pin). Rows that are merely anonymous / previously unconfirmed / brand-new
-    are left pending without being counted as changed.
+    whose net name, device-pin set or series components changed, plus named nets that only
+    exist at another old cavity (a moved pin). Rows that are merely anonymous / previously
+    unconfirmed / brand-new are left pending without being counted as changed.
     """
     prev_path = Path(str(prev_roles_csv)).expanduser()
     previous = _load_previous_confirmed(prev_path)
@@ -165,17 +166,21 @@ def apply_role_inheritance(
         old_conn = ref_map.get(connector, connector)
         net_name = str(row.get("net_name") or "").strip()
         device_pins = _normalize_device_pins(row.get("device_pins"))
+        series_components = _normalize_device_pins(row.get("series_components"))
         candidate = previous_by_pin.get((old_conn, cavity))
         counted_change = False
 
         if candidate is not None:
             old_net = candidate.get("net_name", "")
             old_pins = _normalize_device_pins(candidate.get("device_pins"))
+            old_series = _normalize_device_pins(candidate.get("series_components"))
             strict_match = bool(
                 net_name
                 and net_name == old_net
                 and not is_anonymous_eda_net(net_name)
+                and device_pins
                 and device_pins == old_pins
+                and series_components == old_series
             )
             if strict_match:
                 for column in _INHERITED_FIELDS:
@@ -185,7 +190,7 @@ def apply_role_inheritance(
                 inherited_count += 1
                 out_rows.append(row)
                 continue
-            if old_net != net_name or old_pins != device_pins:
+            if old_net != net_name or old_pins != device_pins or old_series != series_components:
                 changed_count += 1
                 counted_change = True
 

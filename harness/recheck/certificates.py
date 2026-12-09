@@ -245,6 +245,14 @@ def _rc_verify_dual_certificate(
         if is_host_movable or t.end_id == movable_end
     ]
     end_allowed = movable_end in order.movable_ends
+    stock_map = stock.conductor_map()
+    park_enabled = order.allow_park_wire and end_allowed
+    # Must mirror the solver's lexicographic BIG exactly: cost of a full repin plus one.
+    big = 0
+    if order.cost_model.objective == "min_moves":
+        big = 1 + sum(max(_rc_move_cost(order, stock_map[cid], movable_end),
+                          order.cost_model.park_wire_cost if park_enabled else 0)
+                      for cid, _ in parsed_left)
     empty_locks = order.empty_locks_for_end(movable_end)
     locked_c, forb_dest = _rc_end_locks(
         order, stock, host_conn, target_conns, movable_end, is_host_end=is_host_movable, catalog=catalog
@@ -263,7 +271,6 @@ def _rc_verify_dual_certificate(
         right_index_by_key[item] = j
 
     # Check dual_v <= 0 and unmatched right keys have dual_v == 0.
-    stock_map = stock.conductor_map()
     cand_map = candidate_topo.conductor_map()
     matched_right_indices: set[int] = set()
     assigned_j_for_i: dict[int, int] = {}
@@ -309,7 +316,7 @@ def _rc_verify_dual_certificate(
             if rkind == "PARK":
                 if not (order.allow_park_wire and not wire_locked and rval == cid):
                     continue
-                edge_cost = order.cost_model.park_wire_cost
+                edge_cost = big + order.cost_model.park_wire_cost
             else:
                 cand_cav = rval
                 if wire_locked and cand_cav != orig_cav:
@@ -328,7 +335,7 @@ def _rc_verify_dual_certificate(
                     hp = host_conn.pin_by_cavity(other_cav)
                     if hp is None or not _rc_pair_ok(hp, target_conns, cand_cav, cond, host_spec, catalog):
                         continue
-                edge_cost = 0 if cand_cav == orig_cav else unit_cost
+                edge_cost = 0 if cand_cav == orig_cav else big + unit_cost
 
             dv = cert.dual_v[j]
             if du + dv > edge_cost:

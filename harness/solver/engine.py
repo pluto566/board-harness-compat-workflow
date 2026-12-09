@@ -118,7 +118,7 @@ def _solution_sort_key(sol: SolveSolutionV2, objective: str) -> tuple[Any, ...]:
         return (sol.action_tier, sol.total_cost, sol.moved_terminals, sol.cycle_complexity, sol.harness_id, assign_key)
     # min_moves / min_risk default
     return (
-        0 if sol.moved_terminals == 0 else 1,
+        0 if sol.moved_terminals == 0 and sol.action_tier <= ACTION_TIER_SELECT_STOCK else 1,
         sol.moved_terminals, sol.action_tier, sol.total_cost, sol.cycle_complexity, sol.harness_id, assign_key,
     )
 

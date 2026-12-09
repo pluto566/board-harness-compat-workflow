@@ -88,11 +88,23 @@ def _build_l1_bipartite(
     right_labels = [f"{movable_end}:{cav}" for cav in right_cavs]
 
     # Optional virtual park columns when allow_park_wire is enabled.
+    park_enabled = order.allow_park_wire and end_allowed
     park_offset = len(right_cavs)
-    if order.allow_park_wire and end_allowed:
+    if park_enabled:
         for idx, cond in enumerate(conductors):
             right_idx_to_cav[park_offset + idx] = None
             right_labels.append(f"{movable_end}:PARK:{cond.conductor_id}")
+    # Lexicographic min_moves weights: one extra repinned terminal must always dominate
+    # every possible weighted cost, so BIG is strictly larger than the worst feasible sum.
+    big = 0
+    if order.cost_model.objective == "min_moves":
+        big = 1 + sum(
+            max(
+                move_cost_for_conductor(order.cost_model, cond, movable_end),
+                order.cost_model.park_wire_cost if park_enabled else 0,
+            )
+            for cond in conductors
+        )
 
     # `ignore_soft_policy` probes hard physical feasibility only: order locks
     # (including empty locks) are deliberately stripped for that stage.
@@ -144,13 +156,13 @@ def _build_l1_bipartite(
                 if not _compatible_across_targets(hp, target_conns, cand_cav, cond, host_spec, catalog):
                     continue
 
-            cost = 0 if cand_cav == orig_cav else unit_move_cost
+            cost = 0 if cand_cav == orig_cav else big + unit_move_cost
             edges.append((u, v, cost))
 
-        if order.allow_park_wire and not wire_locked:
+        if park_enabled and not wire_locked:
             # Any unlocked wire may park; downstream assembly and recheck guards reject
             # parking that unwires a required or protected signal.
-            edges.append((u, park_offset + u, order.cost_model.park_wire_cost))
+            edges.append((u, park_offset + u, big + order.cost_model.park_wire_cost))
 
     return conductors, right_labels, edges, right_idx_to_cav
 
