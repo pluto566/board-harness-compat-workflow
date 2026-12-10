@@ -1,0 +1,174 @@
+{
+  "schema": "connector-catalog/1",
+  "connectors": [
+    {
+      "part_number": "WAFER-SH1.0-8PWB",
+      "manufacturer": "JLCEDA footprint alias / JST SH",
+      "series": "SH",
+      "gender": "header",
+      "mounting": "tht_vertical",
+      "pitch_um": 1000,
+      "rows": 1,
+      "circuits": 8,
+      "cavities": [
+        {
+          "cavity_id": "1",
+          "default_pad": "1",
+          "row": 1,
+          "col": 1,
+          "x_um": -3500,
+          "y_um": 0,
+          "rated_current_ma": 1000,
+          "min_awg": 22,
+          "max_awg": 30,
+          "max_crimps": 1,
+          "mechanical_only": false
+        },
+        {
+          "cavity_id": "2",
+          "default_pad": "2",
+          "row": 1,
+          "col": 2,
+          "x_um": -2500,
+          "y_um": 0,
+          "rated_current_ma": 1000,
+          "min_awg": 22,
+          "max_awg": 30,
+          "max_crimps": 1,
+          "mechanical_only": false
+        },
+        {
+          "cavity_id": "3",
+          "default_pad": "3",
+          "row": 1,
+          "col": 3,
+          "x_um": -1500,
+          "y_um": 0,
+          "rated_current_ma": 1000,
+          "min_awg": 22,
+          "max_awg": 30,
+          "max_crimps": 1,
+          "mechanical_only": false
+        },
+        {
+          "cavity_id": "4",
+          "default_pad": "4",
+          "row": 1,
+          "col": 4,
+          "x_um": -500,
+          "y_um": 0,
+          "rated_current_ma": 1000,
+          "min_awg": 22,
+          "max_awg": 30,
+          "max_crimps": 1,
+          "mechanical_only": false
+        },
+        {
+          "cavity_id": "5",
+          "default_pad": "5",
+          "row": 1,
+          "col": 5,
+          "x_um": 500,
+          "y_um": 0,
+          "rated_current_ma": 1000,
+          "min_awg": 22,
+          "max_awg": 30,
+          "max_crimps": 1,
+          "mechanical_only": false
+        },
+        {
+          "cavity_id": "6",
+          "default_pad": "6",
+          "row": 1,
+          "col": 6,
+          "x_um": 1500,
+          "y_um": 0,
+          "rated_current_ma": 1000,
+          "min_awg": 22,
+          "max_awg": 30,
+          "max_crimps": 1,
+          "mechanical_only": false
+        },
+        {
+          "cavity_id": "7",
+          "default_pad": "7",
+          "row": 1,
+          "col": 7,
+          "x_um": 2500,
+          "y_um": 0,
+          "rated_current_ma": 1000,
+          "min_awg": 22,
+          "max_awg": 30,
+          "max_crimps": 1,
+          "mechanical_only": false
+        },
+        {
+          "cavity_id": "8",
+          "default_pad": "8",
+          "row": 1,
+          "col": 8,
+          "x_um": 3500,
+          "y_um": 0,
+          "rated_current_ma": 1000,
+          "min_awg": 22,
+          "max_awg": 30,
+          "max_crimps": 1,
+          "mechanical_only": false
+        },
+        {
+          "cavity_id": "9",
+          "default_pad": "9",
+          "row": 1,
+          "col": 9,
+          "x_um": 4800,
+          "y_um": -3875,
+          "rated_current_ma": 0,
+          "min_awg": 22,
+          "max_awg": 30,
+          "max_crimps": 0,
+          "mechanical_only": true
+        },
+        {
+          "cavity_id": "10",
+          "default_pad": "10",
+          "row": 1,
+          "col": 10,
+          "x_um": -4800,
+          "y_um": -3875,
+          "rated_current_ma": 0,
+          "min_awg": 22,
+          "max_awg": 30,
+          "max_crimps": 0,
+          "mechanical_only": true
+        }
+      ],
+      "keying": {
+        "keying_code": "SH-8",
+        "key_feature": "latch_top",
+        "polarized": true,
+        "anti_reverse": true,
+        "symmetric_ambiguous": true,
+        "mating_series": [
+          "SH"
+        ]
+      },
+      "mating_parts": [
+        "SHR-08V-S-B"
+      ],
+      "terminal_parts": [
+        "SSH-003T-P0.2-H"
+      ],
+      "footprint_aliases": [
+        "WAFER-SH1.0-8PWB"
+      ],
+      "lcsc_part": null,
+      "rated_voltage_mv": 50000,
+      "rated_current_ma": 1000,
+      "views": [],
+      "evidence_tier": "user_declared",
+      "citations": [
+        "JST eSH.pdf p.1-2 (SM08B-SRSS-TB / SH 1.0 mm)"
+      ]
+    }
+  ]
+}

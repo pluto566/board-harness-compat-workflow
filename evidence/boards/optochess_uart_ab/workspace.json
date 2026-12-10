@@ -1,0 +1,40 @@
+{
+  "schema": "harness-workspace/2",
+  "workspace_id": "opto_uart_ab",
+  "protected_signals": ["PWR", "GND"],
+  "boards": [
+    {
+      "board_id": "pi",
+      "family": "RaspberryPiUart",
+      "revision": "3P",
+      "role": "host",
+      "adapter": "table-only",
+      "source": "pi_3p.csv"
+    },
+    {
+      "board_id": "a",
+      "family": "OptoChessUart",
+      "revision": "A",
+      "role": "daughter",
+      "adapter": "jlceda-v2",
+      "source": "boards/a/export/export.json",
+      "netlist": "boards/a/export/optochess-v2.net",
+      "pcb_name": "PCB1",
+      "role_table": "roles_opto_a.csv",
+      "selected_connectors": ["J1"]
+    },
+    {
+      "board_id": "b",
+      "family": "OptoChessUart",
+      "revision": "B",
+      "role": "daughter",
+      "adapter": "jlceda-v2",
+      "source": "boards/b/export/export.json",
+      "netlist": "boards/b/export/optochess-v2.net",
+      "pcb_name": "PCB1",
+      "role_table": "roles_opto_b.csv",
+      "selected_connectors": ["J1"]
+    }
+  ],
+  "harnesses": ["harness_H01.json"]
+}

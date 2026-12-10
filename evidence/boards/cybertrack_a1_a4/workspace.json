@@ -1,0 +1,78 @@
+{
+  "schema": "harness-workspace/2",
+  "workspace_id": "cybertrack_a1_a4_j8",
+  "protected_signals": [
+    "PWR",
+    "GND"
+  ],
+  "boards": [
+    {
+      "board_id": "bat5v",
+      "family": "BatteryHarness",
+      "revision": "5V",
+      "role": "host",
+      "adapter": "table-only",
+      "source": "battery_5v.csv"
+    },
+    {
+      "board_id": "bat4s",
+      "family": "BatteryHarness",
+      "revision": "4S",
+      "role": "host",
+      "adapter": "table-only",
+      "source": "battery_4s.csv"
+    },
+    {
+      "board_id": "a1",
+      "family": "CyberTrack",
+      "revision": "A1",
+      "role": "daughter",
+      "adapter": "jlceda-v2",
+      "source": "A1/export/export.json",
+      "netlist": "A1/export/CyberTrack-A1.net",
+      "pcb_name": "PCB1",
+      "role_table": "roles_a1_j8.csv",
+      "selected_connectors": ["J8"]
+    },
+    {
+      "board_id": "a2",
+      "family": "CyberTrack",
+      "revision": "A2",
+      "role": "daughter",
+      "adapter": "jlceda-v2",
+      "source": "A2/export/export.json",
+      "netlist": "A2/export/CyberTrack-A2.net",
+      "pcb_name": "PCB1",
+      "role_table": "roles_a2_a3_j8.csv",
+      "selected_connectors": ["J8"]
+    },
+    {
+      "board_id": "a3",
+      "family": "CyberTrack",
+      "revision": "A3",
+      "role": "daughter",
+      "adapter": "jlceda-v2",
+      "source": "A3/export/export.json",
+      "netlist": "A3/export/CyberTrack-A3.net",
+      "pcb_name": "PCB1",
+      "role_table": "roles_a2_a3_j8.csv",
+      "selected_connectors": ["J8"]
+    },
+    {
+      "board_id": "a4",
+      "family": "CyberTrack",
+      "revision": "A4",
+      "role": "daughter",
+      "adapter": "jlceda-v2",
+      "source": "A4/export/export.json",
+      "netlist": "A4/export/CyberTrack-A4.net",
+      "pcb_name": "PCB1",
+      "role_table": "roles_a4_j8.csv",
+      "selected_connectors": ["J8"]
+    }
+  ],
+  "harnesses": [
+    "harness_H01.json",
+    "harness_H02.json"
+  ]
+}

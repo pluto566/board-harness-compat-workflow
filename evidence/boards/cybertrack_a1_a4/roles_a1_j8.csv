@@ -1,0 +1,3 @@
+connector_ref,cavity,net_name,device_pins,series_components,protocol,role,voltage_nom_mv,max_tolerant_mv,current_ma,signal,notes,confirm_status
+J8,1,BAT_5V,,,PWR,sink,5000,5500,3000,BAT_5V,A1 5V battery input,CONFIRMED
+J8,2,GND_SYS,,,GND,gnd,0,0,3000,GND,system ground,CONFIRMED

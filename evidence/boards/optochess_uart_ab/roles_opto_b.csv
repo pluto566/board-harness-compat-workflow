@@ -1,0 +1,4 @@
+connector_ref,cavity,net_name,device_pins,series_components,protocol,role,voltage_nom_mv,max_tolerant_mv,current_ma,signal,notes,confirm_status
+J1,1,F407_RX,,,UART,rx,3300,3600,20,F407_RX,F407 UART RX on B pin 1,CONFIRMED
+J1,2,GND_SYS,,,GND,gnd,0,0,100,GND,system ground,CONFIRMED
+J1,3,F407_TX,,,UART,tx,3300,3600,20,F407_TX,F407 UART TX on B pin 3,CONFIRMED

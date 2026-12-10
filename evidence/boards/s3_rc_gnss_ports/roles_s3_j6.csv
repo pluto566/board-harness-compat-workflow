@@ -1,0 +1,9 @@
+connector_ref,cavity,net_name,device_pins,series_components,protocol,role,voltage_nom_mv,max_tolerant_mv,current_ma,signal,notes,confirm_status
+J6,1,5V_BEC,,,PWR,source,5000,5500,500,5V_BEC,S3 5V BEC output,CONFIRMED
+J6,2,GND_SYS,,,GND,gnd,0,0,500,GND,system ground,CONFIRMED
+J6,3,GNSS_RX_DEVICE,,,UART,rx,3300,3600,20,GNSS_RX,GNSS UART RX into FC,CONFIRMED
+J6,4,GNSS_TX_DEVICE,,,UART,tx,3300,3600,20,GNSS_TX,GNSS UART TX from FC,CONFIRMED
+J6,5,I2C_SDA,,,I2C,sda,3300,3600,20,I2C_SDA,I2C SDA,CONFIRMED
+J6,6,I2C_SCL,,,I2C,scl,3300,3600,20,I2C_SCL,I2C SCL,CONFIRMED
+J6,7,GNSS_PPS,,,PPS,rx,3300,3600,10,GNSS_PPS,GNSS pulse-per-second,CONFIRMED
+J6,8,GND_SYS,,,GND,gnd,0,0,500,GND,system ground,CONFIRMED

@@ -1,0 +1,5 @@
+connector_ref,cavity,net_name,device_pins,series_components,protocol,role,voltage_nom_mv,max_tolerant_mv,current_ma,signal,notes,confirm_status
+J5,1,5V_BEC,,,PWR,source,5000,5500,1000,5V_BEC,S3 5V BEC output,CONFIRMED
+J5,2,GND_SYS,,,GND,gnd,0,0,1000,GND,system ground,CONFIRMED
+J5,3,RC_RX_DEVICE,,,UART,rx,3300,3600,20,RC_RX,RC UART RX into FC,CONFIRMED
+J5,4,RC_TX_DEVICE,,,UART,tx,3300,3600,20,RC_TX,RC UART TX from FC,CONFIRMED

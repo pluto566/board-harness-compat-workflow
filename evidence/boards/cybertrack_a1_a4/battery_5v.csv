@@ -1,0 +1,3 @@
+board,connector,cavity,net,protocol,bus_group,role,voltage_nom_mv,voltage_min_mv,voltage_max_mv,max_tolerant_mv,current_ma,part_number,device_pin,signal,source
+bat5v,J1,1,5V_PACK,PWR,PWR_5V,source,5000,5000,5000,5500,3000,KF128-5.0-2P,BAT_5V,5V,battery-harness
+bat5v,J1,2,GND,GND,GND_SYS,gnd,0,0,0,0,3000,KF128-5.0-2P,GND,GND,battery-harness

@@ -1,0 +1,3 @@
+board,connector,cavity,net,protocol,bus_group,role,voltage_nom_mv,voltage_min_mv,voltage_max_mv,max_tolerant_mv,current_ma,part_number,device_pin,signal,source
+bat4s,J1,1,PACK_4S,PWR,PWR_16V8,source,16800,16800,16800,16800,5220,B2P-VH,PACK_4S,4S,battery-harness-4s
+bat4s,J1,2,GND,GND,GND_SYS,gnd,0,0,0,0,5220,B2P-VH,GND,GND,battery-harness-4s

@@ -1,0 +1,52 @@
+{
+  "schema": "harness-inventory/2",
+  "harness_id": "H01",
+  "source": "CyberTrack A1 5V battery harness (2-pin)",
+  "continuity_tier": "unmeasured",
+  "stock_qty": 1,
+  "unit_cost_cents": 0,
+  "ends": [
+    {
+      "end_id": "A",
+      "housing_part": "KF128-5.0-2P",
+      "keying_code": "",
+      "board_slot": "bat5v",
+      "connector_ref": "J1",
+      "circuits": 2
+    },
+    {
+      "end_id": "B",
+      "housing_part": "KF128-5.0-2P",
+      "keying_code": "",
+      "board_slot": "target",
+      "connector_ref": "J8",
+      "circuits": 2
+    }
+  ],
+  "conductors": [
+    {
+      "conductor_id": "W1",
+      "awg": 20,
+      "rated_current_ma": 3000,
+      "length_mm": 300,
+      "wire_color": "red",
+      "signal_hint": "5V",
+      "terminals": [
+        { "end_id": "A", "cavity_id": "1", "connector_ref": "J1" },
+        { "end_id": "B", "cavity_id": "1", "connector_ref": "J8" }
+      ]
+    },
+    {
+      "conductor_id": "W2",
+      "awg": 20,
+      "rated_current_ma": 3000,
+      "length_mm": 300,
+      "wire_color": "black",
+      "signal_hint": "GND",
+      "terminals": [
+        { "end_id": "A", "cavity_id": "2", "connector_ref": "J1" },
+        { "end_id": "B", "cavity_id": "2", "connector_ref": "J8" }
+      ]
+    }
+  ]
+}

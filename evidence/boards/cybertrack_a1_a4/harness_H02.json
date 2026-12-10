@@ -1,0 +1,52 @@
+{
+  "schema": "harness-inventory/2",
+  "harness_id": "H02",
+  "source": "CyberTrack A4 4S battery harness (2-pin, keyed VH)",
+  "continuity_tier": "unmeasured",
+  "stock_qty": 1,
+  "unit_cost_cents": 0,
+  "ends": [
+    {
+      "end_id": "A",
+      "housing_part": "VHR-2N",
+      "keying_code": "VH-2",
+      "board_slot": "bat4s",
+      "connector_ref": "J1",
+      "circuits": 2
+    },
+    {
+      "end_id": "B",
+      "housing_part": "VHR-2N",
+      "keying_code": "VH-2",
+      "board_slot": "target",
+      "connector_ref": "J8",
+      "circuits": 2
+    }
+  ],
+  "conductors": [
+    {
+      "conductor_id": "W1",
+      "awg": 20,
+      "rated_current_ma": 5220,
+      "length_mm": 300,
+      "wire_color": "red",
+      "signal_hint": "PACK_4S",
+      "terminals": [
+        { "end_id": "A", "cavity_id": "1", "connector_ref": "J1" },
+        { "end_id": "B", "cavity_id": "1", "connector_ref": "J8" }
+      ]
+    },
+    {
+      "conductor_id": "W2",
+      "awg": 20,
+      "rated_current_ma": 5220,
+      "length_mm": 300,
+      "wire_color": "black",
+      "signal_hint": "GND",
+      "terminals": [
+        { "end_id": "A", "cavity_id": "2", "connector_ref": "J1" },
+        { "end_id": "B", "cavity_id": "2", "connector_ref": "J8" }
+      ]
+    }
+  ]
+}

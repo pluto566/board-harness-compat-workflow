@@ -1,0 +1,64 @@
+{
+  "schema": "harness-inventory/2",
+  "harness_id": "H01",
+  "source": "OptoChess J1 3-pin UART straight cable",
+  "continuity_tier": "unmeasured",
+  "stock_qty": 1,
+  "unit_cost_cents": 0,
+  "ends": [
+    {
+      "end_id": "A",
+      "housing_part": "SHR-03V-S-B",
+      "keying_code": "SH-3",
+      "board_slot": "pi",
+      "connector_ref": "J1",
+      "circuits": 3
+    },
+    {
+      "end_id": "B",
+      "housing_part": "SHR-03V-S-B",
+      "keying_code": "SH-3",
+      "board_slot": "target",
+      "connector_ref": "J1",
+      "circuits": 3
+    }
+  ],
+  "conductors": [
+    {
+      "conductor_id": "W1",
+      "awg": 28,
+      "rated_current_ma": 500,
+      "length_mm": 150,
+      "wire_color": "green",
+      "signal_hint": "RX",
+      "terminals": [
+        { "end_id": "A", "cavity_id": "1", "connector_ref": "J1" },
+        { "end_id": "B", "cavity_id": "1", "connector_ref": "J1" }
+      ]
+    },
+    {
+      "conductor_id": "W2",
+      "awg": 28,
+      "rated_current_ma": 500,
+      "length_mm": 150,
+      "wire_color": "black",
+      "signal_hint": "GND",
+      "terminals": [
+        { "end_id": "A", "cavity_id": "2", "connector_ref": "J1" },
+        { "end_id": "B", "cavity_id": "2", "connector_ref": "J1" }
+      ]
+    },
+    {
+      "conductor_id": "W3",
+      "awg": 28,
+      "rated_current_ma": 500,
+      "length_mm": 150,
+      "wire_color": "blue",
+      "signal_hint": "TX",
+      "terminals": [
+        { "end_id": "A", "cavity_id": "3", "connector_ref": "J1" },
+        { "end_id": "B", "cavity_id": "3", "connector_ref": "J1" }
+      ]
+    }
+  ]
+}

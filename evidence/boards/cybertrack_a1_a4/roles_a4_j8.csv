@@ -1,0 +1,3 @@
+connector_ref,cavity,net_name,device_pins,series_components,protocol,role,voltage_nom_mv,max_tolerant_mv,current_ma,signal,notes,confirm_status
+J8,1,PACK_4S,,,PWR,sink,16800,16800,5220,PACK_4S,A4 4S battery pack input,CONFIRMED
+J8,2,GND_SYS,,,GND,gnd,0,0,5220,GND,system ground,CONFIRMED

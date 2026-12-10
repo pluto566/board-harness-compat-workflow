@@ -1,0 +1,29 @@
+{
+  "schema": "harness-workspace/2",
+  "workspace_id": "s3_j5_rc_host",
+  "catalogs": ["catalog_sh4.json"],
+  "protected_signals": ["PWR", "GND"],
+  "boards": [
+    {
+      "board_id": "s3",
+      "family": "S3PX4FC",
+      "revision": "V016",
+      "role": "host",
+      "adapter": "jlceda-v2",
+      "source": "boards/s3/export/export.json",
+      "netlist": "boards/s3/export/S3-PX4-FC-V016-R2.net",
+      "pcb_name": "FC_LAYOUT_V016_WIP",
+      "role_table": "roles_s3_j5.csv",
+      "selected_connectors": ["J5"]
+    },
+    {
+      "board_id": "rc",
+      "family": "RcReceiver",
+      "revision": "4P",
+      "role": "daughter",
+      "adapter": "table-only",
+      "source": "rc_4p.csv"
+    }
+  ],
+  "harnesses": ["harness_j5.json"]
+}

@@ -1,0 +1,9 @@
+board,connector,cavity,net,protocol,bus_group,role,voltage_nom_mv,voltage_min_mv,voltage_max_mv,max_tolerant_mv,current_ma,part_number,device_pin,signal,source
+gnss,J1,1,5V_IN,PWR,PWR_5V,sink,5000,5000,5000,5500,500,SM08B-SRSS-TB,GNSS.VCC,5V,gnss-module-datasheet
+gnss,J1,2,GND,GND,GND_SYS,gnd,0,0,0,0,500,SM08B-SRSS-TB,GNSS.GND,GND,gnss-module-datasheet
+gnss,J1,3,UART_TX,UART,UART,tx,3300,3300,3300,3600,20,SM08B-SRSS-TB,GNSS.TX,TX,gnss-module-datasheet
+gnss,J1,4,UART_RX,UART,UART,rx,3300,3300,3300,3600,20,SM08B-SRSS-TB,GNSS.RX,RX,gnss-module-datasheet
+gnss,J1,5,I2C_SDA,I2C,I2C,sda,3300,3300,3300,3600,20,SM08B-SRSS-TB,GNSS.SDA,SDA,gnss-module-datasheet
+gnss,J1,6,I2C_SCL,I2C,I2C,scl,3300,3300,3300,3600,20,SM08B-SRSS-TB,GNSS.SCL,SCL,gnss-module-datasheet
+gnss,J1,7,PPS,PPS,PPS,tx,3300,3300,3300,3600,10,SM08B-SRSS-TB,GNSS.PPS,PPS,gnss-module-datasheet
+gnss,J1,8,GND,GND,GND_SYS,gnd,0,0,0,0,500,SM08B-SRSS-TB,GNSS.GND2,GND,gnss-module-datasheet

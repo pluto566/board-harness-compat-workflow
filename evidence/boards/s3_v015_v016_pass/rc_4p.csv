@@ -1,0 +1,5 @@
+board,connector,cavity,net,protocol,bus_group,role,voltage_nom_mv,voltage_min_mv,voltage_max_mv,max_tolerant_mv,current_ma,part_number,device_pin,signal,source
+rc,J1,1,5V_IN,PWR,PWR_5V,sink,5000,5000,5000,5500,1000,SM04B-SRSS-TB,RC.VCC,5V,rc-receiver-datasheet
+rc,J1,2,GND,GND,GND_SYS,gnd,0,0,0,0,1000,SM04B-SRSS-TB,RC.GND,GND,rc-receiver-datasheet
+rc,J1,3,UART_TX,UART,UART,tx,3300,3300,3300,3600,20,SM04B-SRSS-TB,RC.TX,TX,rc-receiver-datasheet
+rc,J1,4,UART_RX,UART,UART,rx,3300,3300,3300,3600,20,SM04B-SRSS-TB,RC.RX,RX,rc-receiver-datasheet

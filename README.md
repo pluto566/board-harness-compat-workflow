@@ -58,6 +58,17 @@ python -B -m harness diff-epro2 --host exports/mainA --old exports/subB0 --new e
 | `case02_repin` | 接子板 B1，只准动子板端，电源和地锁定 | `REPIN`，对调 2、3 号端子，共移动 2 个 |
 | `case03_unsat` | 同一固定线序必须兼容 B0 和 B1 | `UNSAT`，2、3 号针位冲突 |
 
+### 真实板卡多版本案例
+
+以下案例来自嘉立创 EDA 原生工程，证据与复现入口见 [案例索引](evidence/boards/README.md)。它们都是 `mixed`：真实板卡端为 `eda_verified`，电池/外设端为 `table_only`，未做实物通断。
+
+| 案例 | 场景 | 结果 |
+| --- | --- | --- |
+| [CyberTrack A1–A4](evidence/boards/cybertrack_a1_a4/CASE.md) | A1–A3 为 5 V，A4 改 4S 电池输入 | 16 格：8×S0、1×S1、7×PASS |
+| [S3 V015→V016](evidence/boards/s3_v015_v016_pass/CASE.md) | 只改布局/丝印/测试点 | `PASS`，0 改针 |
+| [S3 RC/GNSS 多端口](evidence/boards/s3_rc_gnss_ports/CASE.md) | J5 4P RC UART、J6 8P GNSS | 两个 `PASS` |
+| [OptoChess UART A/B](evidence/boards/optochess_uart_ab/CASE.md) | 受控接反 A/B | `REPIN`，动 2 针 |
+
 | 验证项 | 结果 | 复核入口 |
 | --- | --- | --- |
 | 开源板卡 | 10 套工程、23 块板卡，22 块通过解析与追踪，1 块因原理图与 PCB 网名不一致被拦截 | [真实板卡验证报告](docs/real-board-validation.md) |
@@ -69,6 +80,7 @@ python -B -m harness diff-epro2 --host exports/mainA --old exports/subB0 --new e
 ## 已知限制与认知诚实
 
 - **三项冻结案例**来自简化 PCB 示例工程，验证设计连通性。其余五套复杂场景是合成压力基准。
+- **新增真实案例**（CyberTrack A1–A4、S3 V015/V016、S3 RC/GNSS、OptoChess UART A/B）为 `mixed`，对端是 table-only，尚未做实物通断；不要标成全链路实物验证。
 - 三个示例的**实物通断待测**，可在退针 SOP 填入实测阻值并导回回执。观察方向不明确时，工具会先追问，避免左右数反针脚。
 - **搜索预算耗尽**且尚无可行方案时，工具会提示确认。已有可行方案时会保留独立复核结果，并标明最优性尚未证明。
 - **Y 型线束**按分支求解并联合复核电路安全，跨分支整体最优性尚未证明。

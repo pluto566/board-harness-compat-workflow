@@ -1,0 +1,788 @@
+{
+  "schema": "board-export/2",
+  "errors": [],
+  "project": null,
+  "schematicPages": [
+    {
+      "uuid": "40464bd687f54bf5",
+      "name": "P1",
+      "parentSchematicUuid": "5cacd2ca30fca609"
+    }
+  ],
+  "pcbs": [
+    {
+      "uuid": "f3472bee9950fb41",
+      "name": "PCB1"
+    }
+  ],
+  "capture": {
+    "runId": null,
+    "client": true,
+    "editorVersion": "4.1.126",
+    "schematicTabs": [
+      {
+        "pageUuid": "40464bd687f54bf5",
+        "pageName": "P1",
+        "schematicUuid": "5cacd2ca30fca609",
+        "tab": "40464bd687f54bf5@43e8b45239ba29e8c25e629a1aec59cb9259674adb80fe24100c6cf667d240a0"
+      }
+    ],
+    "pcbTabs": [
+      {
+        "pcbUuid": "f3472bee9950fb41",
+        "pcbName": "PCB1",
+        "tab": "f3472bee9950fb41@43e8b45239ba29e8c25e629a1aec59cb9259674adb80fe24100c6cf667d240a0"
+      }
+    ],
+    "boards": [
+      {
+        "uuid": "8d4a7c85f2630da4",
+        "projectUuid": "43e8b45239ba29e8c25e629a1aec59cb9259674adb80fe24100c6cf667d240a0",
+        "schematicUuid": "5cacd2ca30fca609",
+        "pcbUuid": "f3472bee9950fb41"
+      }
+    ]
+  },
+  "schComponents": [
+    {
+      "schematicUuid": "5cacd2ca30fca609",
+      "sheetUuid": "40464bd687f54bf5",
+      "sheetName": "P1",
+      "primitiveId": "4383d6067896920d",
+      "designator": "JP2",
+      "name": "={Manufacturer Part}",
+      "footprint": {
+        "uuid": "f6fda96a60a8273c",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "name": "HDR-TH_50P-P2.54-V-F-R2-C25-S2.54"
+      },
+      "x": 220,
+      "y": 470,
+      "rotation": 0,
+      "value": "",
+      "mpn": "X6521FV-2x25-C85D32",
+      "lcsc": "C2883998",
+      "manufacturer": "XKB Connection(中国星坤)",
+      "addIntoBom": true,
+      "convertToPcb": true,
+      "dnp": false,
+      "customProps": {
+        "PCB Layer": "Default",
+        "Description": "插孔结构:2x25P;间距:2.54mm;行距:2.54mm;圆孔/方孔:方孔;安装方式:直插;排数:双排;总孔位数:50P;额定电流:3A;额定电压:250V;插孔方向:顶部;塑高:8.5mm;触头材质:黄铜;触头镀层:金;工作温度:-40℃~+105℃;",
+        "Operating Temperature": "-40℃~+105℃",
+        "Contact Plating": "金",
+        "Contact Material": "黄铜",
+        "Insulation Height": "8.5mm",
+        "Holes Direction": "顶部",
+        "Voltage Rating (Max)": "250V",
+        "Current Rating": "3A",
+        "Number of Positions": "50P",
+        "Number of Rows": "双排",
+        "Mounting Type": "直插",
+        "Circular Hole / Square Hole": "方孔",
+        "Row Spacing": "2.54mm",
+        "Pitch": "2.54mm",
+        "Holes Structure": "2x25P",
+        "Datasheet": "https://item.szlcsc.com/datasheet/X6521FV-2x25-C85D32/3094490.html",
+        "JLCPCB Part Class": "Extended Part",
+        "Supplier Footprint": "插件,P=2.54mm",
+        "LCSC Part Name": "间距:2.54mm 2x25P 直插"
+      },
+      "pins": [
+        {
+          "pinNumber": "1",
+          "pinName": "1",
+          "x": 190,
+          "y": 590,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "50",
+          "pinName": "50",
+          "x": 250,
+          "y": 350,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "3",
+          "pinName": "3",
+          "x": 190,
+          "y": 580,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "48",
+          "pinName": "48",
+          "x": 250,
+          "y": 360,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "5",
+          "pinName": "5",
+          "x": 190,
+          "y": 570,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "46",
+          "pinName": "46",
+          "x": 250,
+          "y": 370,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "7",
+          "pinName": "7",
+          "x": 190,
+          "y": 560,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "44",
+          "pinName": "44",
+          "x": 250,
+          "y": 380,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "9",
+          "pinName": "9",
+          "x": 190,
+          "y": 550,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "42",
+          "pinName": "42",
+          "x": 250,
+          "y": 390,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "11",
+          "pinName": "11",
+          "x": 190,
+          "y": 540,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "40",
+          "pinName": "40",
+          "x": 250,
+          "y": 400,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "13",
+          "pinName": "13",
+          "x": 190,
+          "y": 530,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "38",
+          "pinName": "38",
+          "x": 250,
+          "y": 410,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "15",
+          "pinName": "15",
+          "x": 190,
+          "y": 520,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "36",
+          "pinName": "36",
+          "x": 250,
+          "y": 420,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "17",
+          "pinName": "17",
+          "x": 190,
+          "y": 510,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "34",
+          "pinName": "34",
+          "x": 250,
+          "y": 430,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "19",
+          "pinName": "19",
+          "x": 190,
+          "y": 500,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "32",
+          "pinName": "32",
+          "x": 250,
+          "y": 440,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "21",
+          "pinName": "21",
+          "x": 190,
+          "y": 490,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "30",
+          "pinName": "30",
+          "x": 250,
+          "y": 450,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "23",
+          "pinName": "23",
+          "x": 190,
+          "y": 480,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "28",
+          "pinName": "28",
+          "x": 250,
+          "y": 460,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "25",
+          "pinName": "25",
+          "x": 190,
+          "y": 470,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "26",
+          "pinName": "26",
+          "x": 250,
+          "y": 470,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "27",
+          "pinName": "27",
+          "x": 190,
+          "y": 460,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "24",
+          "pinName": "24",
+          "x": 250,
+          "y": 480,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "29",
+          "pinName": "29",
+          "x": 190,
+          "y": 450,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "22",
+          "pinName": "22",
+          "x": 250,
+          "y": 490,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "31",
+          "pinName": "31",
+          "x": 190,
+          "y": 440,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "20",
+          "pinName": "20",
+          "x": 250,
+          "y": 500,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "33",
+          "pinName": "33",
+          "x": 190,
+          "y": 430,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "18",
+          "pinName": "18",
+          "x": 250,
+          "y": 510,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "35",
+          "pinName": "35",
+          "x": 190,
+          "y": 420,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "16",
+          "pinName": "16",
+          "x": 250,
+          "y": 520,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "37",
+          "pinName": "37",
+          "x": 190,
+          "y": 410,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "14",
+          "pinName": "14",
+          "x": 250,
+          "y": 530,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "39",
+          "pinName": "39",
+          "x": 190,
+          "y": 400,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "12",
+          "pinName": "12",
+          "x": 250,
+          "y": 540,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "41",
+          "pinName": "41",
+          "x": 190,
+          "y": 390,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "10",
+          "pinName": "10",
+          "x": 250,
+          "y": 550,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "43",
+          "pinName": "43",
+          "x": 190,
+          "y": 380,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "8",
+          "pinName": "8",
+          "x": 250,
+          "y": 560,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "45",
+          "pinName": "45",
+          "x": 190,
+          "y": 370,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "6",
+          "pinName": "6",
+          "x": 250,
+          "y": 570,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "47",
+          "pinName": "47",
+          "x": 190,
+          "y": 360,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "4",
+          "pinName": "4",
+          "x": 250,
+          "y": 580,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "49",
+          "pinName": "49",
+          "x": 190,
+          "y": 350,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "2",
+          "pinName": "2",
+          "x": 250,
+          "y": 590,
+          "noConnected": false,
+          "pinType": "Undefined"
+        }
+      ]
+    },
+    {
+      "schematicUuid": "5cacd2ca30fca609",
+      "sheetUuid": "40464bd687f54bf5",
+      "sheetName": "P1",
+      "primitiveId": "350897f9d0210704",
+      "designator": "J1",
+      "name": "={Manufacturer Part}",
+      "footprint": {
+        "uuid": "bf5a6828b0326cb2",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "name": "CONN-SMD-3P-P1.00_BM03B-SRSS-TB-LF-SN"
+      },
+      "x": 810,
+      "y": 400,
+      "rotation": 0,
+      "value": "",
+      "mpn": "BM03B-SRSS-TB(LF)(SN)",
+      "lcsc": "C160389",
+      "manufacturer": "JST",
+      "addIntoBom": true,
+      "convertToPcb": true,
+      "dnp": false,
+      "customProps": {
+        "PCB Layer": "Default",
+        "Description": "插针结构:1x3P;间距:1mm;安装方式:立贴;参考系列:SH;总PIN数:3P;排数:1;每排PIN数:3;行距:-;额定电流:1A;触头材质:铜合金;触头镀层:锡;工作温度:-25℃~+85℃;",
+        "Y-Width of Bottom Edge on Board": "3.6mm",
+        "X-Length of Bottom Edge on Board (Spacing Line)": "5mm",
+        "Z-Height of the Board": "4.25mm",
+        "Color": "白色",
+        "Supplementary Features": "辅助焊脚",
+        "Flame Retardant Rating": "UL94V-0",
+        "Plastic Material": "PA",
+        "Voltage Rating": "50V",
+        "Operating Temperature": "-25℃~+85℃",
+        "Contact Plating": "锡",
+        "Contact Material": "铜合金",
+        "Current Rating": "1A",
+        "Row Spacing": "-",
+        "Number of PINs Per Row": "3",
+        "Number of Rows": "1",
+        "Number of Pins": "3P",
+        "Reference Series": "SH",
+        "Mounting Type": "立贴",
+        "Pitch": "1mm",
+        "Pins Structure": "1x3P",
+        "Datasheet": "https://item.szlcsc.com/datasheet/BM03B-SRSS-TB(LF)(SN)/171769.html",
+        "JLCPCB Part Class": "Extended Part",
+        "Supplier Footprint": "SMD,P=1mm",
+        "LCSC Part Name": "1x3P 间距:1mm 立贴 系列:SH"
+      },
+      "pins": [
+        {
+          "pinNumber": "1",
+          "pinName": "1",
+          "x": 800,
+          "y": 420,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "2",
+          "pinName": "2",
+          "x": 810,
+          "y": 420,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "3",
+          "pinName": "3",
+          "x": 820,
+          "y": 420,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "4",
+          "pinName": "4",
+          "x": 850,
+          "y": 380,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "5",
+          "pinName": "5",
+          "x": 770,
+          "y": 380,
+          "noConnected": false,
+          "pinType": "Undefined"
+        }
+      ]
+    },
+    {
+      "schematicUuid": "5cacd2ca30fca609",
+      "sheetUuid": "40464bd687f54bf5",
+      "sheetName": "P1",
+      "primitiveId": "1bd08982b5132e45",
+      "designator": "R1",
+      "name": "={Value}",
+      "footprint": {
+        "uuid": "bbcc6edfc358ed27",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "name": "R0603"
+      },
+      "x": 445,
+      "y": 510,
+      "rotation": 0,
+      "value": "100Ω",
+      "mpn": "0603WAF1000T5E",
+      "lcsc": "C22775",
+      "manufacturer": "UNI-ROYAL(厚声)",
+      "addIntoBom": true,
+      "convertToPcb": true,
+      "dnp": false,
+      "customProps": {
+        "PCB Layer": "Default",
+        "Description": "电阻类型:厚膜电阻;阻值:100Ω;精度:±1%;功率:100mW;最大工作电压:75V;温度系数:±200ppm/℃;",
+        "Operating Temperature Range": "-55℃~+155℃",
+        "Temperature Coefficient": "±200ppm/℃",
+        "Overload Voltage (Max)": "75V",
+        "Power(Watts)": "100mW",
+        "Tolerance": "±1%",
+        "Value": "100Ω",
+        "Type": "厚膜电阻",
+        "Datasheet": "https://atta.szlcsc.com/upload/public/pdf/source/20200306/C422600_1E6D84923E4A46A82E41ADD87F860B5C.pdf",
+        "JLCPCB Part Class": "Basic Part",
+        "Supplier Footprint": "0603",
+        "LCSC Part Name": "100Ω ±1% 100mW 厚膜电阻"
+      },
+      "pins": [
+        {
+          "pinNumber": "2",
+          "pinName": "2",
+          "x": 465,
+          "y": 510,
+          "noConnected": false,
+          "pinType": "IN"
+        },
+        {
+          "pinNumber": "1",
+          "pinName": "1",
+          "x": 425,
+          "y": 510,
+          "noConnected": false,
+          "pinType": "IN"
+        }
+      ]
+    },
+    {
+      "schematicUuid": "5cacd2ca30fca609",
+      "sheetUuid": "40464bd687f54bf5",
+      "sheetName": "P1",
+      "primitiveId": "f3ae7f9784bd01f8",
+      "designator": "R2",
+      "name": "={Value}",
+      "footprint": {
+        "uuid": "bbcc6edfc358ed27",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "name": "R0603"
+      },
+      "x": 445,
+      "y": 460,
+      "rotation": 0,
+      "value": "100Ω",
+      "mpn": "0603WAF1000T5E",
+      "lcsc": "C22775",
+      "manufacturer": "UNI-ROYAL(厚声)",
+      "addIntoBom": true,
+      "convertToPcb": true,
+      "dnp": false,
+      "customProps": {
+        "PCB Layer": "Default",
+        "Description": "电阻类型:厚膜电阻;阻值:100Ω;精度:±1%;功率:100mW;最大工作电压:75V;温度系数:±200ppm/℃;",
+        "Operating Temperature Range": "-55℃~+155℃",
+        "Temperature Coefficient": "±200ppm/℃",
+        "Overload Voltage (Max)": "75V",
+        "Power(Watts)": "100mW",
+        "Tolerance": "±1%",
+        "Value": "100Ω",
+        "Type": "厚膜电阻",
+        "Datasheet": "https://atta.szlcsc.com/upload/public/pdf/source/20200306/C422600_1E6D84923E4A46A82E41ADD87F860B5C.pdf",
+        "JLCPCB Part Class": "Basic Part",
+        "Supplier Footprint": "0603",
+        "LCSC Part Name": "100Ω ±1% 100mW 厚膜电阻"
+      },
+      "pins": [
+        {
+          "pinNumber": "2",
+          "pinName": "2",
+          "x": 465,
+          "y": 460,
+          "noConnected": false,
+          "pinType": "IN"
+        },
+        {
+          "pinNumber": "1",
+          "pinName": "1",
+          "x": 425,
+          "y": 460,
+          "noConnected": false,
+          "pinType": "IN"
+        }
+      ]
+    },
+    {
+      "schematicUuid": "5cacd2ca30fca609",
+      "sheetUuid": "40464bd687f54bf5",
+      "sheetName": "P1",
+      "primitiveId": "e08a0defec15ae91",
+      "designator": "D1",
+      "name": "={Manufacturer Part}",
+      "footprint": {
+        "uuid": "b318f5bb86591f5d",
+        "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+        "name": "SC-70-3_L2.0-W1.3-P0.65-LS2.1-BL"
+      },
+      "x": 655,
+      "y": 515,
+      "rotation": 0,
+      "value": "",
+      "mpn": "TPD2E2U06DCKR",
+      "lcsc": "C1855726",
+      "manufacturer": "TI(德州仪器)",
+      "addIntoBom": true,
+      "convertToPcb": true,
+      "dnp": false,
+      "customProps": {
+        "PCB Layer": "Default",
+        "Description": "极性:双向;反向截止电压(Vrwm):5.5V;钳位电压:12.4V;峰值脉冲电流(Ipp):5.5A@8/20us;峰值脉冲功率(Ppp):75W@8/20us;击穿电压(VBR):6.5V;",
+        "Junction Capacitance": "1.5pF",
+        "Type": "TVS",
+        "level of protection": "IEC 61000-4-5；IEC 61000-4-2",
+        "Operating Temperature": "-40℃~+125℃",
+        "Number of Channels": "双路",
+        "Reverse Leakage Current (Ir)": "10nA",
+        "Voltage - Breakdown": "6.5V",
+        "Peak Pulse Power Dissipation (Ppp)": "75W@8/20us",
+        "Peak Pulse Current (Ipp)": "5.5A@8/20us",
+        "Clamping Voltage": "12.4V",
+        "Reverse Stand-Off Voltage (Vrwm)": "5.5V",
+        "Polarity": "双向",
+        "Datasheet": "https://www.ti.com/cn/lit/ds/symlink/tpd2e2u06.pdf",
+        "JLCPCB Part Class": "Extended Part",
+        "Supplier Footprint": "SC-70-3",
+        "LCSC Part Name": "双向TVS 5.5V截止 峰值浪涌电流：5.5A@8/20us"
+      },
+      "pins": [
+        {
+          "pinNumber": "1",
+          "pinName": "IO1",
+          "x": 620,
+          "y": 520,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "2",
+          "pinName": "IO2",
+          "x": 620,
+          "y": 510,
+          "noConnected": false,
+          "pinType": "Undefined"
+        },
+        {
+          "pinNumber": "3",
+          "pinName": "GND",
+          "x": 690,
+          "y": 515,
+          "noConnected": false,
+          "pinType": "Undefined"
+        }
+      ]
+    }
+  ],
+  "schNetlistJson": "{\n    \"version\": \"2.0.0\",\n    \"projectId\": \"43e8b45239ba29e8c25e629a1aec59cb9259674adb80fe24100c6cf667d240a0\",\n    \"components\": {\n        \"gge1\": {\n            \"props\": {\n                \"Add into BOM\": \"yes\",\n                \"Convert to PCB\": \"yes\",\n                \"Device\": \"cdd7c5208540fcfd\",\n                \"Footprint\": \"f6fda96a60a8273c\",\n                \"PCB Layer\": \"Default\",\n                \"Symbol\": \"7619035105c4ebb9\",\n                \"Designator\": \"JP2\",\n                \"Channel ID\": \"$1I2\",\n                \"Group ID\": \"\",\n                \"Reuse Block\": \"\",\n                \"Description\": \"插孔结构:2x25P;间距:2.54mm;行距:2.54mm;圆孔/方孔:方孔;安装方式:直插;排数:双排;总孔位数:50P;额定电流:3A;额定电压:250V;插孔方向:顶部;塑高:8.5mm;触头材质:黄铜;触头镀层:金;工作温度:-40℃~+105℃;\",\n                \"Name\": \"={Manufacturer Part}\",\n                \"Operating Temperature\": \"-40℃~+105℃\",\n                \"Contact Plating\": \"金\",\n                \"Contact Material\": \"黄铜\",\n                \"Insulation Height\": \"8.5mm\",\n                \"Holes Direction\": \"顶部\",\n                \"Voltage Rating (Max)\": \"250V\",\n                \"Current Rating\": \"3A\",\n                \"Number of Positions\": \"50P\",\n                \"Number of Rows\": \"双排\",\n                \"Mounting Type\": \"直插\",\n                \"Circular Hole / Square Hole\": \"方孔\",\n                \"Row Spacing\": \"2.54mm\",\n                \"Pitch\": \"2.54mm\",\n                \"Holes Structure\": \"2x25P\",\n                \"3D Model Transform\": \"2515.782,196.85,0,0,0,0,0,0,-125.984\",\n                \"3D Model Title\": \"HDR-TH_50P-P2.54-F-LI-2X25P\",\n                \"3D Model\": \"62fe7d1fd09e4ede90f602fa8184798c\",\n                \"Supplier\": \"LCSC\",\n                \"Datasheet\": \"https://item.szlcsc.com/datasheet/X6521FV-2x25-C85D32/3094490.html\",\n                \"JLCPCB Part Class\": \"Extended Part\",\n                \"Supplier Footprint\": \"插件,P=2.54mm\",\n                \"Manufacturer Part\": \"X6521FV-2x25-C85D32\",\n                \"Manufacturer\": \"XKB Connection(中国星坤)\",\n                \"Supplier Part\": \"C2883998\",\n                \"LCSC Part Name\": \"间距:2.54mm 2x25P 直插\",\n                \"Unique ID\": \"gge1\",\n                \"DeviceName\": \"X6521FV-2x25-C85D32\",\n                \"FootprintName\": \"HDR-TH_50P-P2.54-V-F-R2-C25-S2.54\"\n            },\n            \"altLibs\": {\n                \"devices\": [],\n                \"footprints\": []\n            },\n            \"pinInfoMap\": {\n                \"1\": {\n                    \"name\": \"1\",\n                    \"number\": \"1\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"1\"\n                    }\n                },\n                \"2\": {\n                    \"name\": \"2\",\n                    \"number\": \"2\",\n                    \"net\": \"GND\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"2\"\n                    }\n                },\n                \"3\": {\n                    \"name\": \"3\",\n                    \"number\": \"3\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"3\"\n                    }\n                },\n                \"4\": {\n                    \"name\": \"4\",\n                    \"number\": \"4\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"4\"\n                    }\n                },\n                \"5\": {\n                    \"name\": \"5\",\n                    \"number\": \"5\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"5\"\n                    }\n                },\n                \"6\": {\n                    \"name\": \"6\",\n                    \"number\": \"6\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"6\"\n                    }\n                },\n                \"7\": {\n                    \"name\": \"7\",\n                    \"number\": \"7\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"7\"\n                    }\n                },\n                \"8\": {\n                    \"name\": \"8\",\n                    \"number\": \"8\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"8\"\n                    }\n                },\n                \"9\": {\n                    \"name\": \"9\",\n                    \"number\": \"9\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"9\"\n                    }\n                },\n                \"10\": {\n                    \"name\": \"10\",\n                    \"number\": \"10\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"10\"\n                    }\n                },\n                \"11\": {\n                    \"name\": \"11\",\n                    \"number\": \"11\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"11\"\n                    }\n                },\n                \"12\": {\n                    \"name\": \"12\",\n                    \"number\": \"12\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"12\"\n                    }\n                },\n                \"13\": {\n                    \"name\": \"13\",\n                    \"number\": \"13\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"13\"\n                    }\n                },\n                \"14\": {\n                    \"name\": \"14\",\n                    \"number\": \"14\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"14\"\n                    }\n                },\n                \"15\": {\n                    \"name\": \"15\",\n                    \"number\": \"15\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"15\"\n                    }\n                },\n                \"16\": {\n                    \"name\": \"16\",\n                    \"number\": \"16\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"16\"\n                    }\n                },\n                \"17\": {\n                    \"name\": \"17\",\n                    \"number\": \"17\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"17\"\n                    }\n                },\n                \"18\": {\n                    \"name\": \"18\",\n                    \"number\": \"18\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"18\"\n                    }\n                },\n                \"19\": {\n                    \"name\": \"19\",\n                    \"number\": \"19\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"19\"\n                    }\n                },\n                \"20\": {\n                    \"name\": \"20\",\n                    \"number\": \"20\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"20\"\n                    }\n                },\n                \"21\": {\n                    \"name\": \"21\",\n                    \"number\": \"21\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"21\"\n                    }\n                },\n                \"22\": {\n                    \"name\": \"22\",\n                    \"number\": \"22\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"22\"\n                    }\n                },\n                \"23\": {\n                    \"name\": \"23\",\n                    \"number\": \"23\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"23\"\n                    }\n                },\n                \"24\": {\n                    \"name\": \"24\",\n                    \"number\": \"24\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"24\"\n                    }\n                },\n                \"25\": {\n                    \"name\": \"25\",\n                    \"number\": \"25\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"25\"\n                    }\n                },\n                \"26\": {\n                    \"name\": \"26\",\n                    \"number\": \"26\",\n                    \"net\": \"PB10_USART3_TX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"26\"\n                    }\n                },\n                \"27\": {\n                    \"name\": \"27\",\n                    \"number\": \"27\",\n                    \"net\": \"PB11_USART3_RX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"27\"\n                    }\n                },\n                \"28\": {\n                    \"name\": \"28\",\n                    \"number\": \"28\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"28\"\n                    }\n                },\n                \"29\": {\n                    \"name\": \"29\",\n                    \"number\": \"29\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"29\"\n                    }\n                },\n                \"30\": {\n                    \"name\": \"30\",\n                    \"number\": \"30\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"30\"\n                    }\n                },\n                \"31\": {\n                    \"name\": \"31\",\n                    \"number\": \"31\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"31\"\n                    }\n                },\n                \"32\": {\n                    \"name\": \"32\",\n                    \"number\": \"32\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"32\"\n                    }\n                },\n                \"33\": {\n                    \"name\": \"33\",\n                    \"number\": \"33\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"33\"\n                    }\n                },\n                \"34\": {\n                    \"name\": \"34\",\n                    \"number\": \"34\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"34\"\n                    }\n                },\n                \"35\": {\n                    \"name\": \"35\",\n                    \"number\": \"35\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"35\"\n                    }\n                },\n                \"36\": {\n                    \"name\": \"36\",\n                    \"number\": \"36\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"36\"\n                    }\n                },\n                \"37\": {\n                    \"name\": \"37\",\n                    \"number\": \"37\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"37\"\n                    }\n                },\n                \"38\": {\n                    \"name\": \"38\",\n                    \"number\": \"38\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"38\"\n                    }\n                },\n                \"39\": {\n                    \"name\": \"39\",\n                    \"number\": \"39\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"39\"\n                    }\n                },\n                \"40\": {\n                    \"name\": \"40\",\n                    \"number\": \"40\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"40\"\n                    }\n                },\n                \"41\": {\n                    \"name\": \"41\",\n                    \"number\": \"41\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"41\"\n                    }\n                },\n                \"42\": {\n                    \"name\": \"42\",\n                    \"number\": \"42\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"42\"\n                    }\n                },\n                \"43\": {\n                    \"name\": \"43\",\n                    \"number\": \"43\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"43\"\n                    }\n                },\n                \"44\": {\n                    \"name\": \"44\",\n                    \"number\": \"44\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"44\"\n                    }\n                },\n                \"45\": {\n                    \"name\": \"45\",\n                    \"number\": \"45\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"45\"\n                    }\n                },\n                \"46\": {\n                    \"name\": \"46\",\n                    \"number\": \"46\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"46\"\n                    }\n                },\n                \"47\": {\n                    \"name\": \"47\",\n                    \"number\": \"47\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"47\"\n                    }\n                },\n                \"48\": {\n                    \"name\": \"48\",\n                    \"number\": \"48\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"48\"\n                    }\n                },\n                \"49\": {\n                    \"name\": \"49\",\n                    \"number\": \"49\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"49\"\n                    }\n                },\n                \"50\": {\n                    \"name\": \"50\",\n                    \"number\": \"50\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"50\"\n                    }\n                }\n            }\n        },\n        \"gge2\": {\n            \"props\": {\n                \"Add into BOM\": \"yes\",\n                \"Convert to PCB\": \"yes\",\n                \"Device\": \"c7aeaed8eeb566fe\",\n                \"Footprint\": \"bf5a6828b0326cb2\",\n                \"PCB Layer\": \"Default\",\n                \"Symbol\": \"957266e2f9180275\",\n                \"Designator\": \"J1\",\n                \"Channel ID\": \"$1I3\",\n                \"Group ID\": \"\",\n                \"Reuse Block\": \"\",\n                \"Description\": \"插针结构:1x3P;间距:1mm;安装方式:立贴;参考系列:SH;总PIN数:3P;排数:1;每排PIN数:3;行距:-;额定电流:1A;触头材质:铜合金;触头镀层:锡;工作温度:-25℃~+85℃;\",\n                \"Name\": \"={Manufacturer Part}\",\n                \"Y-Width of Bottom Edge on Board\": \"3.6mm\",\n                \"X-Length of Bottom Edge on Board (Spacing Line)\": \"5mm\",\n                \"Z-Height of the Board\": \"4.25mm\",\n                \"Color\": \"白色\",\n                \"Supplementary Features\": \"辅助焊脚\",\n                \"Flame Retardant Rating\": \"UL94V-0\",\n                \"Plastic Material\": \"PA\",\n                \"Voltage Rating\": \"50V\",\n                \"Operating Temperature\": \"-25℃~+85℃\",\n                \"Contact Plating\": \"锡\",\n                \"Contact Material\": \"铜合金\",\n                \"Current Rating\": \"1A\",\n                \"Row Spacing\": \"-\",\n                \"Number of PINs Per Row\": \"3\",\n                \"Number of Rows\": \"1\",\n                \"Number of Pins\": \"3P\",\n                \"Reference Series\": \"SH\",\n                \"Mounting Type\": \"立贴\",\n                \"Pitch\": \"1mm\",\n                \"Pins Structure\": \"1x3P\",\n                \"3D Model Transform\": \"196.85,142.1257,0,180,0,0,0,-5.906,0\",\n                \"3D Model Title\": \"CONN-SMD_SR1.00-LS-3P\",\n                \"3D Model\": \"87971c1a1132486db54590b4e88bac21\",\n                \"Supplier\": \"LCSC\",\n                \"Datasheet\": \"https://item.szlcsc.com/datasheet/BM03B-SRSS-TB(LF)(SN)/171769.html\",\n                \"JLCPCB Part Class\": \"Extended Part\",\n                \"Supplier Footprint\": \"SMD,P=1mm\",\n                \"Manufacturer Part\": \"BM03B-SRSS-TB(LF)(SN)\",\n                \"Manufacturer\": \"JST\",\n                \"Supplier Part\": \"C160389\",\n                \"LCSC Part Name\": \"1x3P 间距:1mm 立贴 系列:SH\",\n                \"Unique ID\": \"gge2\",\n                \"DeviceName\": \"BM03B-SRSS-TB(LF)(SN)\",\n                \"FootprintName\": \"CONN-SMD-3P-P1.00_BM03B-SRSS-TB-LF-SN\"\n            },\n            \"altLibs\": {\n                \"devices\": [],\n                \"footprints\": []\n            },\n            \"pinInfoMap\": {\n                \"1\": {\n                    \"name\": \"1\",\n                    \"number\": \"1\",\n                    \"net\": \"F407_RX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"1\"\n                    }\n                },\n                \"2\": {\n                    \"name\": \"2\",\n                    \"number\": \"2\",\n                    \"net\": \"GND\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"2\"\n                    }\n                },\n                \"3\": {\n                    \"name\": \"3\",\n                    \"number\": \"3\",\n                    \"net\": \"F407_TX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"3\"\n                    }\n                },\n                \"4\": {\n                    \"name\": \"4\",\n                    \"number\": \"4\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"4\"\n                    }\n                },\n                \"5\": {\n                    \"name\": \"5\",\n                    \"number\": \"5\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"5\"\n                    }\n                }\n            }\n        },\n        \"gge3\": {\n            \"props\": {\n                \"Add into BOM\": \"yes\",\n                \"Convert to PCB\": \"yes\",\n                \"Device\": \"7442833a286b648c\",\n                \"Footprint\": \"bbcc6edfc358ed27\",\n                \"PCB Layer\": \"Default\",\n                \"Symbol\": \"598238558afc1f26\",\n                \"Designator\": \"R1\",\n                \"Channel ID\": \"$1I4\",\n                \"Group ID\": \"\",\n                \"Reuse Block\": \"\",\n                \"Description\": \"电阻类型:厚膜电阻;阻值:100Ω;精度:±1%;功率:100mW;最大工作电压:75V;温度系数:±200ppm/℃;\",\n                \"Name\": \"={Value}\",\n                \"Operating Temperature Range\": \"-55℃~+155℃\",\n                \"Temperature Coefficient\": \"±200ppm/℃\",\n                \"Overload Voltage (Max)\": \"75V\",\n                \"Power(Watts)\": \"100mW\",\n                \"Tolerance\": \"±1%\",\n                \"Value\": \"100Ω\",\n                \"Type\": \"厚膜电阻\",\n                \"3D Model Transform\": \"31.8897,63.7794,0,90,0,0,0,0,0\",\n                \"3D Model Title\": \"R0603\",\n                \"3D Model\": \"fc143cca1e79419f9cd78b61e9279f08\",\n                \"Supplier\": \"LCSC\",\n                \"Datasheet\": \"https://atta.szlcsc.com/upload/public/pdf/source/20200306/C422600_1E6D84923E4A46A82E41ADD87F860B5C.pdf\",\n                \"JLCPCB Part Class\": \"Basic Part\",\n                \"Supplier Footprint\": \"0603\",\n                \"Manufacturer Part\": \"0603WAF1000T5E\",\n                \"Manufacturer\": \"UNI-ROYAL(厚声)\",\n                \"Supplier Part\": \"C22775\",\n                \"LCSC Part Name\": \"100Ω ±1% 100mW 厚膜电阻\",\n                \"Unique ID\": \"gge3\",\n                \"DeviceName\": \"0603WAF1000T5E\",\n                \"FootprintName\": \"R0603\"\n            },\n            \"altLibs\": {\n                \"devices\": [],\n                \"footprints\": []\n            },\n            \"pinInfoMap\": {\n                \"1\": {\n                    \"name\": \"1\",\n                    \"number\": \"1\",\n                    \"net\": \"PB10_USART3_TX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"1\"\n                    }\n                },\n                \"2\": {\n                    \"name\": \"2\",\n                    \"number\": \"2\",\n                    \"net\": \"F407_TX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"2\"\n                    }\n                }\n            }\n        },\n        \"gge4\": {\n            \"props\": {\n                \"Add into BOM\": \"yes\",\n                \"Convert to PCB\": \"yes\",\n                \"Device\": \"7442833a286b648c\",\n                \"Footprint\": \"bbcc6edfc358ed27\",\n                \"PCB Layer\": \"Default\",\n                \"Symbol\": \"598238558afc1f26\",\n                \"Designator\": \"R2\",\n                \"Channel ID\": \"$1I5\",\n                \"Group ID\": \"\",\n                \"Reuse Block\": \"\",\n                \"Description\": \"电阻类型:厚膜电阻;阻值:100Ω;精度:±1%;功率:100mW;最大工作电压:75V;温度系数:±200ppm/℃;\",\n                \"Name\": \"={Value}\",\n                \"Operating Temperature Range\": \"-55℃~+155℃\",\n                \"Temperature Coefficient\": \"±200ppm/℃\",\n                \"Overload Voltage (Max)\": \"75V\",\n                \"Power(Watts)\": \"100mW\",\n                \"Tolerance\": \"±1%\",\n                \"Value\": \"100Ω\",\n                \"Type\": \"厚膜电阻\",\n                \"3D Model Transform\": \"31.8897,63.7794,0,90,0,0,0,0,0\",\n                \"3D Model Title\": \"R0603\",\n                \"3D Model\": \"fc143cca1e79419f9cd78b61e9279f08\",\n                \"Supplier\": \"LCSC\",\n                \"Datasheet\": \"https://atta.szlcsc.com/upload/public/pdf/source/20200306/C422600_1E6D84923E4A46A82E41ADD87F860B5C.pdf\",\n                \"JLCPCB Part Class\": \"Basic Part\",\n                \"Supplier Footprint\": \"0603\",\n                \"Manufacturer Part\": \"0603WAF1000T5E\",\n                \"Manufacturer\": \"UNI-ROYAL(厚声)\",\n                \"Supplier Part\": \"C22775\",\n                \"LCSC Part Name\": \"100Ω ±1% 100mW 厚膜电阻\",\n                \"Unique ID\": \"gge4\",\n                \"DeviceName\": \"0603WAF1000T5E\",\n                \"FootprintName\": \"R0603\"\n            },\n            \"altLibs\": {\n                \"devices\": [],\n                \"footprints\": []\n            },\n            \"pinInfoMap\": {\n                \"1\": {\n                    \"name\": \"1\",\n                    \"number\": \"1\",\n                    \"net\": \"PB11_USART3_RX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"1\"\n                    }\n                },\n                \"2\": {\n                    \"name\": \"2\",\n                    \"number\": \"2\",\n                    \"net\": \"F407_RX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"2\"\n                    }\n                }\n            }\n        },\n        \"gge5\": {\n            \"props\": {\n                \"Add into BOM\": \"yes\",\n                \"Convert to PCB\": \"yes\",\n                \"Device\": \"cdf4e1a9ddc9bb41\",\n                \"Footprint\": \"b318f5bb86591f5d\",\n                \"PCB Layer\": \"Default\",\n                \"Symbol\": \"4a4ad504a678f490\",\n                \"Designator\": \"D1\",\n                \"Channel ID\": \"$1I6\",\n                \"Group ID\": \"\",\n                \"Reuse Block\": \"\",\n                \"Description\": \"极性:双向;反向截止电压(Vrwm):5.5V;钳位电压:12.4V;峰值脉冲电流(Ipp):5.5A@8/20us;峰值脉冲功率(Ppp):75W@8/20us;击穿电压(VBR):6.5V;\",\n                \"Name\": \"={Manufacturer Part}\",\n                \"Junction Capacitance\": \"1.5pF\",\n                \"Type\": \"TVS\",\n                \"level of protection\": \"IEC 61000-4-5；IEC 61000-4-2\",\n                \"Operating Temperature\": \"-40℃~+125℃\",\n                \"Number of Channels\": \"双路\",\n                \"Reverse Leakage Current (Ir)\": \"10nA\",\n                \"Voltage - Breakdown\": \"6.5V\",\n                \"Peak Pulse Power Dissipation (Ppp)\": \"75W@8/20us\",\n                \"Peak Pulse Current (Ipp)\": \"5.5A@8/20us\",\n                \"Clamping Voltage\": \"12.4V\",\n                \"Reverse Stand-Off Voltage (Vrwm)\": \"5.5V\",\n                \"Polarity\": \"双向\",\n                \"3D Model Transform\": \"82.677,78.74,0,90,0,0,0,0,0\",\n                \"3D Model Title\": \"SC-70-3_L2.0-W1.3-P0.65-LS2.1-BL\",\n                \"3D Model\": \"8d1433d8dc554753bf94fd9a72dbbb1b\",\n                \"Supplier\": \"LCSC\",\n                \"Datasheet\": \"https://www.ti.com/cn/lit/ds/symlink/tpd2e2u06.pdf\",\n                \"JLCPCB Part Class\": \"Extended Part\",\n                \"Supplier Footprint\": \"SC-70-3\",\n                \"Manufacturer Part\": \"TPD2E2U06DCKR\",\n                \"Manufacturer\": \"TI(德州仪器)\",\n                \"Supplier Part\": \"C1855726\",\n                \"LCSC Part Name\": \"双向TVS 5.5V截止 峰值浪涌电流：5.5A@8/20us\",\n                \"Unique ID\": \"gge5\",\n                \"DeviceName\": \"TPD2E2U06DCKR\",\n                \"FootprintName\": \"SC-70-3_L2.0-W1.3-P0.65-LS2.1-BL\"\n            },\n            \"altLibs\": {\n                \"devices\": [],\n                \"footprints\": []\n            },\n            \"pinInfoMap\": {\n                \"1\": {\n                    \"name\": \"IO1\",\n                    \"number\": \"1\",\n                    \"net\": \"F407_TX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"1\"\n                    }\n                },\n                \"2\": {\n                    \"name\": \"IO2\",\n                    \"number\": \"2\",\n                    \"net\": \"F407_RX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"2\"\n                    }\n                },\n                \"3\": {\n                    \"name\": \"GND\",\n                    \"number\": \"3\",\n                    \"net\": \"GND\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"3\"\n                    }\n                }\n            }\n        }\n    },\n    \"designRule\": {\n        \"trackPhysics\": {\n            \"copperThickness1oz\": {\n                \"name\": \"copperThickness1oz\",\n                \"isDefault\": true,\n                \"unit\": \"mm\",\n                \"strokeValue\": {\n                    \"common\": {\n                        \"min\": 0.127,\n                        \"max\": 2.54,\n                        \"default\": 0.254\n                    }\n                }\n            },\n            \"copperThickness2oz\": {\n                \"name\": \"copperThickness2oz\",\n                \"isDefault\": false,\n                \"unit\": \"mm\",\n                \"strokeValue\": {\n                    \"common\": {\n                        \"min\": 0.203,\n                        \"max\": 2.54,\n                        \"default\": 0.254\n                    }\n                }\n            }\n        },\n        \"netRule\": {\n            \"PB10_USART3_TX\": {\n                \"net\": \"PB10_USART3_TX\",\n                \"ruleMap\": {\n                    \"TrackPhysics\": \"\"\n                }\n            },\n            \"PB11_USART3_RX\": {\n                \"net\": \"PB11_USART3_RX\",\n                \"ruleMap\": {\n                    \"TrackPhysics\": \"\"\n                }\n            },\n            \"F407_TX\": {\n                \"net\": \"F407_TX\",\n                \"ruleMap\": {\n                    \"TrackPhysics\": \"\"\n                }\n            },\n            \"F407_RX\": {\n                \"net\": \"F407_RX\",\n                \"ruleMap\": {\n                    \"TrackPhysics\": \"\"\n                }\n            },\n            \"GND\": {\n                \"net\": \"GND\",\n                \"ruleMap\": {\n                    \"TrackPhysics\": \"\"\n                }\n            }\n        }\n    },\n    \"differentialPair\": {},\n    \"netClass\": {},\n    \"equalLengthNetGroup\": {},\n    \"differentialPairGroups\": {}\n}",
+  "schNetlistSchematicUuid": "5cacd2ca30fca609",
+  "protel2": {
+    "name": "optochess-v2_netlist.net",
+    "size": 7391,
+    "sha256": "b6931f64eccc6a3711df096503f033ee863d65987cfd67f7addbb03d51f064b6",
+    "saved": true,
+    "schematicUuid": "5cacd2ca30fca609"
+  },
+  "pcbBoards": [
+    {
+      "uuid": "f3472bee9950fb41",
+      "name": "PCB1",
+      "schematicUuid": "5cacd2ca30fca609",
+      "schNetlistJson": "{\n    \"version\": \"2.0.0\",\n    \"projectId\": \"43e8b45239ba29e8c25e629a1aec59cb9259674adb80fe24100c6cf667d240a0\",\n    \"components\": {\n        \"gge1\": {\n            \"props\": {\n                \"Add into BOM\": \"yes\",\n                \"Convert to PCB\": \"yes\",\n                \"Device\": \"cdd7c5208540fcfd\",\n                \"Footprint\": \"f6fda96a60a8273c\",\n                \"PCB Layer\": \"Default\",\n                \"Symbol\": \"7619035105c4ebb9\",\n                \"Designator\": \"JP2\",\n                \"Channel ID\": \"$1I2\",\n                \"Group ID\": \"\",\n                \"Reuse Block\": \"\",\n                \"Description\": \"插孔结构:2x25P;间距:2.54mm;行距:2.54mm;圆孔/方孔:方孔;安装方式:直插;排数:双排;总孔位数:50P;额定电流:3A;额定电压:250V;插孔方向:顶部;塑高:8.5mm;触头材质:黄铜;触头镀层:金;工作温度:-40℃~+105℃;\",\n                \"Name\": \"={Manufacturer Part}\",\n                \"Operating Temperature\": \"-40℃~+105℃\",\n                \"Contact Plating\": \"金\",\n                \"Contact Material\": \"黄铜\",\n                \"Insulation Height\": \"8.5mm\",\n                \"Holes Direction\": \"顶部\",\n                \"Voltage Rating (Max)\": \"250V\",\n                \"Current Rating\": \"3A\",\n                \"Number of Positions\": \"50P\",\n                \"Number of Rows\": \"双排\",\n                \"Mounting Type\": \"直插\",\n                \"Circular Hole / Square Hole\": \"方孔\",\n                \"Row Spacing\": \"2.54mm\",\n                \"Pitch\": \"2.54mm\",\n                \"Holes Structure\": \"2x25P\",\n                \"3D Model Transform\": \"2515.782,196.85,0,0,0,0,0,0,-125.984\",\n                \"3D Model Title\": \"HDR-TH_50P-P2.54-F-LI-2X25P\",\n                \"3D Model\": \"62fe7d1fd09e4ede90f602fa8184798c\",\n                \"Supplier\": \"LCSC\",\n                \"Datasheet\": \"https://item.szlcsc.com/datasheet/X6521FV-2x25-C85D32/3094490.html\",\n                \"JLCPCB Part Class\": \"Extended Part\",\n                \"Supplier Footprint\": \"插件,P=2.54mm\",\n                \"Manufacturer Part\": \"X6521FV-2x25-C85D32\",\n                \"Manufacturer\": \"XKB Connection(中国星坤)\",\n                \"Supplier Part\": \"C2883998\",\n                \"LCSC Part Name\": \"间距:2.54mm 2x25P 直插\",\n                \"Unique ID\": \"gge1\",\n                \"DeviceName\": \"X6521FV-2x25-C85D32\",\n                \"FootprintName\": \"HDR-TH_50P-P2.54-V-F-R2-C25-S2.54\"\n            },\n            \"altLibs\": {\n                \"devices\": [],\n                \"footprints\": []\n            },\n            \"pinInfoMap\": {\n                \"1\": {\n                    \"name\": \"1\",\n                    \"number\": \"1\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"1\"\n                    }\n                },\n                \"2\": {\n                    \"name\": \"2\",\n                    \"number\": \"2\",\n                    \"net\": \"GND\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"2\"\n                    }\n                },\n                \"3\": {\n                    \"name\": \"3\",\n                    \"number\": \"3\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"3\"\n                    }\n                },\n                \"4\": {\n                    \"name\": \"4\",\n                    \"number\": \"4\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"4\"\n                    }\n                },\n                \"5\": {\n                    \"name\": \"5\",\n                    \"number\": \"5\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"5\"\n                    }\n                },\n                \"6\": {\n                    \"name\": \"6\",\n                    \"number\": \"6\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"6\"\n                    }\n                },\n                \"7\": {\n                    \"name\": \"7\",\n                    \"number\": \"7\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"7\"\n                    }\n                },\n                \"8\": {\n                    \"name\": \"8\",\n                    \"number\": \"8\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"8\"\n                    }\n                },\n                \"9\": {\n                    \"name\": \"9\",\n                    \"number\": \"9\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"9\"\n                    }\n                },\n                \"10\": {\n                    \"name\": \"10\",\n                    \"number\": \"10\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"10\"\n                    }\n                },\n                \"11\": {\n                    \"name\": \"11\",\n                    \"number\": \"11\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"11\"\n                    }\n                },\n                \"12\": {\n                    \"name\": \"12\",\n                    \"number\": \"12\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"12\"\n                    }\n                },\n                \"13\": {\n                    \"name\": \"13\",\n                    \"number\": \"13\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"13\"\n                    }\n                },\n                \"14\": {\n                    \"name\": \"14\",\n                    \"number\": \"14\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"14\"\n                    }\n                },\n                \"15\": {\n                    \"name\": \"15\",\n                    \"number\": \"15\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"15\"\n                    }\n                },\n                \"16\": {\n                    \"name\": \"16\",\n                    \"number\": \"16\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"16\"\n                    }\n                },\n                \"17\": {\n                    \"name\": \"17\",\n                    \"number\": \"17\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"17\"\n                    }\n                },\n                \"18\": {\n                    \"name\": \"18\",\n                    \"number\": \"18\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"18\"\n                    }\n                },\n                \"19\": {\n                    \"name\": \"19\",\n                    \"number\": \"19\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"19\"\n                    }\n                },\n                \"20\": {\n                    \"name\": \"20\",\n                    \"number\": \"20\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"20\"\n                    }\n                },\n                \"21\": {\n                    \"name\": \"21\",\n                    \"number\": \"21\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"21\"\n                    }\n                },\n                \"22\": {\n                    \"name\": \"22\",\n                    \"number\": \"22\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"22\"\n                    }\n                },\n                \"23\": {\n                    \"name\": \"23\",\n                    \"number\": \"23\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"23\"\n                    }\n                },\n                \"24\": {\n                    \"name\": \"24\",\n                    \"number\": \"24\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"24\"\n                    }\n                },\n                \"25\": {\n                    \"name\": \"25\",\n                    \"number\": \"25\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"25\"\n                    }\n                },\n                \"26\": {\n                    \"name\": \"26\",\n                    \"number\": \"26\",\n                    \"net\": \"PB10_USART3_TX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"26\"\n                    }\n                },\n                \"27\": {\n                    \"name\": \"27\",\n                    \"number\": \"27\",\n                    \"net\": \"PB11_USART3_RX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"27\"\n                    }\n                },\n                \"28\": {\n                    \"name\": \"28\",\n                    \"number\": \"28\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"28\"\n                    }\n                },\n                \"29\": {\n                    \"name\": \"29\",\n                    \"number\": \"29\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"29\"\n                    }\n                },\n                \"30\": {\n                    \"name\": \"30\",\n                    \"number\": \"30\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"30\"\n                    }\n                },\n                \"31\": {\n                    \"name\": \"31\",\n                    \"number\": \"31\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"31\"\n                    }\n                },\n                \"32\": {\n                    \"name\": \"32\",\n                    \"number\": \"32\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"32\"\n                    }\n                },\n                \"33\": {\n                    \"name\": \"33\",\n                    \"number\": \"33\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"33\"\n                    }\n                },\n                \"34\": {\n                    \"name\": \"34\",\n                    \"number\": \"34\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"34\"\n                    }\n                },\n                \"35\": {\n                    \"name\": \"35\",\n                    \"number\": \"35\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"35\"\n                    }\n                },\n                \"36\": {\n                    \"name\": \"36\",\n                    \"number\": \"36\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"36\"\n                    }\n                },\n                \"37\": {\n                    \"name\": \"37\",\n                    \"number\": \"37\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"37\"\n                    }\n                },\n                \"38\": {\n                    \"name\": \"38\",\n                    \"number\": \"38\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"38\"\n                    }\n                },\n                \"39\": {\n                    \"name\": \"39\",\n                    \"number\": \"39\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"39\"\n                    }\n                },\n                \"40\": {\n                    \"name\": \"40\",\n                    \"number\": \"40\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"40\"\n                    }\n                },\n                \"41\": {\n                    \"name\": \"41\",\n                    \"number\": \"41\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"41\"\n                    }\n                },\n                \"42\": {\n                    \"name\": \"42\",\n                    \"number\": \"42\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"42\"\n                    }\n                },\n                \"43\": {\n                    \"name\": \"43\",\n                    \"number\": \"43\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"43\"\n                    }\n                },\n                \"44\": {\n                    \"name\": \"44\",\n                    \"number\": \"44\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"44\"\n                    }\n                },\n                \"45\": {\n                    \"name\": \"45\",\n                    \"number\": \"45\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"45\"\n                    }\n                },\n                \"46\": {\n                    \"name\": \"46\",\n                    \"number\": \"46\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"46\"\n                    }\n                },\n                \"47\": {\n                    \"name\": \"47\",\n                    \"number\": \"47\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"47\"\n                    }\n                },\n                \"48\": {\n                    \"name\": \"48\",\n                    \"number\": \"48\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"48\"\n                    }\n                },\n                \"49\": {\n                    \"name\": \"49\",\n                    \"number\": \"49\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"49\"\n                    }\n                },\n                \"50\": {\n                    \"name\": \"50\",\n                    \"number\": \"50\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"50\"\n                    }\n                }\n            }\n        },\n        \"gge2\": {\n            \"props\": {\n                \"Add into BOM\": \"yes\",\n                \"Convert to PCB\": \"yes\",\n                \"Device\": \"c7aeaed8eeb566fe\",\n                \"Footprint\": \"bf5a6828b0326cb2\",\n                \"PCB Layer\": \"Default\",\n                \"Symbol\": \"957266e2f9180275\",\n                \"Designator\": \"J1\",\n                \"Channel ID\": \"$1I3\",\n                \"Group ID\": \"\",\n                \"Reuse Block\": \"\",\n                \"Description\": \"插针结构:1x3P;间距:1mm;安装方式:立贴;参考系列:SH;总PIN数:3P;排数:1;每排PIN数:3;行距:-;额定电流:1A;触头材质:铜合金;触头镀层:锡;工作温度:-25℃~+85℃;\",\n                \"Name\": \"={Manufacturer Part}\",\n                \"Y-Width of Bottom Edge on Board\": \"3.6mm\",\n                \"X-Length of Bottom Edge on Board (Spacing Line)\": \"5mm\",\n                \"Z-Height of the Board\": \"4.25mm\",\n                \"Color\": \"白色\",\n                \"Supplementary Features\": \"辅助焊脚\",\n                \"Flame Retardant Rating\": \"UL94V-0\",\n                \"Plastic Material\": \"PA\",\n                \"Voltage Rating\": \"50V\",\n                \"Operating Temperature\": \"-25℃~+85℃\",\n                \"Contact Plating\": \"锡\",\n                \"Contact Material\": \"铜合金\",\n                \"Current Rating\": \"1A\",\n                \"Row Spacing\": \"-\",\n                \"Number of PINs Per Row\": \"3\",\n                \"Number of Rows\": \"1\",\n                \"Number of Pins\": \"3P\",\n                \"Reference Series\": \"SH\",\n                \"Mounting Type\": \"立贴\",\n                \"Pitch\": \"1mm\",\n                \"Pins Structure\": \"1x3P\",\n                \"3D Model Transform\": \"196.85,142.1257,0,180,0,0,0,-5.906,0\",\n                \"3D Model Title\": \"CONN-SMD_SR1.00-LS-3P\",\n                \"3D Model\": \"87971c1a1132486db54590b4e88bac21\",\n                \"Supplier\": \"LCSC\",\n                \"Datasheet\": \"https://item.szlcsc.com/datasheet/BM03B-SRSS-TB(LF)(SN)/171769.html\",\n                \"JLCPCB Part Class\": \"Extended Part\",\n                \"Supplier Footprint\": \"SMD,P=1mm\",\n                \"Manufacturer Part\": \"BM03B-SRSS-TB(LF)(SN)\",\n                \"Manufacturer\": \"JST\",\n                \"Supplier Part\": \"C160389\",\n                \"LCSC Part Name\": \"1x3P 间距:1mm 立贴 系列:SH\",\n                \"Unique ID\": \"gge2\",\n                \"DeviceName\": \"BM03B-SRSS-TB(LF)(SN)\",\n                \"FootprintName\": \"CONN-SMD-3P-P1.00_BM03B-SRSS-TB-LF-SN\"\n            },\n            \"altLibs\": {\n                \"devices\": [],\n                \"footprints\": []\n            },\n            \"pinInfoMap\": {\n                \"1\": {\n                    \"name\": \"1\",\n                    \"number\": \"1\",\n                    \"net\": \"F407_RX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"1\"\n                    }\n                },\n                \"2\": {\n                    \"name\": \"2\",\n                    \"number\": \"2\",\n                    \"net\": \"GND\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"2\"\n                    }\n                },\n                \"3\": {\n                    \"name\": \"3\",\n                    \"number\": \"3\",\n                    \"net\": \"F407_TX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"3\"\n                    }\n                },\n                \"4\": {\n                    \"name\": \"4\",\n                    \"number\": \"4\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"4\"\n                    }\n                },\n                \"5\": {\n                    \"name\": \"5\",\n                    \"number\": \"5\",\n                    \"net\": \"\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"5\"\n                    }\n                }\n            }\n        },\n        \"gge3\": {\n            \"props\": {\n                \"Add into BOM\": \"yes\",\n                \"Convert to PCB\": \"yes\",\n                \"Device\": \"7442833a286b648c\",\n                \"Footprint\": \"bbcc6edfc358ed27\",\n                \"PCB Layer\": \"Default\",\n                \"Symbol\": \"598238558afc1f26\",\n                \"Designator\": \"R1\",\n                \"Channel ID\": \"$1I4\",\n                \"Group ID\": \"\",\n                \"Reuse Block\": \"\",\n                \"Description\": \"电阻类型:厚膜电阻;阻值:100Ω;精度:±1%;功率:100mW;最大工作电压:75V;温度系数:±200ppm/℃;\",\n                \"Name\": \"={Value}\",\n                \"Operating Temperature Range\": \"-55℃~+155℃\",\n                \"Temperature Coefficient\": \"±200ppm/℃\",\n                \"Overload Voltage (Max)\": \"75V\",\n                \"Power(Watts)\": \"100mW\",\n                \"Tolerance\": \"±1%\",\n                \"Value\": \"100Ω\",\n                \"Type\": \"厚膜电阻\",\n                \"3D Model Transform\": \"31.8897,63.7794,0,90,0,0,0,0,0\",\n                \"3D Model Title\": \"R0603\",\n                \"3D Model\": \"fc143cca1e79419f9cd78b61e9279f08\",\n                \"Supplier\": \"LCSC\",\n                \"Datasheet\": \"https://atta.szlcsc.com/upload/public/pdf/source/20200306/C422600_1E6D84923E4A46A82E41ADD87F860B5C.pdf\",\n                \"JLCPCB Part Class\": \"Basic Part\",\n                \"Supplier Footprint\": \"0603\",\n                \"Manufacturer Part\": \"0603WAF1000T5E\",\n                \"Manufacturer\": \"UNI-ROYAL(厚声)\",\n                \"Supplier Part\": \"C22775\",\n                \"LCSC Part Name\": \"100Ω ±1% 100mW 厚膜电阻\",\n                \"Unique ID\": \"gge3\",\n                \"DeviceName\": \"0603WAF1000T5E\",\n                \"FootprintName\": \"R0603\"\n            },\n            \"altLibs\": {\n                \"devices\": [],\n                \"footprints\": []\n            },\n            \"pinInfoMap\": {\n                \"1\": {\n                    \"name\": \"1\",\n                    \"number\": \"1\",\n                    \"net\": \"PB10_USART3_TX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"1\"\n                    }\n                },\n                \"2\": {\n                    \"name\": \"2\",\n                    \"number\": \"2\",\n                    \"net\": \"F407_TX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"2\"\n                    }\n                }\n            }\n        },\n        \"gge4\": {\n            \"props\": {\n                \"Add into BOM\": \"yes\",\n                \"Convert to PCB\": \"yes\",\n                \"Device\": \"7442833a286b648c\",\n                \"Footprint\": \"bbcc6edfc358ed27\",\n                \"PCB Layer\": \"Default\",\n                \"Symbol\": \"598238558afc1f26\",\n                \"Designator\": \"R2\",\n                \"Channel ID\": \"$1I5\",\n                \"Group ID\": \"\",\n                \"Reuse Block\": \"\",\n                \"Description\": \"电阻类型:厚膜电阻;阻值:100Ω;精度:±1%;功率:100mW;最大工作电压:75V;温度系数:±200ppm/℃;\",\n                \"Name\": \"={Value}\",\n                \"Operating Temperature Range\": \"-55℃~+155℃\",\n                \"Temperature Coefficient\": \"±200ppm/℃\",\n                \"Overload Voltage (Max)\": \"75V\",\n                \"Power(Watts)\": \"100mW\",\n                \"Tolerance\": \"±1%\",\n                \"Value\": \"100Ω\",\n                \"Type\": \"厚膜电阻\",\n                \"3D Model Transform\": \"31.8897,63.7794,0,90,0,0,0,0,0\",\n                \"3D Model Title\": \"R0603\",\n                \"3D Model\": \"fc143cca1e79419f9cd78b61e9279f08\",\n                \"Supplier\": \"LCSC\",\n                \"Datasheet\": \"https://atta.szlcsc.com/upload/public/pdf/source/20200306/C422600_1E6D84923E4A46A82E41ADD87F860B5C.pdf\",\n                \"JLCPCB Part Class\": \"Basic Part\",\n                \"Supplier Footprint\": \"0603\",\n                \"Manufacturer Part\": \"0603WAF1000T5E\",\n                \"Manufacturer\": \"UNI-ROYAL(厚声)\",\n                \"Supplier Part\": \"C22775\",\n                \"LCSC Part Name\": \"100Ω ±1% 100mW 厚膜电阻\",\n                \"Unique ID\": \"gge4\",\n                \"DeviceName\": \"0603WAF1000T5E\",\n                \"FootprintName\": \"R0603\"\n            },\n            \"altLibs\": {\n                \"devices\": [],\n                \"footprints\": []\n            },\n            \"pinInfoMap\": {\n                \"1\": {\n                    \"name\": \"1\",\n                    \"number\": \"1\",\n                    \"net\": \"PB11_USART3_RX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"1\"\n                    }\n                },\n                \"2\": {\n                    \"name\": \"2\",\n                    \"number\": \"2\",\n                    \"net\": \"F407_RX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"2\"\n                    }\n                }\n            }\n        },\n        \"gge5\": {\n            \"props\": {\n                \"Add into BOM\": \"yes\",\n                \"Convert to PCB\": \"yes\",\n                \"Device\": \"cdf4e1a9ddc9bb41\",\n                \"Footprint\": \"b318f5bb86591f5d\",\n                \"PCB Layer\": \"Default\",\n                \"Symbol\": \"4a4ad504a678f490\",\n                \"Designator\": \"D1\",\n                \"Channel ID\": \"$1I6\",\n                \"Group ID\": \"\",\n                \"Reuse Block\": \"\",\n                \"Description\": \"极性:双向;反向截止电压(Vrwm):5.5V;钳位电压:12.4V;峰值脉冲电流(Ipp):5.5A@8/20us;峰值脉冲功率(Ppp):75W@8/20us;击穿电压(VBR):6.5V;\",\n                \"Name\": \"={Manufacturer Part}\",\n                \"Junction Capacitance\": \"1.5pF\",\n                \"Type\": \"TVS\",\n                \"level of protection\": \"IEC 61000-4-5；IEC 61000-4-2\",\n                \"Operating Temperature\": \"-40℃~+125℃\",\n                \"Number of Channels\": \"双路\",\n                \"Reverse Leakage Current (Ir)\": \"10nA\",\n                \"Voltage - Breakdown\": \"6.5V\",\n                \"Peak Pulse Power Dissipation (Ppp)\": \"75W@8/20us\",\n                \"Peak Pulse Current (Ipp)\": \"5.5A@8/20us\",\n                \"Clamping Voltage\": \"12.4V\",\n                \"Reverse Stand-Off Voltage (Vrwm)\": \"5.5V\",\n                \"Polarity\": \"双向\",\n                \"3D Model Transform\": \"82.677,78.74,0,90,0,0,0,0,0\",\n                \"3D Model Title\": \"SC-70-3_L2.0-W1.3-P0.65-LS2.1-BL\",\n                \"3D Model\": \"8d1433d8dc554753bf94fd9a72dbbb1b\",\n                \"Supplier\": \"LCSC\",\n                \"Datasheet\": \"https://www.ti.com/cn/lit/ds/symlink/tpd2e2u06.pdf\",\n                \"JLCPCB Part Class\": \"Extended Part\",\n                \"Supplier Footprint\": \"SC-70-3\",\n                \"Manufacturer Part\": \"TPD2E2U06DCKR\",\n                \"Manufacturer\": \"TI(德州仪器)\",\n                \"Supplier Part\": \"C1855726\",\n                \"LCSC Part Name\": \"双向TVS 5.5V截止 峰值浪涌电流：5.5A@8/20us\",\n                \"Unique ID\": \"gge5\",\n                \"DeviceName\": \"TPD2E2U06DCKR\",\n                \"FootprintName\": \"SC-70-3_L2.0-W1.3-P0.65-LS2.1-BL\"\n            },\n            \"altLibs\": {\n                \"devices\": [],\n                \"footprints\": []\n            },\n            \"pinInfoMap\": {\n                \"1\": {\n                    \"name\": \"IO1\",\n                    \"number\": \"1\",\n                    \"net\": \"F407_TX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"1\"\n                    }\n                },\n                \"2\": {\n                    \"name\": \"IO2\",\n                    \"number\": \"2\",\n                    \"net\": \"F407_RX\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"2\"\n                    }\n                },\n                \"3\": {\n                    \"name\": \"GND\",\n                    \"number\": \"3\",\n                    \"net\": \"GND\",\n                    \"pinClass\": \"\",\n                    \"pinDifferentialPairClass\": \"\",\n                    \"props\": {\n                        \"Pin Number\": \"3\"\n                    }\n                }\n            }\n        }\n    },\n    \"designRule\": {\n        \"trackPhysics\": {\n            \"copperThickness1oz\": {\n                \"name\": \"copperThickness1oz\",\n                \"isDefault\": true,\n                \"unit\": \"mm\",\n                \"strokeValue\": {\n                    \"common\": {\n                        \"min\": 0.127,\n                        \"max\": 2.54,\n                        \"default\": 0.254\n                    }\n                }\n            },\n            \"copperThickness2oz\": {\n                \"name\": \"copperThickness2oz\",\n                \"isDefault\": false,\n                \"unit\": \"mm\",\n                \"strokeValue\": {\n                    \"common\": {\n                        \"min\": 0.203,\n                        \"max\": 2.54,\n                        \"default\": 0.254\n                    }\n                }\n            }\n        },\n        \"netRule\": {\n            \"PB10_USART3_TX\": {\n                \"net\": \"PB10_USART3_TX\",\n                \"ruleMap\": {\n                    \"TrackPhysics\": \"\"\n                }\n            },\n            \"PB11_USART3_RX\": {\n                \"net\": \"PB11_USART3_RX\",\n                \"ruleMap\": {\n                    \"TrackPhysics\": \"\"\n                }\n            },\n            \"F407_TX\": {\n                \"net\": \"F407_TX\",\n                \"ruleMap\": {\n                    \"TrackPhysics\": \"\"\n                }\n            },\n            \"F407_RX\": {\n                \"net\": \"F407_RX\",\n                \"ruleMap\": {\n                    \"TrackPhysics\": \"\"\n                }\n            },\n            \"GND\": {\n                \"net\": \"GND\",\n                \"ruleMap\": {\n                    \"TrackPhysics\": \"\"\n                }\n            }\n        }\n    },\n    \"differentialPair\": {},\n    \"netClass\": {},\n    \"equalLengthNetGroup\": {},\n    \"differentialPairGroups\": {}\n}",
+      "components": []
+    }
+  ],
+  "finishedAt": "2026-12-10T12:52:29.630Z"
+}
