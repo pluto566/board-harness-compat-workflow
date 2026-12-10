@@ -128,6 +128,17 @@ tests/
 - **工作区初始化与 `roles.csv` 协议预填硬门禁（`scaffold.py` / `role_inference.py` / `roles_editor.html` / `role_confirm.py`）**：`workspace_init`（MCP）/ `workspace init`（CLI，支持 `--assist-llm`）与零工单主入口 `diff-epro2` 从 EDA 导出生成 `workspace.json`、`harness_*.json`、`roles_*.csv` 及离线单文件交互确认页 `roles_editor.html`；`role_inference.py` 基于网络名、引脚名与穿透终端引脚高置信度预填协议与方向并标记 `confirm_status = SUGGESTED_CONFIRM`，参考电平/耐压仅在确定性规则/IC 知识库或受控 LLM 草案给出依据时预填（载流保留 `TODO`，绝不自动确认）；工程师可在 `roles_editor.html` 核对并导出 `role-confirmations/1` JSON 后经 `confirm-roles --from-file`（或 MCP `confirm_board_roles` 传入 `confirmations_file` / `confirmations`）逐引脚显式升级为 `CONFIRMED` 并绑定 `role_table`，严禁空清单或通配符自动放行，否则 `parse_role_table` 确定性抛出 `UNCONFIRMED_ROLE_TABLE` 硬拦截。
 - **台架通断回执**：`continuity-receipt/1` 导入后，通断等级按 `unmeasured → partial → measured` 诚实升级；出现断路、超阻或未声明短路则为 `failed`。审阅包附带可直接回导入的 `continuity_receipt_template.json`。
 
+### 4.4 证据链怎么读
+
+以主板 A 的连接器 `J1` 第 2 脚为例，先查板内连接，再按物理孔位核对线束端子。
+
+| 证据 | 可回查的内容 |
+| --- | --- |
+| [Protel2 网表](../exports/mainA/mainA.net) | `MAIN_TX` 连接 `J1-2` 与 `U1-3`。 |
+| [嘉立创 PCB 导出](../exports/mainA/export.json) | `J1` 的 2 号焊盘接到 `MAIN_TX`，横坐标为 `309.2 mil`。 |
+| [独立针表](../pintable/board_endpoints.csv) | 主板 A 的 `J1` 第 2 孔接 MCU 的 `U1.3`，是 UART 发送端。 |
+| [JST 针号资料](connector-jst-xh4.md)与 [H01 库存线序](../pintable/harnesses/H01.json) | 对照 JST 数据手册第 2、5 页核对安装面和插合面的针号，再确认 H01 的 2 号孔对应导体 W2。 |
+
 ---
 
 ## 5. 工单流与 Provider
@@ -150,6 +161,8 @@ tests/
 
 ### 6.2 命令（统一以 `python -B -m harness` 为前缀）
 退出码：`0` PASS/REPIN、`1` 基准认证失败、`2` 参数/IO/复核失败、`3` UNSAT、`4` NEEDS_CONFIRMATION。
+
+首次运行 `diff-epro2` 后，在输出目录的 `workspace/roles_editor.html` 核对引脚并导出确认清单。用 `--confirmations` 提交清单并复跑。可用 `--inherit-old-roles` 指定上一版已确认的角色表，用 `--assist-llm` 启用整板草案辅助。
 
 ```powershell
 # 零工单端到端主入口（.epro2/.eprj* 或已导出目录 -> 脚手架 -> roles_editor.html 确认门禁 -> 求解复核与审阅包）

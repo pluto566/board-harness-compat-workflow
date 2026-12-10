@@ -33,8 +33,8 @@ jobs:
       - name: Run end-to-end solver and recheck benchmark
         run: python -B -m harness benchmark
 
-      - name: Run M1-M4 legacy core regression
-        run: python -B -m harness legacy regress --suite core
+      - name: Check frozen EDA cases against the independent pin table
+        run: python -B -m unittest tests.test_solver_eda -v
 
       - name: Run MCP doctor self-check
         run: python -B -m harness mcp --doctor
