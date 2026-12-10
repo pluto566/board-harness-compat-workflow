@@ -4,9 +4,9 @@
 
 `#嘉立创EDA CLI API AI硬件开发工具生态热身赛`
 
-子板一改版，库存线束还能用吗？如果必须退针，最少动哪几根，改完误插旧板会不会烧板？
+AI 3 分钟就能改出一版新原理图和 PCB，板内 ERC/DRC 也能全绿，但工作台上的旧线束不会跟着自动变——新板插旧线束会不会烧板？必须退针时最少动哪几根，改完反插旧板安不安全？
 
-工具直接调用嘉立创 `lceda-pro`，无需打开界面即可从 `.eprj3`、`.epro2` 工程导出连接数据、审查线束。AI 只负责读工单和提示缺项，短接、过压等电气风险由确定性程序判定，再独立复核。
+本工具卡住**板外最后一厘米（Board-to-Harness）**，为 AI 硬件快速迭代提供确定性接口安全门卫（Hardware CI）：直接无头调用嘉立创 `lceda-pro` 从 `.eprj3`、`.epro2` 导出连接与焊盘几何，**外围建模与摘要交由 AI 客户端提速，短接、过压、载流与退针真值死守确定性求解与独立复核**。
 
 | 图 1 · 改针前后的接线对比 | 图 2 · 现场退针与通断点检 |
 | --- | --- |
@@ -42,7 +42,7 @@ python -B -m harness diff-epro2 --host exports/mainA --old exports/subB0 --new e
 
 ### 纯标准库 MCP 接入
 
-提供 **15 个工程工具**，覆盖工单审查、改版对比、角色确认和报告生成。支持为 **10 类 AI 客户端**生成配置，MCP 自检 **22/22** 通过。 [客户端接入指南](docs/agent-integration-guide.md)
+提供 **15 个工程工具**，覆盖工单审查、改版对比、角色确认和报告生成。支持为 **10 类 AI 客户端**生成配置，MCP 自检 **22/22** 通过。 [客户端接入指南](docs/agent-integration-guide.md) 配合 [SKILL.md](SKILL.md) 编排剧本，可作为上游 AI 画板工具的下游 Hardware CI 护栏，自动串联未知连接器起草反验与改板修复闭环。
 
 ### 确定性防烧内核与多厂商工单审计
 
@@ -72,7 +72,7 @@ python -B -m harness diff-epro2 --host exports/mainA --old exports/subB0 --new e
 | 验证项 | 结果 | 复核入口 |
 | --- | --- | --- |
 | 开源板卡 | 10 套工程、23 块板卡，22 块通过解析与追踪，1 块因原理图与 PCB 网名不一致被拦截 | [真实板卡验证报告](docs/real-board-validation.md) |
-| V2 回归 | 本机 **320 项单测通过**，架构守卫 **5/5** | `python -B -m unittest discover -s tests -q` |
+| V2 回归 | 本机 **341 项单测通过**，架构守卫 **5/5** | `python -B -m unittest discover -s tests -q` |
 | 全链路基准 | 3 个 EDA 案例与 5 个合成场景，**8/8** 独立认证 | `python -B -m harness benchmark` |
 | 针表对照 | **2,304 种组合**的判定、线序与动针数均一致 | [穷举测试](tests/test_solver_eda.py) |
 | 模型发布门禁 | 11 档中 **8 档**通过全部门禁，错误通过和错误改针均为 0 | [评测明细](docs/model-eval-summary.md) |

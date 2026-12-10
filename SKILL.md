@@ -43,7 +43,7 @@ description: 多版本板卡线束兼容审查工作流（纯 Python 3.12+ 标�
    - `ambiguous_orientation: true`
    遇到此结果时，Agent **必须停下来要求用户提供 PCB 丝印 1 脚标识或直接指定物理孔号**，严禁猜方向。
 3. **内置高频连接器系列与自定义连接器安全接入**：
-   - **内置系列**（`evidence_tier="datasheet_verified"`）：JST `XH`/`PH`/`SH`/`GH`/`ZH`/`VH`、Molex `Micro-Fit 3.0`/`PicoBlade`、`IDC 2.54`、`KF2510`、5.08mm `KF301`（无防呆对称）与 `2EDGK-5.08`（带防呆插拔）、`XT30`/`XT60` 电源连接器、通用 2.54mm 无防呆排针 `HDR` / 排母 `FHDR`。
+   - **内置系列**（`evidence_tier="datasheet_verified"`）：JST `XH`（含镀金 `B4B-XH-A-G`、黑壳 `B4B-XH-A-BK` 等别名）/`PH`/`SH`（含 `SH1.0` 别名，`WAFER-SH1.0-*PWB` 含 2 个机械固定焊盘）/`GH`/`ZH`/`VH`、Molex `Micro-Fit 3.0`/`PicoBlade`、`IDC 2.54`、`KF2510`、5.0mm `KF128` 螺钉端子（无防呆对称）、5.08mm `KF301`（无防呆对称）与 `2EDGK-5.08`（带防呆插拔）、`XT30`/`XT60` 电源连接器、通用 2.54mm 无防呆排针 `HDR` / 排母 `FHDR`。CLI `catalog add` 支持重复使用 `--mechanical-pad` 指定机械固定焊盘编号，这些焊盘计在总数中，电气孔数 `circuits` 单独计算。
    - **自定义连接器与工作区初始化工作流（AI 安全扩展）**：
      - 可通过 MCP `draft_connector_from_eda`（或 CLI `harness catalog draft-from-eda`）从 JLCEDA `export.json` 或 KiCad `.kicad_net`/`.kicad_pcb` 自动抽取连接器几何草案，剔除机械固定脚并归一化竖放单排行号；再通过 MCP `register_connector` 或 CLI `harness catalog add` 安全接入至 `connector-catalog/1` JSON。写入受 `PROTECTED_OUTPUT_DIR` 保护；强制打标 `evidence_tier="user_declared"`；未显式提供已核对 `views`（或 `polarized=false`）时默认强制 `symmetric_ambiguous=True`，绝不靠模型猜测视角方向。
      - 可通过 MCP `workspace_init`（或 CLI `harness workspace init` / 零工单主入口 `harness diff-epro2`）从 EDA 导出生成 `workspace.json`、`harness_*.json`、带 `SUGGESTED_CONFIRM` 高置信度协议预填的 `roles_*.csv` 及离线单文件角色确认页 `roles_editor.html`；参考电平/耐压仅在确定性规则/IC 知识库或受控 LLM 草案给出依据时以 `SUGGESTED_CONFIRM` 预填（载流保持 `TODO`，绝不自动确认），须人工在 `roles_editor.html` 或逐引脚核对后导出 `role-confirmations/1` 清单，经 `confirm_board_roles`（支持 `confirmations_file`）或 CLI `confirm-roles --from-file` 显式升级为 `CONFIRMED` 才可绑定 `role_table`，否则触发 `UNCONFIRMED_ROLE_TABLE` 硬拦截。
@@ -171,3 +171,32 @@ python -B -m harness workspace import-continuity <receipt.json> --case cases/cas
 python -B -m harness benchmark
 python -B -m unittest tests.test_architecture_guards -v
 ```
+
+---
+
+## 六、 AI 外围脏活编排剧本（Hardware CI 闭环）
+
+外围非结构化脏活由外部 AI 客户端编排，包括读资料、起草目录和角色表、转述风险与生成改板指令。电气、几何与退针真值由确定性工具计算和复核，证据缺项与视角歧义交由人工核对确认。
+
+### 剧本 A：未知连接器起草与焊盘几何反验
+
+1. 遇到未收录连接器，以 `source_path` 和 `connector_ref` 调用 `draft_connector_from_eda` 读取嘉立创 `export.json`。从 `draft.cavities` 取得源自导出的焊盘坐标并统计总焊盘数，分别核对固定耳 `mechanical_pads` 与电气孔数 `circuits`。
+2. 外部 AI 按 BOM / LCSC 料号匹配器件资料，补全系列、额定电流与可配对胶壳。调用 `register_connector` 时保留 `cavities` 中的 `mechanical_only` 标记，或用 CLI `catalog add --mechanical-pad` 逐个指定机械固定焊盘。将目录写入 `out/` 等非受保护目录。
+3. 未提供已核对的 `views` 时默认 `symmetric_ambiguous=true`。用新目录重跑审查反验几何。凡 `geometry_verified=false`，汇报须显式引用几何提示“仅电气通过 · 机械未验证”，同时照录实际电气裁决。严禁表述为可直接插合。
+
+### 剧本 B：外设手册抽取（`table_only`）与跨版本角色表迁移补全
+
+1. 跨版本改版优先运行 `diff-epro2 --inherit-old-roles` 并传入上一版已确认的 CSV。仅连接器（按位号映射）、物理腔位、命名网络、非空 `device_pins` 和 `series_components` 五元组全匹配时继承 `CONFIRMED`。AI 仅补全未匹配的新增或改名引脚，或从用户提供的外设 PDF / 截图起草 `table_only` 角色表。
+2. `source` / `sink` 仅供 `PWR` 使用。非 `PWR` 信号填这两个方向会触发 `ROLE_DIRECTION_INVALID`，须改用 `out` / `in` 或 `tx` / `rx`。所有 AI 草案行保留 `SUGGESTED_CONFIRM`，由用户在离线 `roles_editor.html` 核对并导出确认清单，再经 `confirm_board_roles` 显式确认。
+
+### 剧本 C：Hardware CI 风险解读与上游 AI 画板改板指令闭环
+
+`diff_boards` 或 `review_harness` 检出 `S0`、`S1` 或 `UNSAT` 时，按以下三段固定格式输出。严禁修改裁决等级或捏造针号。
+
+1. **人话风险结论**。逐条回引确定性输出的 `finding.code`、真实位号和物理针号、`evidence_tier`（如 `mixed`）及 `geometry_verified` 状态。
+2. **二选一工程决策**。对比按离线 `rework_sop.html` 执行已认证的最小退针与修改上游原理图针序。退针选项照录动针数和改后反插旧板告警。判定为 `UNSAT` 时，引用阻断退针的约束作为改板依据。
+3. **上游 AI 改板指令（Fix Prompt）**。选改板或判定为 `UNSAT` 时，生成可直接贴给上游 AI 画板工具的逐针指令，写明已核对的连接器位号、物理针号和目标网络名。指令末尾附带实际参数的回归验收命令，CLI 按下例填入本案路径并保留原审查的位号等参数，或附更新工作区后重调 MCP `diff_boards` 的实参。角色待确认时按剧本 B 核对后复跑。
+
+   ```powershell
+   python -B -m harness diff-epro2 --host "<主板路径>" --old "<旧版子板路径>" --new "<改后子板路径>" --out-dir out/fix-recheck --json
+   ```
