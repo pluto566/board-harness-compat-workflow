@@ -32,6 +32,8 @@ python -B -m harness diff-epro2 --host exports/mainA --old exports/subB0 --new e
 
 首次运行会生成 `out/quickstart-diff/workspace/roles_editor.html`，退出码 `4` 表示引脚角色待确认。逐脚核对后，按终端提示提交确认清单并生成改版审阅包。
 
+同一工程版本续跑会复用已核对的导出。工程变更后会在输出目录的 `revisions/` 下生成新的角色确认页，按终端给出的路径继续。
+
 有上一版已确认的 CSV 时，可加 `--inherit-old-roles 路径.csv` 继承仍适用的引脚角色。配置模型后可加 `--assist-llm` 批量拟定整板草案，未配置时自动使用规则。审查自己的工程时，可将三条输入路径换成 `.epro2` 或 `.eprj3` 文件，由本机嘉立创客户端导出。 [完整改版流程](docs/v2-architecture.md#62-命令统一以-python--b--m-harness-为前缀)
 
 ## 核心能力
@@ -72,7 +74,7 @@ python -B -m harness diff-epro2 --host exports/mainA --old exports/subB0 --new e
 | 验证项 | 结果 | 复核入口 |
 | --- | --- | --- |
 | 开源板卡 | 10 套工程、23 块板卡，22 块通过解析与追踪，1 块因原理图与 PCB 网名不一致被拦截 | [真实板卡验证报告](docs/real-board-validation.md) |
-| V2 回归 | 本机 **341 项单测通过**，架构守卫 **5/5** | `python -B -m unittest discover -s tests -q` |
+| V2 回归 | 本机 **344 项单测通过**，架构守卫 **5/5** | `python -B -m unittest discover -s tests -q` |
 | 全链路基准 | 3 个 EDA 案例与 5 个合成场景，**8/8** 独立认证 | `python -B -m harness benchmark` |
 | 针表对照 | **2,304 种组合**的判定、线序与动针数均一致 | [穷举测试](tests/test_solver_eda.py) |
 | 模型发布门禁 | 11 档中 **8 档**通过全部门禁，错误通过和错误改针均为 0 | [评测明细](docs/model-eval-summary.md) |

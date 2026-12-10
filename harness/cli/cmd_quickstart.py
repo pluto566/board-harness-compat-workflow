@@ -12,21 +12,25 @@ import shlex
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from ..adapters.jlceda_export import LcedaExportError, export_jlceda_project
+from ..adapters.jlceda_export import LcedaExportError
 from ..adapters.parsers import parse_role_table
 from ..evidence import init_workspace_scaffold, load_workspace_manifest, parse_board_spec, validate_safe_output_dir
 from ..evidence.role_confirm import confirm_board_roles
+from ..evidence.role_confirm_io import load_confirmations_file
 from ..evidence.role_inherit import ROLE_CSV_COLUMNS, apply_role_inheritance, roles_csv_text
-from ..io_utils import ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json, strict_json_object
+from ..io_utils import (
+    ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json, directory_lock, manifest_id, strict_json_loads,
+    strict_json_object,
+)
 from ..reporting import export_review_bundle
 from ..reporting.roles_editor_html import render_roles_editor_html
 from ..solver import diff_board_revisions, finalize_board_diff_report
 from .common import EXIT_ERROR, EXIT_NEEDS_CONFIRMATION, VERDICT_EXIT_CODES, _compute_order_matrix_cells, _emit_error, _emit_json, solve_and_recheck
+from .quickstart_sources import prepare_board_source
 
-_JLCEDA_PROJECT_SUFFIXES: frozenset[str] = frozenset({".epro2", ".eprj", ".eprj2", ".eprj3"})
-_EPRJ_SUFFIXES: frozenset[str] = frozenset({".eprj", ".eprj2", ".eprj3"})
 _UNCONFIRMED_STATUSES: frozenset[str] = frozenset({"TODO", "SUGGESTED_CONFIRM"})
 _REQUIRED_ROLE_COLS: tuple[str, ...] = ("protocol", "role", "voltage_nom_mv", "max_tolerant_mv", "current_ma")
+_WORKSPACE_ID_PREFIX = "diff-epro2-"
 
 
 def register_quickstart_subparser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -35,7 +39,7 @@ def register_quickstart_subparser(sub: argparse._SubParsersAction[argparse.Argum
     p.add_argument("--host", required=True, help="主板输入路径或 <board_id>=<path>[:pcb_name]")
     p.add_argument("--old", required=True, help="旧版目标板输入路径或 <board_id>=<path>[:pcb_name]")
     p.add_argument("--new", required=True, help="新版目标板输入路径或 <board_id>=<path>[:pcb_name]")
-    p.add_argument("--out-dir", required=True, help="输出根目录（受写保护校验）")
+    p.add_argument("--out-dir", required=True, help="输出根目录（受写保护校验，工程变更后在 revisions/ 生成新审查）")
     p.add_argument("--confirmations", default=None, help="角色确认清单 JSON（role-confirmations/1 或确认条目数组）")
     p.add_argument(
         "--inherit-old-roles", default=None, metavar="CSV",
@@ -92,36 +96,6 @@ def _resolve_board_input(raw_spec: str, role_fallback: str, used_ids: set[str]) 
         rest, pcb_name = cand_path, cand_pcb
     src_path = Path(rest)
     return _derive_board_id(src_path, role_fallback, used_ids), src_path, pcb_name
-
-
-def _prepare_board_source(
-    board_id: str, src_path: Path, pcb_name: str | None, out_root: Path, *, lceda_exe: str | None, overwrite: bool,
-) -> Path:
-    if not src_path.exists():
-        raise FileNotFoundError(f"找不到板卡 {board_id!r} 的数据源: {src_path}")
-    if src_path.is_dir() and (src_path / "export.json").is_file():
-        return src_path
-    if src_path.is_file() and (src_path.name.lower() == "export.json" or src_path.suffix.lower() == ".kicad_net"):
-        return src_path
-
-    if src_path.is_file() and src_path.suffix.lower() in _JLCEDA_PROJECT_SUFFIXES:
-        pass
-    elif src_path.is_dir():
-        eprj = [p for p in sorted(src_path.iterdir()) if p.is_file() and p.suffix.lower() in _EPRJ_SUFFIXES]
-        if len(eprj) != 1:
-            msg = f"包含多个工程文件: {', '.join(p.name for p in eprj)}" if eprj else "既无 export.json 也无 .eprj* 工程文件"
-            raise ValueError(f"目录 {src_path} {msg}")
-    else:
-        raise ValueError(f"不支持的板卡数据源格式: {src_path}")
-
-    export_dir = out_root / "exports" / board_id
-    if (export_dir / "export.json").is_file() and not overwrite:
-        return export_dir
-    kw: dict[str, Any] = {"lceda_exe": lceda_exe}
-    if pcb_name:
-        kw["board"] = pcb_name
-    export_jlceda_project(src_path, export_dir, **kw)
-    return export_dir
 
 
 def _is_row_pending(row: dict[str, str]) -> bool:
@@ -302,41 +276,85 @@ def _build_next_command(args: argparse.Namespace, confirm_hint: Path) -> str:
     return shlex.join(parts)
 
 
+def _prepare_diff_workspace(
+    args: argparse.Namespace, out_root: Path, specs: list[str], workspace_id: str,
+) -> tuple[Path, dict[str, Any] | None]:
+    ws_dir = out_root / "workspace"
+    initial_manifest = ws_dir / "workspace.json"
+    manifest = None
+    if ws_dir.exists():
+        if initial_manifest.is_file():
+            manifest = strict_json_object(initial_manifest.read_bytes(), str(initial_manifest))
+        if not manifest or manifest.get("workspace_id") != workspace_id:
+            ws_dir = out_root / "revisions" / workspace_id / "workspace"
+
+    ws_dir = validate_safe_output_dir(ws_dir)
+    ws_manifest = ws_dir / "workspace.json"
+    if ws_manifest.is_file() and ws_manifest != initial_manifest:
+        manifest = strict_json_object(ws_manifest.read_bytes(), str(ws_manifest))
+        if manifest.get("workspace_id") != workspace_id:
+            raise ConfirmationRequiredV2("WORKSPACE_REVISION_MISMATCH", str(ws_manifest), "工作区记录的工程版本与当前输入不一致")
+    if not ws_manifest.is_file() or args.overwrite:
+        return ws_manifest, init_workspace_scaffold(
+            ws_dir, host_specs=[specs[0]], target_specs=specs[1:],
+            catalog=Path(args.catalog) if args.catalog else None, harness_id=args.harness_id,
+            overwrite=bool(args.overwrite or ws_dir.exists()), assist_llm=bool(getattr(args, "assist_llm", False)),
+            workspace_id=workspace_id,
+        )
+    if not (ws_dir / "roles_editor.html").is_file():
+        _refresh_roles_editor_html(ws_manifest)
+    return ws_manifest, None
+
+
+def _apply_diff_confirmations(path: Path, ws_manifest: Path, workspace_id: str, *, require_workspace_id: bool) -> None:
+    text = path.read_text(encoding="utf-8-sig")
+    payload = strict_json_loads(text, str(path))
+    confirmed_workspace = payload.get("workspace_id") if isinstance(payload, dict) else None
+    versioned = isinstance(confirmed_workspace, str) and re.fullmatch(
+        re.escape(_WORKSPACE_ID_PREFIX) + r"[0-9a-f]{64}", confirmed_workspace,
+    )
+    if (require_workspace_id or versioned) and confirmed_workspace != workspace_id:
+        editor = ws_manifest.parent / "roles_editor.html"
+        raise ConfirmationRequiredV2(
+            "STALE_ROLE_CONFIRMATIONS", str(path), f"角色确认清单与本次工程版本不一致，请打开 {editor} 重新核对并导出清单",
+        )
+    confirmations, extra_args = load_confirmations_file(text, source=str(path))
+    confirm_board_roles(confirmations=confirmations, extra_args=extra_args, workspace_path=ws_manifest, bind_workspace=True)
+
+
 def _cmd_diff_epro2(args: argparse.Namespace) -> int:
-    as_json = bool(getattr(args, "json", False))
     out_root = validate_safe_output_dir(args.out_dir)
+    with directory_lock(out_root, stale_after_seconds=7200, owner="diff-epro2"):
+        return _run_diff_epro2(args, out_root)
 
+
+def _run_diff_epro2(args: argparse.Namespace, out_root: Path) -> int:
+    as_json = bool(getattr(args, "json", False))
     used_ids: set[str] = set()
-    host_id, host_raw, host_pcb = _resolve_board_input(args.host, "host", used_ids)
-    old_id, old_raw, old_pcb = _resolve_board_input(args.old, "old_target", used_ids)
-    new_id, new_raw, new_pcb = _resolve_board_input(args.new, "new_target", used_ids)
+    inputs = [
+        _resolve_board_input(value, role, used_ids)
+        for value, role in ((args.host, "host"), (args.old, "old_target"), (args.new, "new_target"))
+    ]
+    host_id, old_id, new_id = (item[0] for item in inputs)
 
+    versions, specs = [], []
     try:
-        host_src = _prepare_board_source(host_id, host_raw, host_pcb, out_root, lceda_exe=args.lceda_exe, overwrite=bool(args.overwrite))
-        old_src = _prepare_board_source(old_id, old_raw, old_pcb, out_root, lceda_exe=args.lceda_exe, overwrite=bool(args.overwrite))
-        new_src = _prepare_board_source(new_id, new_raw, new_pcb, out_root, lceda_exe=args.lceda_exe, overwrite=bool(args.overwrite))
+        for board_id, source, pcb in inputs:
+            prepared, digest = prepare_board_source(
+                board_id, source, pcb, out_root, lceda_exe=args.lceda_exe, overwrite=bool(args.overwrite),
+            )
+            versions.append((board_id, digest, pcb))
+            specs.append(f"{board_id}={prepared}" + (f":{pcb}" if pcb else ""))
     except LcedaExportError as exc:
         return _emit_error(str(exc), as_json=as_json, code="LCEDA_EXPORT_ERROR")
 
-    ws_dir = out_root / "workspace"
-    ws_manifest = ws_dir / "workspace.json"
-    init_summary: dict[str, Any] | None = None
-    if not ws_manifest.is_file() or args.overwrite:
-        specs = [
-            f"{bid}={src}" + (f":{pcb}" if pcb else "")
-            for bid, src, pcb in ((host_id, host_src, host_pcb), (old_id, old_src, old_pcb), (new_id, new_src, new_pcb))
-        ]
-        init_summary = init_workspace_scaffold(
-            ws_dir, host_specs=[specs[0]], target_specs=specs[1:],
-            catalog=Path(args.catalog) if args.catalog else None, harness_id=args.harness_id, overwrite=bool(args.overwrite),
-            assist_llm=bool(getattr(args, "assist_llm", False)),
-        )
-
+    workspace_id = _WORKSPACE_ID_PREFIX + manifest_id(versions)
+    ws_manifest, init_summary = _prepare_diff_workspace(args, out_root, specs, workspace_id)
+    ws_dir = ws_manifest.parent
+    revision_out = ws_dir.parent
     if args.confirmations:
-        confirm_board_roles(
-            confirmations_file=Path(args.confirmations),
-            workspace_path=ws_manifest,
-            bind_workspace=True,
+        _apply_diff_confirmations(
+            Path(args.confirmations).expanduser(), ws_manifest, workspace_id, require_workspace_id=revision_out != out_root,
         )
 
     inheritance_report = None
@@ -352,7 +370,7 @@ def _cmd_diff_epro2(args: argparse.Namespace) -> int:
     assist_llm_note = str((init_summary or {}).get("assist_llm_note") or "")
     editor_html = ws_dir / "roles_editor.html"
     if total_pending > 0:
-        next_cmd = _build_next_command(args, out_root / "role_confirmations.json")
+        next_cmd = _build_next_command(args, revision_out / "role_confirmations.json")
         if as_json:
             _emit_json({
                 "verdict": "NEEDS_CONFIRMATION", "status": "NEEDS_CONFIRMATION",
@@ -377,7 +395,7 @@ def _cmd_diff_epro2(args: argparse.Namespace) -> int:
         loaded.workspace, host_id, old_id, new_id, harness_id=args.harness_id,
         host_connector_ref=args.host_conn, old_target_conn=args.old_target_conn, new_target_conn=args.new_target_conn,
     )
-    bundle_dir = out_root / "review_bundle"
+    bundle_dir = revision_out / "review_bundle"
     solve_result, recheck_proof = solve_and_recheck(loaded.workspace, order, candidate_dir=bundle_dir, l3_node_budget=args.l3_node_budget)
     if not recheck_proof.passed:
         return _emit_error(f"独立复核失败: {recheck_proof.detail}", as_json=as_json, code="RECHECK_FAILED")

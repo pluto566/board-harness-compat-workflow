@@ -16,6 +16,7 @@ from unittest.mock import patch
 from harness.adapters.jlceda_export import LcedaExportError
 from harness.cli import EXIT_ERROR, EXIT_NEEDS_CONFIRMATION, EXIT_OK, build_parser, main as cli_main
 from harness.cli.cmd_quickstart import _resolve_board_input
+from harness.cli.quickstart_sources import prepare_board_source
 from harness.evidence import init_workspace_scaffold
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -187,7 +188,7 @@ class U2DiffEpro2Tests(unittest.TestCase):
                 shutil.copytree(source_map[Path(src).name], dst, dirs_exist_ok=True)
                 return {"export_json": str(dst / "export.json")}
 
-            with patch("harness.cli.cmd_quickstart.export_jlceda_project", side_effect=fake_export):
+            with patch("harness.cli.quickstart_sources.export_jlceda_project", side_effect=fake_export):
                 rc1, out1, err1 = _run_cli_inproc([
                     "diff-epro2",
                     "--host", str(proj_dir / "mainA.epro2"),
@@ -216,7 +217,7 @@ class U2DiffEpro2Tests(unittest.TestCase):
                 self.assertEqual(d2["verdict"], "REPIN")
                 self.assertTrue((out_dir / "review_bundle" / "diff_report.md").is_file())
 
-            with patch("harness.cli.cmd_quickstart.export_jlceda_project", side_effect=LcedaExportError("mock missing lceda")):
+            with patch("harness.cli.quickstart_sources.export_jlceda_project", side_effect=LcedaExportError("mock missing lceda")):
                 rc_err, out_err, _ = _run_cli_inproc([
                     "diff-epro2",
                     "--host", str(proj_dir / "mainA.epro2"),
@@ -227,6 +228,119 @@ class U2DiffEpro2Tests(unittest.TestCase):
                 ])
                 self.assertEqual(rc_err, EXIT_ERROR)
                 self.assertEqual(json.loads(out_err)["error_code"], "LCEDA_EXPORT_ERROR")
+
+    def test_diff_epro2_refreshes_native_export_and_roles_after_project_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            project = tmp_dir / "subB1.epro2"
+            project.write_bytes(b"original version")
+            conf_file = tmp_dir / "confirmations.json"
+            argv = [
+                "diff-epro2", "--host", str(MAIN_A_EXPORT), "--old", str(SUB_B0_EXPORT),
+                "--new", str(project), "--out-dir", str(tmp_dir / "diff_run"), "--json",
+            ]
+
+            def fake_export(src: Path, dst: Path, **_kwargs: object) -> dict[str, object]:
+                evidence = SUB_B0_EXPORT if src.read_bytes() == b"edited version" else SUB_B1_EXPORT
+                shutil.copytree(evidence, dst, dirs_exist_ok=True)
+                return {"export_json": str(dst / "export.json")}
+
+            with patch("harness.cli.quickstart_sources.export_jlceda_project", side_effect=fake_export) as exporter:
+                rc, output, err = _run_cli_inproc(argv)
+                self.assertEqual(rc, EXIT_NEEDS_CONFIRMATION, err)
+                original_manifest = Path(json.loads(output)["workspace_manifest"])
+                original_payload = _m1_confirmations_payload()
+                original_payload["workspace_id"] = json.loads(original_manifest.read_bytes())["workspace_id"]
+                conf_file.write_text(json.dumps(original_payload), encoding="utf-8")
+                rc, output, err = _run_cli_inproc([*argv, "--confirmations", str(conf_file)])
+                self.assertEqual(rc, EXIT_OK, err)
+                self.assertEqual(json.loads(output)["verdict"], "REPIN")
+                self.assertEqual(exporter.call_count, 1)
+
+                project.write_bytes(b"edited version")
+                rc, output, err = _run_cli_inproc(argv)
+                self.assertEqual(exporter.call_count, 2)
+                self.assertEqual(rc, EXIT_NEEDS_CONFIRMATION, err)
+                refreshed = json.loads(output)
+                self.assertGreater(refreshed["pending_count"], 0)
+                current_manifest = Path(refreshed["workspace_manifest"])
+                current_board = next(b for b in json.loads(current_manifest.read_bytes())["boards"] if b["board_id"] == "subB1")
+                self.assertEqual(
+                    (current_manifest.parent / current_board["source"]).read_bytes(),
+                    (SUB_B0_EXPORT / "export.json").read_bytes(),
+                )
+                self.assertNotIn("role_table", current_board)
+                self.assertNotEqual(current_manifest, original_manifest)
+                old_copy = original_manifest.parent / current_board["source"]
+                self.assertEqual(old_copy.read_bytes(), (SUB_B1_EXPORT / "export.json").read_bytes())
+
+                rc, output, err = _run_cli_inproc([*argv, "--confirmations", str(conf_file)])
+                self.assertEqual(rc, EXIT_NEEDS_CONFIRMATION, err)
+                self.assertEqual(json.loads(output)["issues"][0]["code"], "STALE_ROLE_CONFIRMATIONS")
+
+                revised_payload = _m1_confirmations_payload()
+                revised_payload["workspace_id"] = json.loads(current_manifest.read_bytes())["workspace_id"]
+                for entry in revised_payload["confirmations"]:
+                    if entry["board_id"] == "subB1" and entry["pin"] in ("2", "3"):
+                        entry["role"] = {"2": "rx", "3": "tx"}[entry["pin"]]
+                conf_file.write_text(json.dumps(revised_payload), encoding="utf-8")
+                rc, output, err = _run_cli_inproc([*argv, "--confirmations", str(conf_file)])
+                self.assertEqual(rc, EXIT_OK, output or err)
+                self.assertEqual(json.loads(output)["verdict"], "PASS")
+                self.assertEqual(exporter.call_count, 2)
+
+    def test_diff_epro2_reuses_eprj_export_only_for_matching_files_and_pcb(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "project"
+            schematic = source / "sch" / "page.esch"
+            schematic.parent.mkdir(parents=True)
+            schematic.write_bytes(b"original schematic")
+            project = source / "project.eprj3"
+            project.write_bytes(b"eprj project")
+            output = root / "review"
+
+            def fake_export(src: Path, dst: Path, **_kwargs: object) -> None:
+                self.assertEqual(src, project)
+                shutil.copytree(SUB_B0_EXPORT, dst, dirs_exist_ok=True)
+
+            with patch("harness.cli.quickstart_sources.export_jlceda_project", side_effect=fake_export) as exporter:
+                original = prepare_board_source("target", source, "PCB_A", output, lceda_exe=None, overwrite=False)
+                reused = prepare_board_source("target", project, "PCB_A", output, lceda_exe=None, overwrite=False)
+                self.assertEqual(original, reused)
+                self.assertEqual(exporter.call_count, 1)
+
+                schematic.write_bytes(b"changed schematic")
+                changed = prepare_board_source("target", source, "PCB_A", output, lceda_exe=None, overwrite=False)
+                self.assertNotEqual(changed, original)
+                self.assertEqual(exporter.call_count, 2)
+
+                selected = prepare_board_source("target", source, "PCB_B", output, lceda_exe=None, overwrite=False)
+                self.assertNotEqual(selected, changed)
+                self.assertEqual(exporter.call_args.kwargs["board"], "PCB_B")
+                self.assertEqual(exporter.call_count, 3)
+
+                (selected[0] / "export.json").write_bytes(b"partial cache output")
+                repaired = prepare_board_source("target", source, "PCB_B", output, lceda_exe=None, overwrite=False)
+                self.assertEqual(repaired, selected)
+                self.assertEqual(exporter.call_count, 4)
+                self.assertEqual((selected[0] / "export.json").read_bytes(), (SUB_B0_EXPORT / "export.json").read_bytes())
+
+    def test_diff_epro2_leaves_no_reusable_export_if_project_changes_during_export(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / "target.epro2"
+            project.write_bytes(b"before export")
+            out_dir = root / "review"
+
+            def fake_export(src: Path, dst: Path, **_kwargs: object) -> None:
+                shutil.copytree(SUB_B0_EXPORT, dst, dirs_exist_ok=True)
+                src.write_bytes(b"changed during export")
+
+            with patch("harness.cli.quickstart_sources.export_jlceda_project", side_effect=fake_export):
+                with self.assertRaisesRegex(LcedaExportError, "工程在导出期间有变更"):
+                    prepare_board_source("target", project, None, out_dir, lceda_exe=None, overwrite=False)
+            self.assertFalse(list((out_dir / "exports").glob("*/source.json")))
 
     def test_confirm_roles_from_file_alias_and_manual_csv_binding(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

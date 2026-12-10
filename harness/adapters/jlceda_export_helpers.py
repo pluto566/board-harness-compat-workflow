@@ -284,15 +284,13 @@ def _raise_copy_limit_error(
     )
 
 
-def copy_eprj_dir_to_temp(
+def _plan_eprj_copy(
     project_file: Path,
-    work_dir: Path,
-    out_dir: Path,
+    excluded_dirs: set[Path],
     *,
     max_files: int | None = None,
     max_bytes: int | None = None,
-) -> Path:
-    """Safely copy only essential JLCEDA project files/dirs into `work_dir/project_copy`."""
+) -> tuple[list[tuple[Path, Path]], list[Path]]:
     limit_files = DEFAULT_MAX_EPRJ_COPY_FILES if max_files is None else max_files
     limit_bytes = DEFAULT_MAX_EPRJ_COPY_BYTES if max_bytes is None else max_bytes
     if limit_files <= 0 or limit_bytes <= 0:
@@ -300,10 +298,6 @@ def copy_eprj_dir_to_temp(
 
     src_dir = project_file.parent.resolve()
     resolved_project = project_file.resolve()
-    resolved_out = out_dir.resolve()
-    resolved_work = work_dir.resolve()
-    dst_dir = work_dir / "project_copy"
-
     planned_files: list[tuple[Path, Path]] = []
     planned_dirs: list[Path] = []
     file_count = 0
@@ -349,7 +343,7 @@ def copy_eprj_dir_to_temp(
         if entry.is_symlink():
             continue
         entry_res = entry.resolve()
-        if entry.name == project_file.name or entry_res == resolved_project or entry_res == resolved_out or entry_res == resolved_work:
+        if entry.name == project_file.name or entry_res == resolved_project or entry_res in excluded_dirs:
             continue
         if entry.is_dir():
             if _is_excluded_name(entry.name, is_dir=True):
@@ -365,7 +359,7 @@ def copy_eprj_dir_to_temp(
                     if dpath.is_symlink() or _is_excluded_name(dname, is_dir=True):
                         continue
                     dres = dpath.resolve()
-                    if dres == resolved_out or dres == resolved_work:
+                    if dres in excluded_dirs:
                         continue
                     kept_dirs.append(dname)
                     planned_dirs.append(dpath.relative_to(src_dir))
@@ -383,6 +377,28 @@ def copy_eprj_dir_to_temp(
             if low_name in EPRJ_ALLOWED_TOP_FILENAMES or entry.suffix.lower() in EPRJ_ALLOWED_TOP_SUFFIXES:
                 _plan_file(entry, entry.relative_to(src_dir))
 
+    return planned_files, planned_dirs
+
+
+def eprj_project_files(project_file: Path, out_dir: Path) -> list[tuple[Path, Path]]:
+    """List the project file and sidecars included in a headless export."""
+    files, _ = _plan_eprj_copy(project_file, {out_dir.resolve()})
+    return files
+
+
+def copy_eprj_dir_to_temp(
+    project_file: Path,
+    work_dir: Path,
+    out_dir: Path,
+    *,
+    max_files: int | None = None,
+    max_bytes: int | None = None,
+) -> Path:
+    """Safely copy only essential JLCEDA project files/dirs into `work_dir/project_copy`."""
+    planned_files, planned_dirs = _plan_eprj_copy(
+        project_file, {work_dir.resolve(), out_dir.resolve()}, max_files=max_files, max_bytes=max_bytes,
+    )
+    dst_dir = work_dir / "project_copy"
     dst_dir.mkdir(parents=True, exist_ok=True)
     for rel_dir in planned_dirs:
         (dst_dir / rel_dir).mkdir(parents=True, exist_ok=True)
@@ -408,5 +424,6 @@ __all__ = [
     "ThreadingCorsServer",
     "build_missing_lceda_error",
     "copy_eprj_dir_to_temp",
+    "eprj_project_files",
     "is_allowed_cors_origin",
 ]

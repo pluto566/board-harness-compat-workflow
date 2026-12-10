@@ -182,7 +182,7 @@ python -B -m unittest tests.test_architecture_guards -v
 
 1. 遇到未收录连接器，以 `source_path` 和 `connector_ref` 调用 `draft_connector_from_eda` 读取嘉立创 `export.json`。从 `draft.cavities` 取得源自导出的焊盘坐标并统计总焊盘数，分别核对固定耳 `mechanical_pads` 与电气孔数 `circuits`。
 2. 外部 AI 按 BOM / LCSC 料号匹配器件资料，补全系列、额定电流与可配对胶壳。调用 `register_connector` 时保留 `cavities` 中的 `mechanical_only` 标记，或用 CLI `catalog add --mechanical-pad` 逐个指定机械固定焊盘。将目录写入 `out/` 等非受保护目录。
-3. 未提供已核对的 `views` 时默认 `symmetric_ambiguous=true`。用新目录重跑审查反验几何。凡 `geometry_verified=false`，汇报须显式引用几何提示“仅电气通过 · 机械未验证”，同时照录实际电气裁决。严禁表述为可直接插合。
+3. 未提供已核对的 `views` 时默认 `symmetric_ambiguous=true`。用新目录重跑审查反验几何。若当前线序的电气检查为 `SAFE` 且 `geometry_verified=false`，沿用接线查看器的提示“仅电气通过 · 机械未验证”。若电气检查发现风险，照录实际裁决，机械证据可单列为“机械未验证”。几何未验证时严禁表述为可直接插合。
 
 ### 剧本 B：外设手册抽取（`table_only`）与跨版本角色表迁移补全
 

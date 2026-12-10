@@ -423,8 +423,8 @@ class LLMQuickstartCliTests(unittest.TestCase):
                 patch.object(cmd_quickstart, "_resolve_board_input", side_effect=[
                     ("main", Path("m.epro2"), None), ("old", Path("o.epro2"), None), ("new", Path("n.epro2"), None),
                 ]), \
-                patch.object(cmd_quickstart, "_prepare_board_source", side_effect=[
-                    Path("m.epro2"), Path("o.epro2"), Path("n.epro2"),
+                patch.object(cmd_quickstart, "prepare_board_source", side_effect=[
+                    (Path("m.epro2"), "main-digest"), (Path("o.epro2"), "old-digest"), (Path("n.epro2"), "new-digest"),
                 ]), \
                 patch.object(cmd_quickstart, "init_workspace_scaffold", return_value={}) as init_mock, \
                 patch.object(cmd_quickstart, "_audit_workspace_roles", return_value=([{"board_id": "main"}], 1)), \

@@ -302,6 +302,7 @@ def init_workspace_scaffold(
     assist_llm: bool = False,
     llm_suggester: Callable[[Mapping[str, Any]], Mapping[str, Any] | InferredSignalRole | None] | None = None,
     inherit_roles: Mapping[str, Path] | None = None,
+    workspace_id: str | None = None,
 ) -> dict[str, Any]:
     """Initialize a self-contained `harness-workspace/2` scaffold from real EDA exports."""
     if not host_specs:
@@ -423,7 +424,7 @@ def init_workspace_scaffold(
     })
     generated_files.append(harness_rel)
     pending_confirmations.append(f"线束 {hid} 初版为 unmeasured 草稿，需按实物线序核对并在导通实测后导入回执")
-    ws_doc: dict[str, Any] = {"schema": SCHEMA_WORKSPACE_V2, "workspace_id": out_root.name or "workspace", "protected_signals": ["PWR", "GND"], "boards": boards_manifest, "harnesses": [harness_rel]}
+    ws_doc: dict[str, Any] = {"schema": SCHEMA_WORKSPACE_V2, "workspace_id": workspace_id or out_root.name or "workspace", "protected_signals": ["PWR", "GND"], "boards": boards_manifest, "harnesses": [harness_rel]}
     if catalog_src_path is not None:
         _copy_if_different(catalog_src_path, out_root / "catalog.json")
         ws_doc["catalogs"] = ["catalog.json"]
