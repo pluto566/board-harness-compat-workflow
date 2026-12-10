@@ -8,7 +8,7 @@ import unittest
 from harness.contracts import HarnessTopologyV2, WorkspaceEvidenceV2
 from harness.evidence import import_continuity_receipt, workspace_continuity_status
 from harness.io_utils import strict_json_object
-from harness.legacy_bridge import load_v1_case_order
+from cases.benchmarks.verified_eda import load_eda_case
 from harness.recheck import recheck_v2
 from harness.reporting import (
     build_continuity_receipt_template,
@@ -18,7 +18,7 @@ from harness.reporting import (
     render_wiring_viewer_html,
 )
 from harness.solver import solve_v2
-from tests.test_reporting import _assert_valid_offline_html
+from tests._html_checks import _assert_valid_offline_html
 from tests.test_sop_continuity_export import _simulate_js_export, _workspace_with_after_harness
 
 
@@ -82,7 +82,7 @@ class SopContinuityStatusParityTests(unittest.TestCase):
             self.assertEqual(summary["continuity_status"], expected_status)
 
     def test_case01_all_four_continuity_states_and_failure_modes(self) -> None:
-        ws_base, ord1, _ = load_v1_case_order("cases/case01_reuse.json")
+        ws_base, ord1, _ = load_eda_case("cases/case01_reuse.json")
         res1 = solve_v2(ws_base, ord1)
         proof1 = recheck_v2(ws_base, ord1, res1.primary_solution.candidate, res1) if res1.primary_solution else None
         tpl = build_continuity_receipt_template(ws_base, ord1, res1)
@@ -132,7 +132,7 @@ class SopContinuityStatusParityTests(unittest.TestCase):
                 )
 
     def test_case02_repin_and_case03_unsat_failed_partial_measured_states(self) -> None:
-        ws2, ord2, _ = load_v1_case_order("cases/case02_repin.json")
+        ws2, ord2, _ = load_eda_case("cases/case02_repin.json")
         res2 = solve_v2(ws2, ord2)
         proof2 = recheck_v2(ws2, ord2, res2.primary_solution.candidate, res2) if res2.primary_solution else None
         tpl2 = build_continuity_receipt_template(ws2, ord2, res2)
@@ -144,14 +144,14 @@ class SopContinuityStatusParityTests(unittest.TestCase):
         ws2_measured = import_continuity_receipt(ws2_after, _simulate_js_export(tpl2))
         self._assert_state_parity(ws2_measured, ord2, res2, proof2, "H01", "measured", "badge-pass", "b-pass")
 
-        ws3, ord3, _ = load_v1_case_order("cases/case03_unsat.json")
+        ws3, ord3, _ = load_eda_case("cases/case03_unsat.json")
         res3 = solve_v2(ws3, ord3)
         tpl3 = build_continuity_receipt_template(ws3, ord3, res3)
         ws3_failed = import_continuity_receipt(ws3, _simulate_js_export(tpl3, pair_overrides={0: (False, None)}))
         self._assert_state_parity(ws3_failed, ord3, res3, None, "H01", "failed", "badge-unsat", "b-unsat", "failed", "实测断路")
 
     def test_continuity_status_isolated_per_harness_in_multi_harness_workspace(self) -> None:
-        ws_base, ord1, _ = load_v1_case_order("cases/case01_reuse.json")
+        ws_base, ord1, _ = load_eda_case("cases/case01_reuse.json")
         res1 = solve_v2(ws_base, ord1)
         h01 = ws_base.get_harness("H01")
         h02 = HarnessTopologyV2(

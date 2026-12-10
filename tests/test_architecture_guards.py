@@ -1,4 +1,4 @@
-"""Automated architecture boundary and file-size guard tests for `harness/`."""
+"""Architecture, dependency, and file-size guards for the V2 project."""
 
 from __future__ import annotations
 
@@ -9,22 +9,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 HARNESS_DIR = ROOT / "harness"
-LEGACY_DIR = HARNESS_DIR / "legacy"
 RECHECK_DIR = HARNESS_DIR / "recheck"
 SOLVER_DIR = HARNESS_DIR / "solver"
-BENCHMARKS_DIR = ROOT / "cases" / "benchmarks"
+CASES_DIR = ROOT / "cases"
 MAX_MODULE_LINES = 450
 
 
-def _iter_py_files(directory: Path, *, exclude_dir: Path | None = None) -> list[Path]:
-    files: list[Path] = []
-    for path in sorted(directory.rglob("*.py")):
-        if "__pycache__" in path.parts:
-            continue
-        if exclude_dir is not None and path.is_relative_to(exclude_dir):
-            continue
-        files.append(path)
-    return files
+def _iter_py_files(directory: Path) -> list[Path]:
+    return sorted(directory.rglob("*.py"))
 
 
 def _module_parts_for_file(py_file: Path) -> list[str]:
@@ -90,45 +82,23 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.assertEqual(violations, [], "Violated solver <-> recheck isolation:\n" + "\n".join(violations))
 
     def test_pure_stdlib_zero_third_party_dependencies(self) -> None:
-        stdlib = sys.stdlib_module_names
-        active_allowed = stdlib | {"harness", "cases"}
-        legacy_allowed = stdlib | {"harness", "tests", "tools"}
+        allowed = sys.stdlib_module_names | {"harness", "cases"}
         violations: list[str] = []
-
-        for py_file in _iter_py_files(HARNESS_DIR):
-            allowed = legacy_allowed if py_file.is_relative_to(LEGACY_DIR) else active_allowed
-            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for py_file in _iter_py_files(HARNESS_DIR) + _iter_py_files(CASES_DIR):
             rel = py_file.relative_to(ROOT).as_posix()
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        top = alias.name.split(".")[0]
-                        if top not in allowed:
-                            violations.append(f"{rel}:{node.lineno} imports non-stdlib '{alias.name}'")
-                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                    top = node.module.split(".")[0]
-                    if top not in allowed:
-                        violations.append(f"{rel}:{node.lineno} imports non-stdlib '{node.module}'")
-
-        for py_file in _iter_py_files(BENCHMARKS_DIR):
-            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
-            rel = py_file.relative_to(ROOT).as_posix()
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        top = alias.name.split(".")[0]
-                        if top not in active_allowed:
-                            violations.append(f"{rel}:{node.lineno} imports non-stdlib '{alias.name}'")
-                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                    top = node.module.split(".")[0]
-                    if top not in active_allowed:
-                        violations.append(f"{rel}:{node.lineno} imports non-stdlib '{node.module}'")
+            for lineno, target in _resolve_imports(py_file):
+                if target.partition(".")[0] not in allowed:
+                    violations.append(f"{rel}:{lineno} imports non-stdlib '{target}'")
 
         self.assertEqual(violations, [], "Non-stdlib imports detected:\n" + "\n".join(violations))
 
     def test_single_file_line_count_cap(self) -> None:
         oversized: list[str] = []
-        checked = _iter_py_files(HARNESS_DIR, exclude_dir=LEGACY_DIR) + _iter_py_files(BENCHMARKS_DIR)
+        checked = [
+            path
+            for directory in (HARNESS_DIR, CASES_DIR, ROOT / "tests", ROOT / "tools")
+            for path in _iter_py_files(directory)
+        ]
         self.assertGreater(len(checked), 0)
         for py_file in checked:
             lines = len(py_file.read_text(encoding="utf-8").splitlines())
@@ -139,10 +109,12 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.assertEqual(oversized, [], "Modules exceed single-file line cap:\n" + "\n".join(oversized))
 
     def test_no_dual_version_remnants(self) -> None:
+        for directory in (HARNESS_DIR, ROOT / "tests"):
+            self.assertFalse((directory / "legacy").exists(), f"Obsolete package under {directory}")
         self.assertFalse((ROOT / "harness_v2").exists(), "Legacy duplicate package `harness_v2/` still exists")
         self.assertFalse((ROOT / "cases" / "v2").exists(), "Legacy duplicate directory `cases/v2/` still exists")
         stale: list[str] = []
-        for py_file in _iter_py_files(HARNESS_DIR) + _iter_py_files(BENCHMARKS_DIR):
+        for py_file in _iter_py_files(HARNESS_DIR) + _iter_py_files(CASES_DIR):
             text = py_file.read_text(encoding="utf-8")
             if "harness_v2" in text:
                 stale.append(py_file.relative_to(ROOT).as_posix())

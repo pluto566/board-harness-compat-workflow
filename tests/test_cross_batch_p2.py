@@ -23,7 +23,7 @@ from tests._fuzz_helpers import (
     make_spec,
     make_ws,
 )
-from tests import test_solver_recheck_consistency as _consistency
+from tests.test_solver_recheck_topology import _build_y_branch_2x2
 
 _Y_HAZARD_CODES = frozenset({"CURRENT_CAPACITY_EXCEEDED", "POWER_SOURCE_CURRENT_INSUFFICIENT"})
 
@@ -68,9 +68,7 @@ class JointHazardTests(unittest.TestCase):
     """U9/U10: joint Y hazards cover same-end multi-target products and do not broadcast local findings."""
 
     def test_same_end_multi_target_product_detects_joint_overload(self) -> None:
-        ws, order = _consistency.YBranchCartesianAndL2MixedGaugeTests._build_y_branch_2x2(
-            None, host_src_ma=3000, wire_ma=3000,
-        )
+        ws, order = _build_y_branch_2x2(host_src_ma=3000, wire_ma=3000)
         res = solve_v2(ws, order)
         self.assertEqual(res.verdict, "UNSAT")
         codes = {f.code for h in res.before_hazards for f in h.findings}

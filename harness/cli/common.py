@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from cases.benchmarks import load_scenario
+from cases.benchmarks.verified_eda import M1_BENCHMARK_CASES, load_eda_workspace, read_eda_order
 
 from ..contracts import (
     MatrixCellV2,
@@ -20,7 +21,6 @@ from ..contracts import (
 )
 from ..evidence import load_workspace_manifest
 from ..io_utils import ConfirmationRequiredV2, strict_json_object
-from ..legacy_bridge import load_v1_workspace, project_v1_draft_order
 from ..order_flow import (
     audit_draft_v2,
     build_clarification_checklist,
@@ -46,13 +46,6 @@ VERDICT_EXIT_CODES: dict[str, int] = {
     "UNSAT": EXIT_UNSAT,
     "NEEDS_CONFIRMATION": EXIT_NEEDS_CONFIRMATION,
 }
-
-M1_BENCHMARK_CASES: tuple[tuple[str, str], ...] = (
-    ("cases/case01_reuse.json", "PASS"),
-    ("cases/case02_repin.json", "REPIN"),
-    ("cases/case03_unsat.json", "UNSAT"),
-)
-
 
 def _emit_json(payload: Any) -> None:
     print(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False))
@@ -113,14 +106,13 @@ def solve_and_recheck(
 def _load_workspace_source(
     args: argparse.Namespace,
 ) -> tuple[WorkspaceEvidenceV2, WorkOrderV2 | None]:
-    """Load WorkspaceEvidenceV2 from --scenario, --workspace, or --v1-snapshot (default M1)."""
+    """Load a scenario, an explicit V2 workspace, or the default frozen evidence."""
     scenario = getattr(args, "scenario", None)
     ws_manifest = getattr(args, "workspace", None)
-    v1_snap = getattr(args, "v1_snapshot", None)
-    trusted_id = getattr(args, "trusted_id", None)
-    chosen = sum(1 for item in (scenario, ws_manifest, v1_snap) if item)
-    if chosen > 1:
-        raise ValueError("--scenario、--workspace 与 --v1-snapshot 三选一，不可同时指定")
+    if snapshot := getattr(args, "v1_snapshot", None):
+        raise ConfirmationRequiredV2("UNSUPPORTED_SNAPSHOT", snapshot, "请通过 workspace 指定 V2 工作区清单")
+    if scenario and ws_manifest:
+        raise ValueError("--scenario 与 --workspace 不可同时指定")
 
     if scenario:
         return load_scenario(scenario)
@@ -133,9 +125,7 @@ def _load_workspace_source(
             trust_root=trust_root,
         )
         return loaded.workspace, None
-    snap_path = Path(v1_snap) if v1_snap else None
-    ws = load_v1_workspace(trusted_id=trusted_id, snapshot_path=snap_path)
-    return ws, None
+    return load_eda_workspace(trusted_id=getattr(args, "trusted_id", None)), None
 
 
 def _default_connector_refs(
@@ -177,34 +167,11 @@ def _load_order_for_review(
         p = Path(case_path)
         raw = strict_json_object(p.read_bytes(), str(p))
         schema = raw.get("schema")
-        # 1. Legacy V1 case JSON (e.g. cases/case01_reuse.json) or V1 structured draft
-        if ("required_boards" in raw and ("harness" in raw or "harness_id" in raw)) or (
-            "work_order" in raw and "constraints" in raw
-        ):
-            from ..legacy.evidence import verify_evidence
-            from ..legacy.snapshot import Issue
-
-            v1_snap = Path(args.v1_snapshot) if getattr(args, "v1_snapshot", None) else None
-            verified = verify_evidence(
-                trusted_id=getattr(args, "trusted_id", None),
-                snapshot_path=v1_snap,
-            )
-            if isinstance(verified, Issue):
-                raise ConfirmationRequiredV2(verified.code, verified.source, verified.detail)
-            is_legacy = "harness" in raw or "locked_cavities" in raw or "work_order" in raw
-            wo = project_v1_draft_order(
-                raw,
-                verified,
-                order_id=order_id_override or str(raw.get("id") or p.stem),
-                source=str(p),
-                legacy=is_legacy,
-            )
+        if schema is None and "required_boards" in raw and "harness" in raw:
+            wo, _ = read_eda_order(raw, str(p))
             return wo, None
-        # 2. V2 structured draft / constraints state JSON
         if schema == "order-draft/2" or "targets" in raw or "candidate_harnesses" in raw:
-            state = raw
-            if schema == "order-draft/2":
-                state, _ = draft_to_state(raw)
+            state = draft_to_state(raw)[0] if schema == "order-draft/2" else raw
             oid = order_id_override or str(raw.get("order_id") or p.stem)
             wo, checklist, _ = build_clarification_checklist(state, workspace, order_id=oid)
             if wo is None or not checklist.is_complete:

@@ -24,7 +24,6 @@ from ..recheck import RecheckErrorV2
 from .cmd_catalog import _cmd_catalog
 from .cmd_dialog import _cmd_dialog
 from .cmd_export import _cmd_export_jlceda
-from .cmd_legacy import _cmd_legacy, run_legacy_cli
 from .cmd_matrix import _cmd_fleet, _cmd_matrix
 from .cmd_mcp import _cmd_mcp
 from .cmd_quickstart import register_quickstart_subparser
@@ -46,9 +45,8 @@ from .common import (
 
 
 def _add_evidence_args(parser: argparse.ArgumentParser) -> None:
-    grp = parser.add_argument_group("证据源（默认加载 M1 真实证据；三选一）")
-    grp.add_argument("--v1-snapshot", default=None, help="V1 M1/M2 快照目录路径（经 legacy_bridge 加载）")
-    grp.add_argument("--trusted-id", default=None, help="M2 快照信任锚点 SHA-256")
+    grp = parser.add_argument_group("证据源（默认加载冻结案例的嘉立创证据）")
+    grp.add_argument("--trusted-id", default=None, help="核对默认冻结证据的快照 SHA-256")
     grp.add_argument("--workspace", default=None, help="V2 harness-workspace/2 清单 JSON 路径")
     grp.add_argument("--cache-dir", default=None, help="增量 CAS 板卡缓存目录")
     grp.add_argument("--trust-root", default=None, help="本地信任锚点目录")
@@ -57,7 +55,7 @@ def _add_evidence_args(parser: argparse.ArgumentParser) -> None:
 
 def _add_order_args(parser: argparse.ArgumentParser) -> None:
     grp = parser.add_argument_group("工单输入")
-    grp.add_argument("--case", default=None, help="案例/工单 JSON 路径（支持 V1 case*.json 或 V2 order-draft/2）")
+    grp.add_argument("--case", default=None, help="冻结案例或 V2 工单 JSON 路径（order-draft/2）")
     grp.add_argument("--order", default=None, help="自然语言工单文本")
     grp.add_argument("--order-file", default=None, help="自然语言工单文本文件路径")
     grp.add_argument("--order-id", default=None, help="覆盖工单编号")
@@ -291,16 +289,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_bm.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_bm.set_defaults(handler=_cmd_benchmark)
 
-    # 9. legacy (M1-M4 frozen baseline pass-through)
-    p_leg = sub.add_parser(
-        "legacy",
-        help="调用冻结的 M1-M4 基线命令行（export / regress / review / evaluate / replay）",
-        add_help=False,
-    )
-    p_leg.add_argument("legacy_args", nargs=argparse.REMAINDER, help="转发给 harness.legacy 的子命令与参数")
-    p_leg.set_defaults(handler=_cmd_legacy)
-
-    # 10. mcp (pure-stdlib JSON-RPC 2.0 stdio server)
+    # 9. mcp
     p_mcp = sub.add_parser("mcp", help="启动纯标准库 MCP stdio 服务器（JSON-RPC 2.0）")
     p_mcp.add_argument("--doctor", action="store_true", help="运行 MCP 协议、工具清单与安全边界自检诊断")
     p_mcp.add_argument(
@@ -312,7 +301,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_mcp.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_mcp.set_defaults(handler=_cmd_mcp)
 
-    # 11. export-jlceda (headless JLCEDA Pro project export)
+    # 10. export-jlceda
     p_exp = sub.add_parser("export-jlceda", help="一键无头导出嘉立创 EDA Pro 工程（.epro2 / .eprj3）为 V2 证据包")
     p_exp.add_argument("project_path", help="源工程路径（.epro2、.eprj/.eprj2/.eprj3 或含单个 .eprj* 的目录）")
     p_exp.add_argument("--out", required=True, help="导出产物输出目录（写出 export.json、<stem>.net 与 SHA256SUMS）")
@@ -328,7 +317,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_exp.set_defaults(handler=_cmd_export_jlceda)
 
-    # 12. diff-boards
+    # 11. diff-boards
     p_diff = sub.add_parser("diff-boards", help="对比同一主板下新旧版本子板针脚差异并审查线束改针与反插风险")
     _add_evidence_args(p_diff)
     p_diff.add_argument("--host", default=None, help="主板 ID（默认自动推断唯一主板）")
@@ -346,7 +335,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_diff.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_diff.set_defaults(handler=_cmd_diff_boards)
 
-    # 13. confirm-roles
+    # 12. confirm-roles
     p_cr = sub.add_parser("confirm-roles", help="逐引脚显式确认脚手架 roles_*.csv 角色表（禁止自动放行，受写保护校验）")
     p_cr.add_argument("--workspace", default=None, help="工作区目录或 workspace.json 路径")
     p_cr.add_argument("--board", default=None, help="目标板卡 board_id（多板批量确认时可省略并在条目内指定）")
@@ -359,7 +348,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cr.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_cr.set_defaults(handler=_cmd_confirm_roles)
 
-    # 14. diff-epro2 (zero-order quickstart)
+    # 13. diff-epro2
     register_quickstart_subparser(sub)
 
     return parser
@@ -381,13 +370,9 @@ def _ensure_utf8_stdio() -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI main entry point returning POSIX/Windows exit code."""
     _ensure_utf8_stdio()
-    raw_argv = list(sys.argv[1:] if argv is None else argv)
-    if raw_argv and raw_argv[0] == "legacy":
-        return run_legacy_cli(raw_argv[1:])
-
     parser = build_parser()
     try:
-        args = parser.parse_args(raw_argv)
+        args = parser.parse_args(argv)
     except SystemExit as exc:
         return int(exc.code) if isinstance(exc.code, int) else EXIT_ERROR
 

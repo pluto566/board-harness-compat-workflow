@@ -27,10 +27,14 @@ class PackagingTests(unittest.TestCase):
     def test_pyproject_package_data_and_zero_deps(self) -> None:
         data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(data["project"]["dependencies"], [])
-        self.assertEqual(data["tool"]["setuptools"]["packages"]["find"]["include"], ["harness*", "cases*"])
+        self.assertEqual(
+            data["tool"]["setuptools"]["packages"]["find"]["include"],
+            ["harness", "harness.*", "cases.benchmarks"],
+        )
         pkg_data = data["tool"]["setuptools"]["package-data"]
         self.assertEqual(pkg_data["harness.reporting.templates"], ["*.html", "*.css", "*.js"])
         self.assertEqual(pkg_data["harness.adapters.assets"], ["*.js"])
+        self.assertEqual(pkg_data["cases.benchmarks"], ["verified_eda.json"])
 
     def test_packaged_export_script_matches_tools_sha256(self) -> None:
         tools_js = ROOT / "tools" / "export_board_v2.js"
@@ -173,6 +177,15 @@ class PackagingTests(unittest.TestCase):
                 txt = buf_txt.getvalue()
                 self.assertIn("5/5", txt)
                 self.assertIn("合成基准", txt)
+
+    def test_mcp_retired_snapshot_input_requires_v2_workspace(self) -> None:
+        payload, is_error = mcp_tools.dispatch_tool(
+            "review_harness",
+            {"case_path": "cases/case02_repin.json", "v1_snapshot": "runs/eda01"},
+        )
+        self.assertFalse(is_error)
+        self.assertEqual(payload["verdict"], "NEEDS_CONFIRMATION")
+        self.assertEqual(payload["issues"][0]["code"], "UNSUPPORTED_SNAPSHOT")
 
 
 if __name__ == "__main__":

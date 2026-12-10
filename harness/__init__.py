@@ -1,8 +1,4 @@
-"""Unified engineering-grade multi-revision board-harness compatibility platform.
-
-Consolidates the V2 engineering workflow under `harness/` while retaining the
-frozen M1-M4 baseline under `harness.legacy`.
-"""
+"""V2 multi-revision board-harness compatibility platform."""
 
 from .contracts import (
     ACTION_TIER_ADAPTER_BOARD,
@@ -78,13 +74,6 @@ from .io_utils import (
     utc_now_iso,
     write_new_bytes,
 )
-from .legacy_bridge import (
-    load_v1_case_order,
-    load_v1_workspace,
-    project_v1_draft_order,
-    project_v1_evidence,
-    project_v1_order,
-)
 from .recheck import RecheckErrorV2, recheck_v2, write_candidate_v2
 
 __all__ = [
@@ -150,12 +139,7 @@ __all__ = [
     "is_exact_int",
     "is_pid_alive",
     "json_bytes",
-    "load_v1_case_order",
-    "load_v1_workspace",
     "manifest_id",
-    "project_v1_draft_order",
-    "project_v1_evidence",
-    "project_v1_order",
     "recheck_v2",
     "require",
     "sha256_bytes",

@@ -19,7 +19,7 @@ from harness.contracts import (
     ViewTransform,
     WorkspaceEvidenceV2,
 )
-from harness.legacy_bridge import load_v1_workspace
+from cases.benchmarks.verified_eda import load_eda_workspace
 from harness.order_flow import (
     audit_draft_v2,
     build_clarification_checklist,
@@ -125,7 +125,7 @@ def _make_y_branch_custom_workspace() -> WorkspaceEvidenceV2:
 class OrderFlowFixesTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.v1_ws = load_v1_workspace()
+        cls.v1_ws = load_eda_workspace()
         cls.custom_ws = _make_custom_end_workspace()
         cls.custom_no_slot_ws = _make_custom_end_workspace(with_board_slots=False, host_end="P_HOST", sub_end="P_DEV")
         cls.y_ws = _make_y_branch_custom_workspace()

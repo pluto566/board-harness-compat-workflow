@@ -188,7 +188,7 @@ python -B -m harness mcp --print-config all --json
 | # | 工具名 | `readOnlyHint` | 必填参数 | 关键可选参数 | 核心功能与安全门禁 |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `list_scenarios` | `true` | 无 | 无 | 列出 3 个 M1 真实嘉立创工程案例（`eda_verified`）与 5 套合成基准（`synthetic_benchmark`） |
-| 2 | `review_harness` | `true` | 无（需至少提供 `case_path` / `order_text` / `scenario` 之一） | `case_path`, `order_text`, `scenario`, `workspace`, `v1_snapshot`, `backend`, `l3_node_budget` | 执行 `solve_and_recheck` 与工程摘要渲染；信息不足返回 `NEEDS_CONFIRMATION` + `checklist` |
+| 2 | `review_harness` | `true` | 无（需至少提供 `case_path` / `order_text` / `scenario` 之一） | `case_path`, `order_text`, `scenario`, `workspace`, `backend`, `l3_node_budget` | 执行 `solve_and_recheck` 与工程摘要渲染；信息不足返回 `NEEDS_CONFIRMATION` + `checklist` |
 | 3 | `check_mating` | `true` | `header`, `housing` | `catalog_path` | 查询 `ConnectorCatalog` 校验板端座与线端胶壳机械、节距、排数与键位兼容性 |
 | 4 | `resolve_connector_view` | `true` | `part`, `face`, `key_orientation`, `position` | `reference_edge="left"`, `row=1`, `catalog_path` | 四视角 2D 刚体换算物理孔号；无防呆对称连接器强制返回 `ambiguous_orientation=true` |
 | 5 | `compat_matrix` | `true` | 无 | `hosts`, `targets`, `harnesses`, `host_connector_ref`, `target_connector_ref`, `repin` 及审查输入 | 生成 `K×M×N` 多版本板卡兼容矩阵与跨版本 S0/S1/S2 误插危害评估 |
@@ -204,6 +204,8 @@ python -B -m harness mcp --print-config all --json
 | 15 | `confirm_board_roles` | `false` | `confirmations`（及 `roles_path` 或 `workspace_path`） | `workspace_path`, `board_id`, `roles_path`, `out_path`, `bind_workspace` | 逐引脚显式确认脚手架 `roles_*.csv`（将 `SUGGESTED_CONFIRM`/`TODO` 升级为 `CONFIRMED`），校验角色/引脚合法性与完整度，全部就绪时绑定 `workspace.json`；严禁空清单、通配符或自动全选放行，严格走 `validate_output_dir` 写保护 |
 
 > **写保护安全边界**：`generate_report`、`dialog_step`（`orders_root` 与 `report_dir`）、`import_continuity`（`out_path` 父目录）、`export_jlceda`（`out_dir`）、`register_connector`（`out_path` 与 `workspace_path`）、`workspace_init`（`out_dir`）、`confirm_board_roles`（`roles_path` / `out_path` / `workspace_path`）及 CLI `catalog add`（`--out`）、`workspace init`（`--out-dir`）、`confirm-roles` 均禁止写入仓库根目录或 `fixtures/`、`exports/`、`pintable/`、`eval/`、`cases/`、`evidence/`、`harness/`、`tools/`、`tests/`、`docs/`、`.git/`、`.github/` 及其子目录（`evidence/` 由 `validate_output_dir` 与 `mcp --doctor` 同步校验保护）。
+
+现有客户端若传入 `v1_snapshot`，审查会要求确认输入。请通过 `workspace` 提供 V2 工作区清单。
 
 ### 4.2 自建工程脚手架、角色确认冷启动闭环、跨位号改版对比与 `REPIN` 导通闭环 CLI
 

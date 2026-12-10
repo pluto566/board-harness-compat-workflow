@@ -60,7 +60,7 @@ MCP 服务（`harness-compatibility-mcp v2.0.0`）支持 NDJSON 逐行帧与 `Co
 | 工具名 | 只读 (`readOnlyHint`) | 必填参数 | 可选参数 | 用途说明 |
 | --- | --- | --- | --- | --- |
 | `list_scenarios` | `true` | 无 | 无 | 列出 3 个 M1 真实嘉立创工程案例（`eda_verified`）与 5 套合成基准（`synthetic_benchmark`） |
-| `review_harness` | `true` | 无（需至少提供 `case_path`/`order_text`/`scenario` 之一） | `case_path`, `order_text`, `scenario`, `workspace`, `v1_snapshot`, `backend`, `l3_node_budget` | 运行 `solve_and_recheck` 与 `render_engineering_summary`；不完整返回 `NEEDS_CONFIRMATION` + `checklist` |
+| `review_harness` | `true` | 无（需至少提供 `case_path`/`order_text`/`scenario` 之一） | `case_path`, `order_text`, `scenario`, `workspace`, `backend`, `l3_node_budget` | 运行 `solve_and_recheck` 与 `render_engineering_summary`；不完整返回 `NEEDS_CONFIRMATION` + `checklist` |
 | `check_mating` | `true` | `header`, `housing` | `catalog_path` | 调用 `ConnectorCatalog.check_mating` 校验板端座与线端胶壳对插兼容性及告警 |
 | `resolve_connector_view` | `true` | `part`, `face`, `key_orientation`, `position` | `reference_edge="left"`, `row=1`, `catalog_path` | 调用 `resolve_visual_position` 换算四视角物理孔号，无防呆对称封装返回 `ambiguous_orientation=true` |
 | `compat_matrix` | `true` | 无 | `hosts`, `targets`, `harnesses`, `host_connector_ref`, `target_connector_ref`, `repin` 及审查输入 | 生成 `K×M×N` 多版本板卡兼容矩阵与跨版本 S0/S1/S2 误插危害评估 |

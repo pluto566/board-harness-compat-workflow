@@ -1,11 +1,9 @@
-"""Tests for Track U3: max_cavity_span, repin_mode=recrimp_new, LCSC BOM, and workstation UI."""
+"""Cavity-span and re-crimp contract and solver tests."""
 
 from __future__ import annotations
 
-import re
 import unittest
 from dataclasses import replace
-from pathlib import Path
 
 from harness.contracts import (
     BoardArtifactV2,
@@ -25,21 +23,14 @@ from harness.contracts import (
     WorkspaceEvidenceV2,
 )
 from harness.evidence.workspace import parse_harness_topology
-from harness.legacy_bridge import load_v1_case_order
+
 from harness.order_flow.order_builder import build_work_order_v2
-from harness.recheck import RecheckErrorV2, recheck_v2
+from harness.recheck import recheck_v2
 from harness.recheck.span_check import rc_cavity_span_distance
 from harness.recheck.verifier import _parse_candidate_dict
-from harness.reporting import (
-    plan_rework_steps,
-    render_rework_sop_html,
-    render_rework_sop_md,
-    render_wiring_viewer_html,
-)
-from harness.reporting.sop_planner import _build_sop_context
+
 from harness.solver import solve_v2
 from harness.solver.cavity_span import cavity_span_distance
-from tests.test_reporting import _assert_valid_offline_html
 
 
 def _pin(board_id: str, cav: str, net: str, proto: str, role: str, bus: str) -> BoardPinV2:
@@ -189,7 +180,8 @@ def _make_4pin_fixture() -> tuple[WorkspaceEvidenceV2, HarnessTopologyV2]:
     return ws, stock
 
 
-class U3ConstraintsAndUiTests(unittest.TestCase):
+class U3ConstraintsTests(unittest.TestCase):
+
     def test_contracts_and_parsers_validate_max_cavity_span_and_repin_mode(self) -> None:
         c = ConductorV2("W1", (TerminalRef("A", "1"), TerminalRef("B", "1")), max_cavity_span=2)
         self.assertEqual(c.max_cavity_span, 2)
@@ -361,107 +353,6 @@ class U3ConstraintsAndUiTests(unittest.TestCase):
         self.assertEqual(res0.verdict, "UNSAT")
         assert res0.unsat_certificate is not None
         self.assertTrue(any(r.kind == "RELAX_MAX_CAVITY_SPAN" for r in res0.unsat_certificate.relaxations))
-
-    def test_recrimp_new_and_lcsc_bom_in_sop_html_and_md(self) -> None:
-        ws, order, _ = load_v1_case_order("cases/case02_repin.json")
-        order_recrimp = replace(order, repin_mode="recrimp_new")
-        res = solve_v2(ws, order_recrimp)
-        self.assertEqual(res.verdict, "REPIN")
-        assert res.primary_solution is not None
-        proof = recheck_v2(ws, order_recrimp, res.primary_solution.candidate, res)
-
-        ctx = _build_sop_context(ws, order_recrimp, res, proof)
-        self.assertTrue(ctx["recrimp_summary"]["enabled"])
-        self.assertEqual(ctx["recrimp_summary"]["total_new_crimps"], 2)
-        self.assertTrue(ctx["lcsc_bom_items"])
-
-        sop_html = render_rework_sop_html(ws, order_recrimp, res, proof)
-        _assert_valid_offline_html(self, sop_html)
-        self.assertIn("【重压新端子模式】原退针端子报废，严禁回插旧端子，须剪断重压新端子", sop_html)
-        self.assertIn("recrimp-bom-box", sop_html)
-        self.assertIn("btn-copy-lcsc-bom", sop_html)
-        self.assertIn("一键复制立创商城料号清单", sop_html)
-        self.assertIn("SXH-001T-P0.6", sop_html)
-
-        sop_md = render_rework_sop_md(ws, order_recrimp, res, proof)
-        self.assertIn("重压新端子模式", sop_md)
-        self.assertIn("SXH-001T-P0.6", sop_md)
-
-        # Verify housing/header lcsc_part also appear in LCSC BOM copy block when catalog provides them.
-        ws_lcsc, _ = _make_4pin_fixture()
-        ord_lcsc = WorkOrderV2(
-            order_id="LCSC-BOM",
-            host_board_id="main",
-            targets=(TargetSpec("sub_near", "J1", "B"),),
-            candidate_harnesses=("H_SPAN",),
-            movable_ends=frozenset({"B"}),
-            repin_mode="recrimp_new",
-        )
-        res_lcsc = solve_v2(ws_lcsc, ord_lcsc)
-        sop_lcsc_html = render_rework_sop_html(ws_lcsc, ord_lcsc, res_lcsc)
-        self.assertIn("C999999", sop_lcsc_html)
-        self.assertIn("C158012", sop_lcsc_html)
-
-        # Verify plan_rework_steps counts only move/add (not park) in recrimp summary context.
-        steps = plan_rework_steps(
-            ws.get_harness(res.primary_solution.harness_id),
-            res.primary_solution.candidate.topology,
-            res.primary_solution.moves,
-            catalog=ws.connector_catalog_map(),
-            repin_mode="recrimp_new",
-        )
-        self.assertTrue(any("【重压新端子模式】" in s.safety_check for s in steps))
-
-    def test_offline_ui_controls_and_zero_external_urls(self) -> None:
-        ws, order, _ = load_v1_case_order("cases/case02_repin.json")
-        res = solve_v2(ws, order)
-        assert res.primary_solution is not None
-        proof = recheck_v2(ws, order, res.primary_solution.candidate, res)
-
-        viewer_html = render_wiring_viewer_html(ws, order, res, proof)
-        _assert_valid_offline_html(self, viewer_html)
-        for token in (
-            'id="chk-diff-only"',
-            'id="signal-filter-group"',
-            'data-sig="PWR"',
-            'data-sig="GND"',
-            'data-sig="UART"',
-            'data-sig="I2C"',
-            'data-sig="SPI"',
-            'data-sig="CAN_DIFF"',
-            'data-sig="OTHER"',
-            "has-sig-filter",
-            "is-sig-match",
-            ".cavity-hit.is-selected",
-            ".wire-hit.is-selected",
-        ):
-            self.assertIn(token, viewer_html)
-
-        sop_html = render_rework_sop_html(ws, order, res, proof)
-        _assert_valid_offline_html(self, sop_html)
-        for token in (
-            "harness_sop_draft_v1:",
-            "window.localStorage",
-            'id="btn-reset-draft"',
-            'id="rc-paste-csv"',
-            'id="btn-apply-csv-res"',
-            "@page",
-            "size: A4",
-            "✓ PASS",
-            "✕ FAIL",
-            "border: 2px dashed",
-        ):
-            self.assertIn(token, sop_html)
-
-        tpl_dir = Path("harness/reporting/templates")
-        for tpl in sorted(tpl_dir.iterdir()):
-            if tpl.is_file():
-                text = tpl.read_text(encoding="utf-8")
-                cleaned = text.replace("http://www.w3.org/2000/svg", "")
-                self.assertFalse(
-                    re.search(r"https?://|//cdn|<link\b|<script\s+src", cleaned, re.IGNORECASE),
-                    f"External URL or tag found in {tpl}",
-                )
 
 
 if __name__ == "__main__":

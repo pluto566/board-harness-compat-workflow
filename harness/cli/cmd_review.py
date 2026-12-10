@@ -9,10 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from cases.benchmarks import list_scenarios, load_scenario
+from cases.benchmarks.verified_eda import load_eda_case, load_eda_workspace
 
-from ..contracts import FleetCoverResultV2
+from ..contracts import FleetCoverResultV2, WorkOrderV2, WorkspaceEvidenceV2
 from ..evidence import validate_safe_output_dir, workspace_continuity_status
-from ..legacy_bridge import load_v1_case_order
 from ..order_flow import render_engineering_summary
 from ..recheck import recheck_v2, write_candidate_v2
 from ..reporting import export_review_bundle
@@ -182,112 +182,77 @@ def _cmd_report(args: argparse.Namespace) -> int:
     return VERDICT_EXIT_CODES.get(solve_result.verdict, EXIT_ERROR)
 
 
+def _benchmark_entry(
+    name: str,
+    workspace: WorkspaceEvidenceV2,
+    order: WorkOrderV2,
+    *,
+    kind: str,
+    expected_verdicts: tuple[str, ...],
+    out_root: Path | None,
+    expected_moves: int | None = None,
+) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    res = solve_v2(workspace, order)
+    t1 = time.perf_counter()
+    sol = res.primary_solution
+    with tempfile.TemporaryDirectory(prefix="bench-candidate-") as tmp:
+        cand_path = None
+        written_sha = None
+        if sol is not None:
+            cand_path = Path(tmp) / "candidate.json"
+            written_sha = write_candidate_v2(cand_path, sol.candidate)
+        proof = recheck_v2(workspace, order, cand_path, res, written_digest=written_sha, raise_on_fail=False)
+    t2 = time.perf_counter()
+    if out_root is not None:
+        matrix = _compute_order_matrix_cells(workspace, order, res)
+        export_review_bundle(out_root / name, workspace, order, res, proof, matrix)
+
+    moves = sol.moved_terminals if sol else None
+    return {
+        "name": name,
+        "kind": kind,
+        "evidence_tier": workspace.evidence_tier,
+        "verdict": res.verdict,
+        "expected_verdict": "|".join(expected_verdicts),
+        "solver_level": res.solver_level,
+        "harness_id": sol.harness_id if sol else "-",
+        "moved_terminals": moves,
+        "total_cost": sol.total_cost if sol else None,
+        "solve_ms": round((t1 - t0) * 1000.0, 2),
+        "recheck_ms": round((t2 - t1) * 1000.0, 2),
+        "recheck_passed": proof.passed,
+        "dual_verified": proof.dual_verified,
+        "hall_verified": proof.hall_verified,
+        "s0_s1_hazards": sum(h.max_severity in ("S0", "S1") for h in (*res.before_hazards, *res.after_hazards)),
+        "ok": proof.passed and res.verdict in expected_verdicts and (expected_moves is None or moves == expected_moves),
+    }
+
+
 def _cmd_benchmark(args: argparse.Namespace) -> int:
     entries: list[dict[str, Any]] = []
-    all_ok = True
     out_root = validate_safe_output_dir(args.out_dir) if args.out_dir else None
     m1_root = _find_m1_root()
     m1_available = m1_root is not None
 
-    # 1. Real M1 JLCEDA cases (evidence_tier = eda_verified)
     if m1_root is not None:
+        workspace = load_eda_workspace(m1_root)
         for case_rel, expected_verdict in M1_BENCHMARK_CASES:
-            if not (m1_root / case_rel).is_file():
-                continue
-            ws, order, _ = load_v1_case_order(case_rel, root=m1_root)
-            t0 = time.perf_counter()
-            res = solve_v2(ws, order)
-            t1 = time.perf_counter()
-            with tempfile.TemporaryDirectory(prefix="bench-m1-") as tmp:
-                cand_path = None
-                written_sha = None
-                if res.primary_solution is not None:
-                    cand_path = Path(tmp) / "candidate.json"
-                    written_sha = write_candidate_v2(cand_path, res.primary_solution.candidate)
-                proof = recheck_v2(ws, order, cand_path, res, written_digest=written_sha, raise_on_fail=False)
-            t2 = time.perf_counter()
-            if out_root is not None:
-                m_cells = _compute_order_matrix_cells(ws, order, res)
-                export_review_bundle(out_root / Path(case_rel).stem, ws, order, res, proof, m_cells)
+            ws, order, expected = load_eda_case(case_rel, workspace, root=m1_root)
+            entries.append(_benchmark_entry(
+                Path(case_rel).stem, ws, order,
+                kind="real_m1_eda", expected_verdicts=(expected_verdict,), out_root=out_root,
+                expected_moves=expected.get("moved_terminals"),
+            ))
 
-            sol = res.primary_solution
-            s0_s1 = sum(
-                1
-                for h in (*res.before_hazards, *res.after_hazards)
-                if h.max_severity in ("S0", "S1")
-            )
-            ok = proof.passed and (res.verdict == expected_verdict)
-            if not ok:
-                all_ok = False
-            entries.append(
-                {
-                    "name": Path(case_rel).stem,
-                    "kind": "real_m1_eda",
-                    "evidence_tier": ws.evidence_tier,
-                    "verdict": res.verdict,
-                    "expected_verdict": expected_verdict,
-                    "solver_level": res.solver_level,
-                    "harness_id": sol.harness_id if sol else "-",
-                    "moved_terminals": sol.moved_terminals if sol else None,
-                    "total_cost": sol.total_cost if sol else None,
-                    "solve_ms": round((t1 - t0) * 1000.0, 2),
-                    "recheck_ms": round((t2 - t1) * 1000.0, 2),
-                    "recheck_passed": proof.passed,
-                    "dual_verified": proof.dual_verified,
-                    "hall_verified": proof.hall_verified,
-                    "s0_s1_hazards": s0_s1,
-                    "ok": ok,
-                }
-            )
+    for name in list_scenarios():
+        ws, order = load_scenario(name)
+        entries.append(_benchmark_entry(
+            name, ws, order,
+            kind="v2_synthetic_benchmark", expected_verdicts=("PASS", "REPIN"), out_root=out_root,
+        ))
 
-    # 2. All 5 complex V2 synthetic scenarios (evidence_tier = synthetic_benchmark)
-    for scen_name in list_scenarios():
-        ws, order = load_scenario(scen_name)
-        t0 = time.perf_counter()
-        res = solve_v2(ws, order)
-        t1 = time.perf_counter()
-        with tempfile.TemporaryDirectory(prefix="bench-v2-") as tmp:
-            cand_path = None
-            written_sha = None
-            if res.primary_solution is not None:
-                cand_path = Path(tmp) / "candidate.json"
-                written_sha = write_candidate_v2(cand_path, res.primary_solution.candidate)
-            proof = recheck_v2(ws, order, cand_path, res, written_digest=written_sha, raise_on_fail=False)
-        t2 = time.perf_counter()
-        if out_root is not None:
-            m_cells = _compute_order_matrix_cells(ws, order, res)
-            export_review_bundle(out_root / scen_name, ws, order, res, proof, m_cells)
-
-        sol = res.primary_solution
-        s0_s1 = sum(
-            1
-            for h in (*res.before_hazards, *res.after_hazards)
-            if h.max_severity in ("S0", "S1")
-        )
-        ok = proof.passed and res.verdict in ("PASS", "REPIN")
-        if not ok:
-            all_ok = False
-        entries.append(
-            {
-                "name": scen_name,
-                "kind": "v2_synthetic_benchmark",
-                "evidence_tier": ws.evidence_tier,
-                "verdict": res.verdict,
-                "expected_verdict": "PASS|REPIN",
-                "solver_level": res.solver_level,
-                "harness_id": sol.harness_id if sol else "-",
-                "moved_terminals": sol.moved_terminals if sol else None,
-                "total_cost": sol.total_cost if sol else None,
-                "solve_ms": round((t1 - t0) * 1000.0, 2),
-                "recheck_ms": round((t2 - t1) * 1000.0, 2),
-                "recheck_passed": proof.passed,
-                "dual_verified": proof.dual_verified,
-                "hall_verified": proof.hall_verified,
-                "s0_s1_hazards": s0_s1,
-                "ok": ok,
-            }
-        )
-
+    all_ok = all(entry["ok"] for entry in entries)
     if args.json:
         _emit_json({"all_passed": all_ok, "m1_cases_available": m1_available, "count": len(entries), "results": entries})
     else:

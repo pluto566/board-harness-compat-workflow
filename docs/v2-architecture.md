@@ -1,18 +1,18 @@
 # 多版本板卡线束兼容审查工作流 V2 — 工程架构与使用手册
 
-- 更新日期：2026-12-06（Asia/Shanghai）
+- 更新日期：2026-12-10（Asia/Shanghai）
 - 异机复验：2026-12-06 在交接后的新机器复跑（Python 3.12.9 / EDA Pro 4.1.126 / Node 24.15.0），记录见 §7
-- 适用范围：统一 `harness/` 工程平台（现行核心主包 + `harness/legacy/` M1–M4 冻结基线；纯 Python 3.12+ 标准库，零第三方 pip 依赖）
+- 适用范围为 `harness/` V2 工程平台，使用 Python 3.12+ 标准库。
 - 硬约束声明：
   1. **零模型越权**：大模型仅参与受控工单抽取与基于确定性证明的解释，所有连通判定、电气红线、视角换算、最优改针与独立复核均由纯整数确定性程序完成；
-  2. **零破坏兼容**：既有 M1–M4 冻结资产（`fixtures/`、`exports/`、`pintable/`、`eval/`、`cases/case01~03.json`、`tools/export_board.js`、`tools/check_evidence.py`、`tools/solve.py`）保持原样零修改；M1–M4 基线代码完整下沉至 `harness/legacy/`，并通过 `python -B -m harness legacy ...` 保留全部兼容能力；
+  2. 三个嘉立创基准使用经过核对的 V2 工作区和工单，加载前校验原始证据与基准数据的摘要。
   3. **认知诚实**：所有结果严格区分 `eda_verified`（真实嘉立创/EDA 工程导出）、`synthetic_benchmark`（内置复杂合成基准）与 `table_only`（无 EDA 工程的纯针表），并如实标明 `continuity: unmeasured | partial | measured | failed`。
 
 ---
 
 ## 1. V1 基线与 V2 工程级能力对比
 
-| 维度 | V1 基线（`harness/legacy/`，M1–M4 冻结） | V2 工程级平台（`harness/` 主包） |
+| 维度 | 首版基线（Git 提交 `74e3ba0`） | V2 工程级平台 |
 | --- | --- | --- |
 | 板卡与接口规模 | 硬编码 3 板（`mainA/subB0/subB1`）、单连接器 `J1`、4 芯 `1..4` | 任意多板/多连接器、高密 8/16/40/64/256 针、字母数字孔号（`A1..B20`/`SHIELD`）与合法空脚 `NC` |
 | 电气与拓扑模型 | 仅 3.3V UART 满配点对点双射 | 多电压域（`mV`）、载流下界（`mA`）、隔离域、差分对/双绞线、多 GND/多电源并联、Y 型 1 对多分支与悬空备用线 |
@@ -26,20 +26,18 @@
 
 ## 2. 分层架构与单一主包边界
 
-### 2.1 单一 `harness/` 主包与 `harness/legacy/` 下沉边界
-为消除双包并存并保持 M1–M4 基线零回归，仓库已完成架构合包与模块化拆分：
-- 原 V2 工程平台晋升为唯一主包 `harness/`，命令行统一为 `python -B -m harness <subcommand>`；
-- 原 M1–M4 冻结基线下沉至 `harness/legacy/`（对应回归测试位于 `tests/legacy/`），并通过 `harness/cli/cmd_legacy.py` 提供 `python -B -m harness legacy ...` 透传入口（同时保留 `python -B -m harness.legacy ...`）；`harness/legacy/__init__.py` 重导出 `evidence_main / solve_main / run_case / write_report`（内部移至 `m1_cli.py`），保障冻结的 `tools/check_evidence.py` 与 `tools/solve.py` 零改动可用；
-- `harness/legacy/evaluation/run.py:_engine()` 仅递归哈希 `harness/legacy/**/*.py`，`harness/legacy/dialog.py:_engine_id()` 仅哈希 `harness/legacy/*.py`，两者与主包解耦；历史归档（`runs/m4/remediation/history/{m3,eval01,eval02}`）自带归档源码快照，可按 [里程碑验收与历史回放手册](milestones-and-replay.md) 独立回放；
-- `harness/legacy_bridge.py` 在内存中无损桥接 M1/M2 `VerifiedEvidence`、`Order` 与 `cases/case01~03.json`（零额外磁盘读取，延续防 TOCTOU 保证）；
-- `tests/test_architecture_guards.py` 以 AST 自动守卫 **5 项**架构底线：`harness/recheck/` 与 `harness/solver/` 双向零导入隔离、纯标准库零第三方依赖、主包与 `cases/benchmarks/` 单文件 `≤ 450` 行、无 `harness_v2/` 与 `cases/v2/` 残留，以及 `test_builtin_catalog_keys_globally_unique`（内置连接器目录别名全局唯一守卫）。
+### 2.1 V2 主包与冻结案例
+
+- 命令行入口为 `python -B -m harness <subcommand>`。自定义工程通过 `--workspace` 指定 `harness-workspace/2` 清单。
+- `cases/benchmarks/verified_eda.json` 记录从 `74e3ba0` 已核验证据导出的 V2 工作区、工单和预期结果。加载时核对该文件的规范 JSON 摘要，并通过 `ReadOnceStore` 核对冻结清单中的原始文件大小和 SHA-256。原 `cases/case01~03.json` 路径仍可直接用于审查。
+- 架构测试覆盖求解与复核双向导入隔离、标准库依赖、Python 文件最多 450 行、旧包目录清理以及连接器别名唯一性。
+- 历史录制回放按归档引擎指纹选用源码。 [里程碑验收与历史回放手册](milestones-and-replay.md)
 
 ### 2.2 模块分层总览
 ```text
 harness/
 ├── io_utils.py         # 严格 JSON(禁重复键/NaN/孤立代理项)、原子写+fsync、ReadOnceStore、PID/超时目录锁
 ├── contracts/          # 31 个不可变 @dataclass(frozen=True)，按 base/connector/board/topology/order/workspace/solver 拆分
-├── legacy_bridge.py    # M1/M2 快照、Order 与 case01~03 无损投影至 WorkspaceEvidenceV2 / WorkOrderV2（辅以 _legacy_bridge_parts.py）
 ├── catalog/            # ConnectorCatalog(connector-catalog/1，builtins/builtins_ext/registry/onboarding) + 2D 刚体四视角几何引擎
 ├── adapters/           # SourceAdapter: jlceda-v2 (+ importlib.resources 内置 assets/export_board_v2.js)、kicad(+ kicad_pcb 纯标准库解析)、protel-bom、table-only、parsers
 ├── evidence/           # harness-workspace/2 增量 CAS 缓存(cache)、本地信任锚点(workspace)、串联件穿透(tracer)、通断回执(continuity)、工作区脚手架(scaffold)、高置信度协议推断(role_inference)与逐引脚角色确认(role_confirm)
@@ -49,15 +47,13 @@ harness/
 ├── order_flow/         # 动态词表(vocabulary)、Schema、规则/LLM 抽取、四层防幻觉审计(audit)、单轮澄清(clarify)、增量对话(dialog/dialog_store)、受控解释(explainer)与评测(eval_v2)
 ├── reporting/          # 8+1 件确定性审阅包（bundle/matrix_report/sop_views/sop_planner/sop_*/viewer_*/wiring_svg*/stock_report/continuity_template）
 │   └── templates/      # 离线静态资源模板（通过 importlib.resources 读取，随包打包，确保生成产物零外链）
-├── cli/                # 模块化命令行子命令（cmd_quickstart/cmd_review/cmd_matrix/cmd_dialog/cmd_catalog/cmd_workspace/cmd_roles/cmd_legacy/cmd_mcp/common）与 15 工具 MCP stdio 服务
-├── legacy/             # 冻结的 M1–M4 基线包（snapshot/evidence/m2_snapshot/orders/solver/recheck/workflow/dialog/draft/providers/export/m1_cli/evaluation）
+├── cli/                # 模块化命令行子命令与 15 工具 MCP stdio 服务
 └── __main__.py         # 统一命令行入口 `python -B -m harness <subcommand>`
 cases/
 ├── case01~03_*.json    # 3 个真实嘉立创 M1 工程案例（冻结，evidence_tier="eda_verified"）
-└── benchmarks/         # 5 套模块化合成工程压力基准（显式标注 evidence_tier="synthetic_benchmark"）
+└── benchmarks/         # 冻结案例的 V2 数据与 5 套合成工程压力基准
 tests/
-├── test_*.py           # 现行核心单元测试与自动化架构守卫（test_architecture_guards.py，5 项）
-└── legacy/             # M1–M4 冻结基线单元测试与 2,304 组合回归（75 项）
+└── test_*.py           # V2 单元测试、2,304 组合穷举核对与 5 项架构守卫
 ```
 
 ---
@@ -191,12 +187,11 @@ python -B -m harness confirm-roles --workspace out/my_ws --from-file out/my_ws/r
 python -B -m harness dialog start --order-id T01 --text "<工单文本>"
 python -B -m harness workspace import-continuity <receipt.json>
 
-# M1–M4 冻结基线透传入口（亦支持 `python -B -m harness.legacy ...`）
-python -B -m harness legacy regress --suite core
-python -B -m harness legacy regress --suite dialog
+# 冻结针表组合的独立复核
+python -B -m unittest tests.test_solver_eda -v
 ```
 
-> **打包分发与仓库外运行**：`pyproject.toml` 已通过 `[tool.setuptools.package-data]` 与 `importlib.resources` 随包内置 HTML/CSS/JS 模板与 `export_board_v2.js` 并移除作者本机路径硬编码（改为按 `--lceda-exe` → `LCEDA_PRO` → `PATH` → 跨平台默认路径探测），支持在仓库外通过标准非可编辑 wheel 安装（`pip install .` 或 `pip install --no-build-isolation .`）直接运行 `harness` 与 `harness-mcp`。非源码安装环境不含仓库私有/示例 `cases/`、`exports/`、`fixtures/` 等目录，仅运行随包内置合成基准（`cases/benchmarks/`）与用户传入的外部工程路径。
+通过 `pip install --no-build-isolation .` 安装后，可在仓库外使用 `harness` 和 `harness-mcp`。wheel 自带 V2 报告资源、嘉立创导出脚本和基准数据。单独安装时运行五个合成基准或传入工程路径。三个真实 EDA 基准还要求本地冻结证据。
 
 ### 6.3 历史独立验收记录（2026-12-06 合包前，Python 3.13.15 纯标准库）
 > 下表保留合包重构前双包阶段（`harness/` + `harness_v2/`）的原始验收记录；合包后新机全量复验见 §7.5。
@@ -214,7 +209,7 @@ python -B -m harness legacy regress --suite dialog
 - `eda_verified` 仅指 EDA 导出层面的连通证据；现有 M1/M2 样例工程为官方工具生成的简化封装，**实物通断仍为 `unmeasured`**，须通过台架回执升级。
 - `synthetic_benchmark` 为工程压力基准，不对应任何真实产品，不得作为真实板卡结论引用。
 - `fleet --scenario fleet_set_cover_matrix --avoid-s0-mismating` 返回退出码 `3`（INFEASIBLE）属预期：共享胶壳在 5V/12V 反接板间使全部库存线束触发 S0 过滤；不带该开关则 4 个 SKU 覆盖 6 组板卡并标注 S0 误插风险。
-- `python -B -m harness legacy replay --run runs/orders/T08-m3-accept/r003` 在 M4 及后续 HEAD 上返回 `1`，根因是 M4 变更了旧版解析源码致 `_engine_id()` 与 M3 录制时不同（需按 [里程碑验收与历史回放手册](milestones-and-replay.md) 从 `runs/m4/remediation/history/m3` 归档目录回放），与现行主包无关。
+- 当时用 M4 引擎回放 M3 的 `runs/orders/T08-m3-accept/r003` 返回 `1`，因为两次运行的 `_engine_id()` 不同。复跑使用 `runs/m4/remediation/history/m3` 中的归档源码。 [里程碑验收与历史回放手册](milestones-and-replay.md)
 - **L3 搜索节点预算与目标对齐语义**（默认 `50000` 节点，可通过 CLI `--l3-node-budget` 或 MCP `l3_node_budget` 配置）：L3 B&B 排序与剪枝现与 `order.cost_model.objective`（`min_moves` / `min_cost`）对齐；预算耗尽且未找到可行解时返回 `NEEDS_CONFIRMATION`（附 `SOLVER_BUDGET_EXHAUSTED`），严禁静默落入 `UNSAT` 或伪造 `HallWitness`；预算耗尽但已找到可行解时保留可行解并显式标记 `optimality_proven=False`（全局最优性尚未获数学证明）。
 - **Y 型多分支当前求解范围**：`_solve_l3_y_branch` 当前按各分支端独立执行 L1 最小权匹配（分端贪心路径）并做联合电路规则与 `recheck_v2` 校验，尚未实现跨分支双端联合全局优化，因此不再误标 `optimality_proven=True`，而是明确置 `optimality_proven=False`。
 

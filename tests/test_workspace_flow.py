@@ -23,7 +23,7 @@ from harness.evidence import (
     workspace_continuity_status,
 )
 from harness.io_utils import ConfirmationRequiredV2, atomic_write_json, strict_json_object
-from harness.legacy_bridge import load_v1_case_order
+from cases.benchmarks.verified_eda import load_eda_case
 from harness.recheck import write_candidate_v2
 from harness.reporting import build_continuity_receipt_template
 from harness.solver import solve_v2
@@ -68,7 +68,7 @@ class RepinCandidateContinuityTests(unittest.TestCase):
     """Verify REPIN `--candidate` continuity round-trip and snapshot mismatch guards."""
 
     def test_case02_repin_candidate_upgrades_to_measured_via_api_and_cli(self) -> None:
-        ws, order, _ = load_v1_case_order("cases/case02_repin.json")
+        ws, order, _ = load_eda_case("cases/case02_repin.json")
         res = solve_v2(ws, order)
         self.assertEqual(res.verdict, "REPIN")
         self.assertIsNotNone(res.primary_solution)
@@ -123,7 +123,7 @@ class RepinCandidateContinuityTests(unittest.TestCase):
             self.assertTrue(out_ws_path.is_file())
 
     def test_candidate_snapshot_mismatch_and_schema_guards(self) -> None:
-        ws, order, _ = load_v1_case_order("cases/case02_repin.json")
+        ws, order, _ = load_eda_case("cases/case02_repin.json")
         res = solve_v2(ws, order)
         assert res.primary_solution is not None
         cand_dict = res.primary_solution.candidate.to_dict()

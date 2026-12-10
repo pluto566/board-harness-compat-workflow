@@ -16,7 +16,7 @@ from harness.contracts import (
     ElectricalAttr,
 )
 from harness.io_utils import strict_json_object
-from harness.legacy_bridge import load_v1_workspace
+from cases.benchmarks.verified_eda import load_eda_workspace
 from harness.solver import diff_board_revisions, finalize_board_diff_report
 
 
@@ -29,7 +29,7 @@ def _run_cli(argv: list[str]) -> tuple[int, str, str]:
 
 class BoardDiffWorkflowTests(unittest.TestCase):
     def test_m1_subb0_to_subb1_diff_and_repin(self) -> None:
-        ws = load_v1_workspace()
+        ws = load_eda_workspace()
         diff_base, order = diff_board_revisions(ws, "mainA", "subB0", "subB1", harness_id="H01")
 
         self.assertEqual(diff_base["host_connector_ref"], "J1")
@@ -109,7 +109,7 @@ class BoardDiffWorkflowTests(unittest.TestCase):
         self.assertIn("S0", rep_leg["summary_markdown"])
 
     def test_added_and_removed_cavities_diff_status(self) -> None:
-        ws = load_v1_workspace()
+        ws = load_eda_workspace()
         sub0 = ws.get_board("subB0")
         sub0_conn = sub0.get_connector("J1")
         # old_target drops cavity 4; new_target keeps 4 and adds cavity 5.
@@ -179,7 +179,7 @@ class BoardDiffWorkflowTests(unittest.TestCase):
         self.assertIn("板卡改版差异与兼容审查报告", out3)
 
     def test_diff_boards_connector_ref_rename_explicit_auto_and_multi_conn(self) -> None:
-        ws = load_v1_workspace()
+        ws = load_eda_workspace()
         sub0 = ws.get_board("subB0")
         sub1 = ws.get_board("subB1")
         sub1_j1 = sub1.get_connector("J1")

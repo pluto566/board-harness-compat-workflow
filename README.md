@@ -40,7 +40,7 @@
 关键实测结果：
 - 嘉立创 EDA Pro `4.1.126` 实测导出三块 M1 板卡并完成三路网表/焊盘核验（全部 PASS）；
 - **10 套真实开源硬件（23 块板卡）实测**：涵盖 `Arduino-SimpleFOCShield v4`（MIT 可复现案例入库 `evidence/boards/simplefoc_shield_v4/`）、OSHWHub 6 套 `.epro2`、OpenEMG 与 VESC `BLDC_4.net`，22/23 全链路通过、1 块精确拦截原工程原理图/PCB 命名网络不同步缺陷（详见[真实板卡验证报告](docs/real-board-validation.md)）；`export-jlceda` CLI 已实测一键无头导出 `04_stm32f411_car_expansion.epro2`（60 器件 / 51 网络）并由 `JlcedaV2Adapter` 读入通过；
-- 全量单元测试 **336 项全部通过**（Windows `cp1252` 与 `UTF-8` 双编码环境均全过；涵盖核心扩展单测、确定性三方（求解/复核/SOP）一致性模糊回归、`export-jlceda` 无头导出单测、`rework_sop.html` 导通回执导出闭环与 Playwright 浏览器实测、V2 1 轮结构自修复单测、MCP stdio 单测、自动化架构边界守卫、`tests/legacy/` M1–M4 基线回归及 2,304 组合穷举零差异对拍）；
+- V2 单元测试覆盖求解、复核与 SOP 一致性、无头导出、导通回执、工单自修复、MCP stdio 和架构守卫，并对独立针表的 2,304 种组合逐一核对判定、线序和动针数。
 - **五大模型厂商 11 档同口径留出集实测**（DeepSeek / Kimi / 智谱 4 梯度 / 阿里百炼 3 梯度 / 小米 MiMo 双梯度，共 264 次实测调用）：全梯度危险放行、错误通过与错误改针均为 **0**，8/11 型号全数通过发布门禁（最高可解 9/10、双轮补料 4/4；详见[模型评测汇总](docs/model-eval-summary.md)）；新增 V2 结构自修复在 `deepseek-flash` 低成本抽检（3 例合计 `$0.00145`）中验证 `R05/R06` 首轮过审且 `VIEW_UNRESOLVED` 反例不被放宽；
 - 全链路基准 **8/8 认证通过**（3 项真实 M1 工程 + 5 套高密/混压/Y 分支/Set Cover 合成基准），离线 HTML/SVG 审阅包零外链。
 
@@ -73,7 +73,7 @@ python -B -m harness diff-boards --workspace out/diff_run/workspace/workspace.js
 ### 2. 常用验证、导出与分步操作
 
 ```powershell
-# 1) 全量单元测试（核心扩展 + 架构守卫 + M1–M4 基线回归）
+# 1) 全量 V2 单元测试与架构守卫
 python -B -m unittest discover -s tests -v
 
 # 2) 全链路求解与独立认证基准（8/8 场景）
@@ -105,9 +105,8 @@ python -B -m harness mcp --doctor
 python -B -m harness mcp --print-config claude-code
 python -B -m harness mcp
 
-# 3) M1–M4 冻结基线核心回归（2,304 组合复核）与多轮工单追问演示
-python -B -m harness legacy regress --suite core
-python -B -m harness legacy review --id T08 --extractor rule --order eval/dev/T08.txt
+# 3) 冻结针表案例的 2,304 组合穷举复核
+python -B -m unittest tests.test_solver_eda -v
 ```
 
 ## 仓库结构与文档索引
@@ -123,17 +122,15 @@ harness/
 ├── providers/          插件化模型适配（DeepSeek / OpenAI 兼容 / Local）与预占账本
 ├── order_flow/         动态词表 Schema、四层防幻觉审计、增量对话与受控解释
 ├── reporting/          离线审阅包生成与静态模板（templates/ 下存放 HTML/CSS/JS）
-├── cli/                模块化命令行子命令与 MCP stdio 服务入口
-├── legacy_bridge.py    M1–M4 证据/工单至现行契约的内存无损桥接
-└── legacy/             M1–M4 冻结基线历史实现（日常无需阅读，详见 docs/milestones-and-replay.md）
+└── cli/                模块化命令行子命令与 MCP stdio 服务入口
 fixtures/               三份 design.json、真实 .eprj3 工程与冻结清单（fixtures/m1_snapshot.json）
 exports/                嘉立创客户端导出的原始证据（export.json、Protel2 网表、SHA256SUMS）
 pintable/               独立针表、连接器视图映射、角色定义与库存线束
-cases/                  三个真实工程案例（case01~03）及 cases/benchmarks/ 合成压力基准
+cases/                  三个真实工程案例、对应的 V2 工单与工作区数据，以及合成压力基准
 evidence/               MIT 开源真实板卡复现证据与端到端案例（simplefoc_shield_v4）
 eval/                   开发回归样例与冻结工单评测集（frozen / m4-retest）
-tools/                  客户端导出脚本（export_board.js 为 M1/M2 冻结版；export_board_v2.js 为现行多页多 PCB 版）及原核验、求解入口
-tests/                  全量单元测试（现行核心单测、test_architecture_guards.py 与 tests/legacy/）
+tools/                  客户端导出脚本与冻结样例的生成脚本
+tests/                  V2 单元测试与架构守卫
 docs/                   架构手册、多 Agent 接入与评测指南、真实板卡验证、模型评测汇总与连接器手册依据
 pyproject.toml          纯标准库 PEP 621 包配置（注册 harness 与 harness-mcp 命令）
 SKILL.md                Agent 技能工作流说明（配合 python -B -m harness mcp 使用）

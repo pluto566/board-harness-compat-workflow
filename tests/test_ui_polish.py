@@ -6,15 +6,15 @@ import re
 import unittest
 import xml.etree.ElementTree as ET
 
-from harness.legacy_bridge import load_v1_case_order
+from cases.benchmarks.verified_eda import load_eda_case
 from harness.recheck import recheck_v2
 from harness.reporting import render_rework_sop_html, render_wiring_viewer_html
 from harness.solver import solve_v2
-from tests.test_reporting import _assert_valid_offline_html
+from tests._html_checks import _assert_valid_offline_html
 
 
 def _render_case(case_path: str):
-    ws, order, _ = load_v1_case_order(case_path)
+    ws, order, _ = load_eda_case(case_path)
     res = solve_v2(ws, order)
     proof = recheck_v2(ws, order, res.primary_solution.candidate, res) if res.primary_solution else None
     return ws, order, res, proof

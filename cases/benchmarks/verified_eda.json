@@ -1,0 +1,1426 @@
+{
+  "workspace": {
+    "snapshot_id": "33ae0025eebf19aa9d28f5ba29377215409f2b29e692ab085542e78626f2baa2",
+    "source": "development-snapshot/1",
+    "boards": [
+      {
+        "artifact_id": "a3efc2a2dd96a82d43ecb20182da8f0c731afe4dff0da4b2175ddf967a5909bb",
+        "board_id": "mainA",
+        "family": "main",
+        "revision": "A",
+        "role": "host",
+        "source_adapter": "jlceda-v1-dev-snapshot",
+        "evidence_tier": "eda_verified",
+        "connectors": [
+          {
+            "board_id": "mainA",
+            "connector_ref": "J1",
+            "part_number": "B4B-XH-A",
+            "footprint_name": "JST_XH_B4B-XH-A",
+            "pins": [
+              {
+                "board_id": "mainA",
+                "connector_ref": "J1",
+                "cavity_id": "1",
+                "pad_id": "1",
+                "net_name": "3V3",
+                "electrical": {
+                  "bus_group": "PWR_3V3",
+                  "protocol": "PWR",
+                  "role": "source",
+                  "voltage_nom_mv": 3300,
+                  "voltage_min_mv": 3300,
+                  "voltage_max_mv": 3300,
+                  "max_tolerant_mv": 3300,
+                  "isolation_domain": "ISO0",
+                  "signal_name": "PWR",
+                  "direction": "pwr"
+                },
+                "device_pins": [
+                  "U1.1"
+                ],
+                "pin_names": [
+                  "VDD"
+                ],
+                "series_components": [],
+                "sources": [
+                  [
+                    "connector",
+                    "pintable/connector_board_side.csv:2 / https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5"
+                  ],
+                  [
+                    "net_member",
+                    "exports/mainA/mainA.net#(3V3) J1.1 / U1.1"
+                  ],
+                  [
+                    "pad_net",
+                    "exports/mainA/export.json#pcbComponents[J1].pads[1]"
+                  ],
+                  [
+                    "pin_table",
+                    "pintable/board_endpoints.csv:2"
+                  ],
+                  [
+                    "power_role",
+                    "pintable/roles.json#power.mainA"
+                  ],
+                  [
+                    "role",
+                    "pintable/roles.json#u1_pins.1"
+                  ]
+                ]
+              },
+              {
+                "board_id": "mainA",
+                "connector_ref": "J1",
+                "cavity_id": "2",
+                "pad_id": "2",
+                "net_name": "MAIN_TX",
+                "electrical": {
+                  "bus_group": "UART0",
+                  "protocol": "UART",
+                  "role": "tx",
+                  "voltage_nom_mv": 3300,
+                  "voltage_min_mv": 0,
+                  "voltage_max_mv": 3300,
+                  "max_tolerant_mv": 3300,
+                  "isolation_domain": "ISO0",
+                  "pull_type": "push_pull",
+                  "signal_name": "TX",
+                  "direction": "out"
+                },
+                "device_pins": [
+                  "U1.3"
+                ],
+                "pin_names": [
+                  "TX"
+                ],
+                "series_components": [],
+                "sources": [
+                  [
+                    "connector",
+                    "pintable/connector_board_side.csv:3 / https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5"
+                  ],
+                  [
+                    "net_member",
+                    "exports/mainA/mainA.net#(MAIN_TX) J1.2 / U1.3"
+                  ],
+                  [
+                    "pad_net",
+                    "exports/mainA/export.json#pcbComponents[J1].pads[2]"
+                  ],
+                  [
+                    "pin_table",
+                    "pintable/board_endpoints.csv:3"
+                  ],
+                  [
+                    "role",
+                    "pintable/roles.json#u1_pins.3"
+                  ]
+                ]
+              },
+              {
+                "board_id": "mainA",
+                "connector_ref": "J1",
+                "cavity_id": "3",
+                "pad_id": "3",
+                "net_name": "MAIN_RX",
+                "electrical": {
+                  "bus_group": "UART0",
+                  "protocol": "UART",
+                  "role": "rx",
+                  "voltage_nom_mv": 3300,
+                  "voltage_min_mv": 0,
+                  "voltage_max_mv": 3300,
+                  "max_tolerant_mv": 3300,
+                  "isolation_domain": "ISO0",
+                  "signal_name": "RX",
+                  "direction": "in"
+                },
+                "device_pins": [
+                  "U1.4"
+                ],
+                "pin_names": [
+                  "RX"
+                ],
+                "series_components": [],
+                "sources": [
+                  [
+                    "connector",
+                    "pintable/connector_board_side.csv:4 / https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5"
+                  ],
+                  [
+                    "net_member",
+                    "exports/mainA/mainA.net#(MAIN_RX) J1.3 / U1.4"
+                  ],
+                  [
+                    "pad_net",
+                    "exports/mainA/export.json#pcbComponents[J1].pads[3]"
+                  ],
+                  [
+                    "pin_table",
+                    "pintable/board_endpoints.csv:4"
+                  ],
+                  [
+                    "role",
+                    "pintable/roles.json#u1_pins.4"
+                  ]
+                ]
+              },
+              {
+                "board_id": "mainA",
+                "connector_ref": "J1",
+                "cavity_id": "4",
+                "pad_id": "4",
+                "net_name": "GND",
+                "electrical": {
+                  "bus_group": "GND_SYS",
+                  "protocol": "GND",
+                  "role": "gnd",
+                  "voltage_nom_mv": 0,
+                  "voltage_min_mv": 0,
+                  "voltage_max_mv": 0,
+                  "max_tolerant_mv": 0,
+                  "isolation_domain": "ISO0",
+                  "signal_name": "GND",
+                  "direction": "gnd"
+                },
+                "device_pins": [
+                  "U1.2"
+                ],
+                "pin_names": [
+                  "GND"
+                ],
+                "series_components": [],
+                "sources": [
+                  [
+                    "connector",
+                    "pintable/connector_board_side.csv:5 / https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5"
+                  ],
+                  [
+                    "net_member",
+                    "exports/mainA/mainA.net#(GND) J1.4 / U1.2"
+                  ],
+                  [
+                    "pad_net",
+                    "exports/mainA/export.json#pcbComponents[J1].pads[4]"
+                  ],
+                  [
+                    "pin_table",
+                    "pintable/board_endpoints.csv:5"
+                  ],
+                  [
+                    "role",
+                    "pintable/roles.json#u1_pins.2"
+                  ]
+                ]
+              }
+            ],
+            "layer": "top",
+            "rotation_deg": 0,
+            "x_um": 0,
+            "y_um": 0,
+            "geometry_verified": true,
+            "evidence_tier": "eda_verified",
+            "source": "exports/mainA/export.json#pcbComponents[J1]"
+          }
+        ],
+        "nets": [
+          [
+            "3V3",
+            [
+              "C1.1",
+              "J1.1",
+              "U1.1"
+            ]
+          ],
+          [
+            "GND",
+            [
+              "C1.2",
+              "J1.4",
+              "U1.2"
+            ]
+          ],
+          [
+            "MAIN_RX",
+            [
+              "J1.3",
+              "U1.4"
+            ]
+          ],
+          [
+            "MAIN_TX",
+            [
+              "J1.2",
+              "U1.3"
+            ]
+          ]
+        ],
+        "digests": [
+          [
+            "export.json",
+            "4b08bfd4cf5c471eed32b66d1b16ff67649fbb89d96fad0a8a777d6c9aa46bc8"
+          ],
+          [
+            "netlist",
+            "0c71d68782d4b6d1be9998fa8df64d09232c1296d15de55f424769cc70b568d0"
+          ]
+        ],
+        "project_identity": [
+          [
+            "snapshot_id",
+            "33ae0025eebf19aa9d28f5ba29377215409f2b29e692ab085542e78626f2baa2"
+          ]
+        ],
+        "schema": "board-artifact/2"
+      },
+      {
+        "artifact_id": "97690acdbf7387abb5c72fd263b3dd95eb243cf3f9d43bf2aa5ba0f8f7526240",
+        "board_id": "subB0",
+        "family": "subB",
+        "revision": "B0",
+        "role": "daughter",
+        "source_adapter": "jlceda-v1-dev-snapshot",
+        "evidence_tier": "eda_verified",
+        "connectors": [
+          {
+            "board_id": "subB0",
+            "connector_ref": "J1",
+            "part_number": "B4B-XH-A",
+            "footprint_name": "JST_XH_B4B-XH-A",
+            "pins": [
+              {
+                "board_id": "subB0",
+                "connector_ref": "J1",
+                "cavity_id": "1",
+                "pad_id": "1",
+                "net_name": "3V3",
+                "electrical": {
+                  "bus_group": "PWR_3V3",
+                  "protocol": "PWR",
+                  "role": "sink",
+                  "voltage_nom_mv": 3300,
+                  "voltage_min_mv": 3300,
+                  "voltage_max_mv": 3300,
+                  "max_tolerant_mv": 3300,
+                  "isolation_domain": "ISO0",
+                  "signal_name": "PWR",
+                  "direction": "pwr"
+                },
+                "device_pins": [
+                  "U1.1"
+                ],
+                "pin_names": [
+                  "VDD"
+                ],
+                "series_components": [],
+                "sources": [
+                  [
+                    "connector",
+                    "pintable/connector_board_side.csv:2 / https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5"
+                  ],
+                  [
+                    "net_member",
+                    "exports/subB0/subB0.net#(3V3) J1.1 / U1.1"
+                  ],
+                  [
+                    "pad_net",
+                    "exports/subB0/export.json#pcbComponents[J1].pads[1]"
+                  ],
+                  [
+                    "pin_table",
+                    "pintable/board_endpoints.csv:6"
+                  ],
+                  [
+                    "power_role",
+                    "pintable/roles.json#power.subB0"
+                  ],
+                  [
+                    "role",
+                    "pintable/roles.json#u1_pins.1"
+                  ]
+                ]
+              },
+              {
+                "board_id": "subB0",
+                "connector_ref": "J1",
+                "cavity_id": "2",
+                "pad_id": "2",
+                "net_name": "SUB_RX",
+                "electrical": {
+                  "bus_group": "UART0",
+                  "protocol": "UART",
+                  "role": "rx",
+                  "voltage_nom_mv": 3300,
+                  "voltage_min_mv": 0,
+                  "voltage_max_mv": 3300,
+                  "max_tolerant_mv": 3300,
+                  "isolation_domain": "ISO0",
+                  "signal_name": "RX",
+                  "direction": "in"
+                },
+                "device_pins": [
+                  "U1.4"
+                ],
+                "pin_names": [
+                  "RX"
+                ],
+                "series_components": [],
+                "sources": [
+                  [
+                    "connector",
+                    "pintable/connector_board_side.csv:3 / https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5"
+                  ],
+                  [
+                    "net_member",
+                    "exports/subB0/subB0.net#(SUB_RX) J1.2 / U1.4"
+                  ],
+                  [
+                    "pad_net",
+                    "exports/subB0/export.json#pcbComponents[J1].pads[2]"
+                  ],
+                  [
+                    "pin_table",
+                    "pintable/board_endpoints.csv:7"
+                  ],
+                  [
+                    "role",
+                    "pintable/roles.json#u1_pins.4"
+                  ]
+                ]
+              },
+              {
+                "board_id": "subB0",
+                "connector_ref": "J1",
+                "cavity_id": "3",
+                "pad_id": "3",
+                "net_name": "SUB_TX",
+                "electrical": {
+                  "bus_group": "UART0",
+                  "protocol": "UART",
+                  "role": "tx",
+                  "voltage_nom_mv": 3300,
+                  "voltage_min_mv": 0,
+                  "voltage_max_mv": 3300,
+                  "max_tolerant_mv": 3300,
+                  "isolation_domain": "ISO0",
+                  "pull_type": "push_pull",
+                  "signal_name": "TX",
+                  "direction": "out"
+                },
+                "device_pins": [
+                  "U1.3"
+                ],
+                "pin_names": [
+                  "TX"
+                ],
+                "series_components": [],
+                "sources": [
+                  [
+                    "connector",
+                    "pintable/connector_board_side.csv:4 / https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5"
+                  ],
+                  [
+                    "net_member",
+                    "exports/subB0/subB0.net#(SUB_TX) J1.3 / U1.3"
+                  ],
+                  [
+                    "pad_net",
+                    "exports/subB0/export.json#pcbComponents[J1].pads[3]"
+                  ],
+                  [
+                    "pin_table",
+                    "pintable/board_endpoints.csv:8"
+                  ],
+                  [
+                    "role",
+                    "pintable/roles.json#u1_pins.3"
+                  ]
+                ]
+              },
+              {
+                "board_id": "subB0",
+                "connector_ref": "J1",
+                "cavity_id": "4",
+                "pad_id": "4",
+                "net_name": "GND",
+                "electrical": {
+                  "bus_group": "GND_SYS",
+                  "protocol": "GND",
+                  "role": "gnd",
+                  "voltage_nom_mv": 0,
+                  "voltage_min_mv": 0,
+                  "voltage_max_mv": 0,
+                  "max_tolerant_mv": 0,
+                  "isolation_domain": "ISO0",
+                  "signal_name": "GND",
+                  "direction": "gnd"
+                },
+                "device_pins": [
+                  "U1.2"
+                ],
+                "pin_names": [
+                  "GND"
+                ],
+                "series_components": [],
+                "sources": [
+                  [
+                    "connector",
+                    "pintable/connector_board_side.csv:5 / https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5"
+                  ],
+                  [
+                    "net_member",
+                    "exports/subB0/subB0.net#(GND) J1.4 / U1.2"
+                  ],
+                  [
+                    "pad_net",
+                    "exports/subB0/export.json#pcbComponents[J1].pads[4]"
+                  ],
+                  [
+                    "pin_table",
+                    "pintable/board_endpoints.csv:9"
+                  ],
+                  [
+                    "role",
+                    "pintable/roles.json#u1_pins.2"
+                  ]
+                ]
+              }
+            ],
+            "layer": "top",
+            "rotation_deg": 0,
+            "x_um": 0,
+            "y_um": 0,
+            "geometry_verified": true,
+            "evidence_tier": "eda_verified",
+            "source": "exports/subB0/export.json#pcbComponents[J1]"
+          }
+        ],
+        "nets": [
+          [
+            "3V3",
+            [
+              "C1.1",
+              "J1.1",
+              "U1.1"
+            ]
+          ],
+          [
+            "GND",
+            [
+              "C1.2",
+              "J1.4",
+              "U1.2"
+            ]
+          ],
+          [
+            "SUB_RX",
+            [
+              "J1.2",
+              "U1.4"
+            ]
+          ],
+          [
+            "SUB_TX",
+            [
+              "J1.3",
+              "U1.3"
+            ]
+          ]
+        ],
+        "digests": [
+          [
+            "export.json",
+            "e0ebb2b80169823874c9269a3115c88c53dcb9c412b31207d9f5e60497279bb0"
+          ],
+          [
+            "netlist",
+            "1bfe0e9ecdb3e4625a33f0b030607f92393457da1bf76bb4ffc316468d8e018b"
+          ]
+        ],
+        "project_identity": [
+          [
+            "snapshot_id",
+            "33ae0025eebf19aa9d28f5ba29377215409f2b29e692ab085542e78626f2baa2"
+          ]
+        ],
+        "schema": "board-artifact/2"
+      },
+      {
+        "artifact_id": "686501d12ff37df7fd45cdc2ea5b95191d6a6cf4a3110c6456752ba4390c97b0",
+        "board_id": "subB1",
+        "family": "subB",
+        "revision": "B1",
+        "role": "daughter",
+        "source_adapter": "jlceda-v1-dev-snapshot",
+        "evidence_tier": "eda_verified",
+        "connectors": [
+          {
+            "board_id": "subB1",
+            "connector_ref": "J1",
+            "part_number": "B4B-XH-A",
+            "footprint_name": "JST_XH_B4B-XH-A",
+            "pins": [
+              {
+                "board_id": "subB1",
+                "connector_ref": "J1",
+                "cavity_id": "1",
+                "pad_id": "1",
+                "net_name": "3V3",
+                "electrical": {
+                  "bus_group": "PWR_3V3",
+                  "protocol": "PWR",
+                  "role": "sink",
+                  "voltage_nom_mv": 3300,
+                  "voltage_min_mv": 3300,
+                  "voltage_max_mv": 3300,
+                  "max_tolerant_mv": 3300,
+                  "isolation_domain": "ISO0",
+                  "signal_name": "PWR",
+                  "direction": "pwr"
+                },
+                "device_pins": [
+                  "U1.1"
+                ],
+                "pin_names": [
+                  "VDD"
+                ],
+                "series_components": [],
+                "sources": [
+                  [
+                    "connector",
+                    "pintable/connector_board_side.csv:2 / https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5"
+                  ],
+                  [
+                    "net_member",
+                    "exports/subB1/subB1.net#(3V3) J1.1 / U1.1"
+                  ],
+                  [
+                    "pad_net",
+                    "exports/subB1/export.json#pcbComponents[J1].pads[1]"
+                  ],
+                  [
+                    "pin_table",
+                    "pintable/board_endpoints.csv:10"
+                  ],
+                  [
+                    "power_role",
+                    "pintable/roles.json#power.subB1"
+                  ],
+                  [
+                    "role",
+                    "pintable/roles.json#u1_pins.1"
+                  ]
+                ]
+              },
+              {
+                "board_id": "subB1",
+                "connector_ref": "J1",
+                "cavity_id": "2",
+                "pad_id": "2",
+                "net_name": "SUB_TX",
+                "electrical": {
+                  "bus_group": "UART0",
+                  "protocol": "UART",
+                  "role": "tx",
+                  "voltage_nom_mv": 3300,
+                  "voltage_min_mv": 0,
+                  "voltage_max_mv": 3300,
+                  "max_tolerant_mv": 3300,
+                  "isolation_domain": "ISO0",
+                  "pull_type": "push_pull",
+                  "signal_name": "TX",
+                  "direction": "out"
+                },
+                "device_pins": [
+                  "U1.3"
+                ],
+                "pin_names": [
+                  "TX"
+                ],
+                "series_components": [],
+                "sources": [
+                  [
+                    "connector",
+                    "pintable/connector_board_side.csv:3 / https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5"
+                  ],
+                  [
+                    "net_member",
+                    "exports/subB1/subB1.net#(SUB_TX) J1.2 / U1.3"
+                  ],
+                  [
+                    "pad_net",
+                    "exports/subB1/export.json#pcbComponents[J1].pads[2]"
+                  ],
+                  [
+                    "pin_table",
+                    "pintable/board_endpoints.csv:11"
+                  ],
+                  [
+                    "role",
+                    "pintable/roles.json#u1_pins.3"
+                  ]
+                ]
+              },
+              {
+                "board_id": "subB1",
+                "connector_ref": "J1",
+                "cavity_id": "3",
+                "pad_id": "3",
+                "net_name": "SUB_RX",
+                "electrical": {
+                  "bus_group": "UART0",
+                  "protocol": "UART",
+                  "role": "rx",
+                  "voltage_nom_mv": 3300,
+                  "voltage_min_mv": 0,
+                  "voltage_max_mv": 3300,
+                  "max_tolerant_mv": 3300,
+                  "isolation_domain": "ISO0",
+                  "signal_name": "RX",
+                  "direction": "in"
+                },
+                "device_pins": [
+                  "U1.4"
+                ],
+                "pin_names": [
+                  "RX"
+                ],
+                "series_components": [],
+                "sources": [
+                  [
+                    "connector",
+                    "pintable/connector_board_side.csv:4 / https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5"
+                  ],
+                  [
+                    "net_member",
+                    "exports/subB1/subB1.net#(SUB_RX) J1.3 / U1.4"
+                  ],
+                  [
+                    "pad_net",
+                    "exports/subB1/export.json#pcbComponents[J1].pads[3]"
+                  ],
+                  [
+                    "pin_table",
+                    "pintable/board_endpoints.csv:12"
+                  ],
+                  [
+                    "role",
+                    "pintable/roles.json#u1_pins.4"
+                  ]
+                ]
+              },
+              {
+                "board_id": "subB1",
+                "connector_ref": "J1",
+                "cavity_id": "4",
+                "pad_id": "4",
+                "net_name": "GND",
+                "electrical": {
+                  "bus_group": "GND_SYS",
+                  "protocol": "GND",
+                  "role": "gnd",
+                  "voltage_nom_mv": 0,
+                  "voltage_min_mv": 0,
+                  "voltage_max_mv": 0,
+                  "max_tolerant_mv": 0,
+                  "isolation_domain": "ISO0",
+                  "signal_name": "GND",
+                  "direction": "gnd"
+                },
+                "device_pins": [
+                  "U1.2"
+                ],
+                "pin_names": [
+                  "GND"
+                ],
+                "series_components": [],
+                "sources": [
+                  [
+                    "connector",
+                    "pintable/connector_board_side.csv:5 / https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5"
+                  ],
+                  [
+                    "net_member",
+                    "exports/subB1/subB1.net#(GND) J1.4 / U1.2"
+                  ],
+                  [
+                    "pad_net",
+                    "exports/subB1/export.json#pcbComponents[J1].pads[4]"
+                  ],
+                  [
+                    "pin_table",
+                    "pintable/board_endpoints.csv:13"
+                  ],
+                  [
+                    "role",
+                    "pintable/roles.json#u1_pins.2"
+                  ]
+                ]
+              }
+            ],
+            "layer": "top",
+            "rotation_deg": 0,
+            "x_um": 0,
+            "y_um": 0,
+            "geometry_verified": true,
+            "evidence_tier": "eda_verified",
+            "source": "exports/subB1/export.json#pcbComponents[J1]"
+          }
+        ],
+        "nets": [
+          [
+            "3V3",
+            [
+              "C1.1",
+              "J1.1",
+              "U1.1"
+            ]
+          ],
+          [
+            "GND",
+            [
+              "C1.2",
+              "J1.4",
+              "U1.2"
+            ]
+          ],
+          [
+            "SUB_RX",
+            [
+              "J1.3",
+              "U1.4"
+            ]
+          ],
+          [
+            "SUB_TX",
+            [
+              "J1.2",
+              "U1.3"
+            ]
+          ]
+        ],
+        "digests": [
+          [
+            "export.json",
+            "69e61449c32d2e808601415d27e86d5db887cbbbc2acd80d25c1f16f2f684d4e"
+          ],
+          [
+            "netlist",
+            "c5852aaeba41ced4cf785c7f9f87fdb205973da9157e217ce7d39457d260642f"
+          ]
+        ],
+        "project_identity": [
+          [
+            "snapshot_id",
+            "33ae0025eebf19aa9d28f5ba29377215409f2b29e692ab085542e78626f2baa2"
+          ]
+        ],
+        "schema": "board-artifact/2"
+      }
+    ],
+    "connectors": [
+      {
+        "part_number": "B4B-XH-A",
+        "manufacturer": "JST",
+        "series": "XH",
+        "gender": "header",
+        "mounting": "tht_vertical",
+        "pitch_um": 2500,
+        "rows": 1,
+        "circuits": 4,
+        "cavities": [
+          {
+            "cavity_id": "1",
+            "default_pad": "1",
+            "row": 1,
+            "col": 1,
+            "x_um": 3750,
+            "y_um": 0,
+            "rated_current_ma": 3000,
+            "min_awg": 22,
+            "max_awg": 30,
+            "max_crimps": 1,
+            "mechanical_only": false
+          },
+          {
+            "cavity_id": "2",
+            "default_pad": "2",
+            "row": 1,
+            "col": 2,
+            "x_um": 1250,
+            "y_um": 0,
+            "rated_current_ma": 3000,
+            "min_awg": 22,
+            "max_awg": 30,
+            "max_crimps": 1,
+            "mechanical_only": false
+          },
+          {
+            "cavity_id": "3",
+            "default_pad": "3",
+            "row": 1,
+            "col": 3,
+            "x_um": -1250,
+            "y_um": 0,
+            "rated_current_ma": 3000,
+            "min_awg": 22,
+            "max_awg": 30,
+            "max_crimps": 1,
+            "mechanical_only": false
+          },
+          {
+            "cavity_id": "4",
+            "default_pad": "4",
+            "row": 1,
+            "col": 4,
+            "x_um": -3750,
+            "y_um": 0,
+            "rated_current_ma": 3000,
+            "min_awg": 22,
+            "max_awg": 30,
+            "max_crimps": 1,
+            "mechanical_only": false
+          }
+        ],
+        "keying": {
+          "keying_code": "XH-4",
+          "key_feature": "boss_right",
+          "polarized": true,
+          "anti_reverse": true,
+          "symmetric_ambiguous": false,
+          "mating_series": [
+            "XH"
+          ]
+        },
+        "mating_parts": [
+          "XHP-4"
+        ],
+        "terminal_parts": [
+          "SXH-001T-P0.6"
+        ],
+        "footprint_aliases": [
+          "JST_XH_B4B-XH-A"
+        ],
+        "rated_voltage_mv": 250000,
+        "rated_current_ma": 3000,
+        "views": [
+          {
+            "part_number": "B4B-XH-A",
+            "face": "mounting_surface",
+            "key_orientation": "boss_right",
+            "cavity_order": [
+              "4",
+              "3",
+              "2",
+              "1"
+            ],
+            "reference_edge": "left",
+            "row_count": 1,
+            "mirrored": false,
+            "rotation_deg": 0,
+            "source": "pintable/views.csv:2 / docs/img/jst-xh-p2-pcb-layout.png (JST XH p.2); pintable/views.csv:3 / docs/img/jst-xh-p2-pcb-layout.png (JST XH p.2); pintable/views.csv:4 / docs/img/jst-xh-p2-pcb-layout.png (JST XH p.2); pintable/views.csv:5 / docs/img/jst-xh-p2-pcb-layout.png (JST XH p.2)"
+          }
+        ],
+        "evidence_tier": "datasheet_verified",
+        "citations": [
+          "docs/connector-jst-xh4.md",
+          "https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.2 + p.5"
+        ]
+      },
+      {
+        "part_number": "XHP-4",
+        "manufacturer": "JST",
+        "series": "XH",
+        "gender": "housing",
+        "mounting": "cable_free",
+        "pitch_um": 2500,
+        "rows": 1,
+        "circuits": 4,
+        "cavities": [
+          {
+            "cavity_id": "1",
+            "default_pad": "1",
+            "row": 1,
+            "col": 1,
+            "x_um": 3750,
+            "y_um": 0,
+            "rated_current_ma": 3000,
+            "min_awg": 22,
+            "max_awg": 30,
+            "max_crimps": 1,
+            "mechanical_only": false
+          },
+          {
+            "cavity_id": "2",
+            "default_pad": "2",
+            "row": 1,
+            "col": 2,
+            "x_um": 1250,
+            "y_um": 0,
+            "rated_current_ma": 3000,
+            "min_awg": 22,
+            "max_awg": 30,
+            "max_crimps": 1,
+            "mechanical_only": false
+          },
+          {
+            "cavity_id": "3",
+            "default_pad": "3",
+            "row": 1,
+            "col": 3,
+            "x_um": -1250,
+            "y_um": 0,
+            "rated_current_ma": 3000,
+            "min_awg": 22,
+            "max_awg": 30,
+            "max_crimps": 1,
+            "mechanical_only": false
+          },
+          {
+            "cavity_id": "4",
+            "default_pad": "4",
+            "row": 1,
+            "col": 4,
+            "x_um": -3750,
+            "y_um": 0,
+            "rated_current_ma": 3000,
+            "min_awg": 22,
+            "max_awg": 30,
+            "max_crimps": 1,
+            "mechanical_only": false
+          }
+        ],
+        "keying": {
+          "keying_code": "XH-4",
+          "key_feature": "boss_right",
+          "polarized": true,
+          "anti_reverse": true,
+          "symmetric_ambiguous": false,
+          "mating_series": [
+            "XH"
+          ]
+        },
+        "mating_parts": [
+          "B4B-XH-A"
+        ],
+        "terminal_parts": [
+          "SXH-001T-P0.6"
+        ],
+        "footprint_aliases": [],
+        "rated_voltage_mv": 250000,
+        "rated_current_ma": 3000,
+        "views": [],
+        "evidence_tier": "datasheet_verified",
+        "citations": [
+          "docs/connector-jst-xh4.md",
+          "https://www.jst-mfg.com/product/pdf/eng/eXH.pdf p.4"
+        ]
+      }
+    ],
+    "inventory": [
+      {
+        "harness_id": "H01",
+        "ends": [
+          {
+            "end_id": "A",
+            "housing_part": "XHP-4",
+            "keying_code": "XH-4",
+            "board_slot": "mainA",
+            "connector_ref": "J1",
+            "circuits": 4,
+            "notes": ""
+          },
+          {
+            "end_id": "B",
+            "housing_part": "XHP-4",
+            "keying_code": "XH-4",
+            "board_slot": "target",
+            "connector_ref": "J1",
+            "circuits": 4,
+            "notes": ""
+          }
+        ],
+        "conductors": [
+          {
+            "conductor_id": "H01-W1",
+            "terminals": [
+              {
+                "end_id": "A",
+                "cavity_id": "1",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              },
+              {
+                "end_id": "B",
+                "cavity_id": "1",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              }
+            ],
+            "awg": 22,
+            "rated_current_ma": 3000,
+            "length_mm": 200,
+            "repin_cost_weight": 100,
+            "wire_color": "red",
+            "signal_hint": ""
+          },
+          {
+            "conductor_id": "H01-W2",
+            "terminals": [
+              {
+                "end_id": "A",
+                "cavity_id": "2",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              },
+              {
+                "end_id": "B",
+                "cavity_id": "2",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              }
+            ],
+            "awg": 22,
+            "rated_current_ma": 3000,
+            "length_mm": 200,
+            "repin_cost_weight": 100,
+            "wire_color": "blue",
+            "signal_hint": ""
+          },
+          {
+            "conductor_id": "H01-W3",
+            "terminals": [
+              {
+                "end_id": "A",
+                "cavity_id": "3",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              },
+              {
+                "end_id": "B",
+                "cavity_id": "3",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              }
+            ],
+            "awg": 22,
+            "rated_current_ma": 3000,
+            "length_mm": 200,
+            "repin_cost_weight": 100,
+            "wire_color": "green",
+            "signal_hint": ""
+          },
+          {
+            "conductor_id": "H01-W4",
+            "terminals": [
+              {
+                "end_id": "A",
+                "cavity_id": "4",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              },
+              {
+                "end_id": "B",
+                "cavity_id": "4",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              }
+            ],
+            "awg": 22,
+            "rated_current_ma": 3000,
+            "length_mm": 200,
+            "repin_cost_weight": 100,
+            "wire_color": "black",
+            "signal_hint": ""
+          }
+        ],
+        "source": "pintable/harnesses/H01.json / cases/case01_reuse.json 声明的样例库存线序",
+        "continuity_tier": "unmeasured",
+        "schema": "harness-inventory/2"
+      },
+      {
+        "harness_id": "H02",
+        "ends": [
+          {
+            "end_id": "A",
+            "housing_part": "XHP-4",
+            "keying_code": "XH-4",
+            "board_slot": "mainA",
+            "connector_ref": "J1",
+            "circuits": 4,
+            "notes": ""
+          },
+          {
+            "end_id": "B",
+            "housing_part": "XHP-4",
+            "keying_code": "XH-4",
+            "board_slot": "target",
+            "connector_ref": "J1",
+            "circuits": 4,
+            "notes": ""
+          }
+        ],
+        "conductors": [
+          {
+            "conductor_id": "H02-W1",
+            "terminals": [
+              {
+                "end_id": "A",
+                "cavity_id": "1",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              },
+              {
+                "end_id": "B",
+                "cavity_id": "1",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              }
+            ],
+            "awg": 22,
+            "rated_current_ma": 3000,
+            "length_mm": 200,
+            "repin_cost_weight": 100,
+            "wire_color": "red",
+            "signal_hint": ""
+          },
+          {
+            "conductor_id": "H02-W2",
+            "terminals": [
+              {
+                "end_id": "A",
+                "cavity_id": "2",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              },
+              {
+                "end_id": "B",
+                "cavity_id": "3",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              }
+            ],
+            "awg": 22,
+            "rated_current_ma": 3000,
+            "length_mm": 200,
+            "repin_cost_weight": 100,
+            "wire_color": "blue",
+            "signal_hint": ""
+          },
+          {
+            "conductor_id": "H02-W3",
+            "terminals": [
+              {
+                "end_id": "A",
+                "cavity_id": "3",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              },
+              {
+                "end_id": "B",
+                "cavity_id": "2",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              }
+            ],
+            "awg": 22,
+            "rated_current_ma": 3000,
+            "length_mm": 200,
+            "repin_cost_weight": 100,
+            "wire_color": "green",
+            "signal_hint": ""
+          },
+          {
+            "conductor_id": "H02-W4",
+            "terminals": [
+              {
+                "end_id": "A",
+                "cavity_id": "4",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              },
+              {
+                "end_id": "B",
+                "cavity_id": "4",
+                "connector_ref": "J1",
+                "crimp_part": "",
+                "parked": false
+              }
+            ],
+            "awg": 22,
+            "rated_current_ma": 3000,
+            "length_mm": 200,
+            "repin_cost_weight": 100,
+            "wire_color": "black",
+            "signal_hint": ""
+          }
+        ],
+        "source": "pintable/harnesses/H02.json / M1 的 1324 交叉线库存样例，物理孔号来自显式线序声明",
+        "continuity_tier": "unmeasured",
+        "schema": "harness-inventory/2"
+      }
+    ],
+    "protected_signals": [
+      "GND",
+      "PWR"
+    ],
+    "scope": "design_connectivity",
+    "continuity_measurements": [],
+    "evidence_tier": "eda_verified",
+    "trust_verified": true,
+    "schema": "harness-workspace/2"
+  },
+  "cases": {
+    "case01_reuse": {
+      "source_digest": "5e710c68f2982e533798919132bc0b764585e92eeb409f1e9b7085b767a59d33",
+      "order": {
+        "schema": "work-order/2",
+        "order_id": "case01_reuse",
+        "host_board_id": "mainA",
+        "targets": [
+          {
+            "board_id": "subB0",
+            "connector_ref": "J1",
+            "end_id": "B",
+            "requirement": "required",
+            "compat_group": "default",
+            "host_board_id": "mainA",
+            "host_connector_ref": "J1"
+          }
+        ],
+        "candidate_harnesses": [
+          "H01"
+        ],
+        "movable_ends": [],
+        "locks": [],
+        "protected_signals": [
+          "GND",
+          "PWR"
+        ],
+        "title": "旧线束沿用",
+        "raw_text": "库存线束 H01 现状为 A1→B1、A2→B2、A3→B3、A4→B4。本次只需连接子板 B0，现场不接受任何退针重插。"
+      },
+      "expected": {
+        "verdict": "PASS",
+        "moved_terminals": 0
+      }
+    },
+    "case02_repin": {
+      "source_digest": "08bd87ca931bfcca8281b65b8d1f136099e4d040930e85048836551e6cc36c62",
+      "order": {
+        "schema": "work-order/2",
+        "order_id": "case02_repin",
+        "host_board_id": "mainA",
+        "targets": [
+          {
+            "board_id": "subB1",
+            "connector_ref": "J1",
+            "end_id": "B",
+            "requirement": "required",
+            "compat_group": "default",
+            "host_board_id": "mainA",
+            "host_connector_ref": "J1"
+          }
+        ],
+        "candidate_harnesses": [
+          "H01"
+        ],
+        "movable_ends": [
+          "B"
+        ],
+        "locks": [
+          {
+            "kind": "physical",
+            "end_id": "B",
+            "connector_ref": "J1",
+            "cavities": [
+              "1",
+              "4"
+            ]
+          }
+        ],
+        "protected_signals": [
+          "GND",
+          "PWR"
+        ],
+        "title": "新版受限改针",
+        "raw_text": "子板改为 B1。H01 只能现场退子板端（B 端）的针，1、4 号端子锁定不得移动，主板端不动。要求适配 B1 并让改动的端子数最少。"
+      },
+      "expected": {
+        "verdict": "REPIN",
+        "moved_terminals": 2
+      }
+    },
+    "case03_unsat": {
+      "source_digest": "38d46f7f353026356783c1b6bb183455a0f5653a16f797d5bd3af715dbbe3089",
+      "order": {
+        "schema": "work-order/2",
+        "order_id": "case03_unsat",
+        "host_board_id": "mainA",
+        "targets": [
+          {
+            "board_id": "subB0",
+            "connector_ref": "J1",
+            "end_id": "B",
+            "requirement": "required",
+            "compat_group": "default",
+            "host_board_id": "mainA",
+            "host_connector_ref": "J1"
+          },
+          {
+            "board_id": "subB1",
+            "connector_ref": "J1",
+            "end_id": "B",
+            "requirement": "required",
+            "compat_group": "default",
+            "host_board_id": "mainA",
+            "host_connector_ref": "J1"
+          }
+        ],
+        "candidate_harnesses": [
+          "H01"
+        ],
+        "movable_ends": [],
+        "locks": [
+          {
+            "kind": "physical",
+            "end_id": "B",
+            "connector_ref": "J1",
+            "cavities": [
+              "1",
+              "2",
+              "3",
+              "4"
+            ]
+          }
+        ],
+        "protected_signals": [
+          "GND",
+          "PWR"
+        ],
+        "title": "两版共用冲突",
+        "raw_text": "同一根 H01 必须同时兼容子板 B0 和子板 B1，且现场不允许改线（端子全部锁定，主板端与子板端都不得退针）。"
+      },
+      "expected": {
+        "verdict": "UNSAT"
+      }
+    }
+  }
+}

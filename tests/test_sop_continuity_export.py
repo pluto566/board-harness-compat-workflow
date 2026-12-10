@@ -28,11 +28,11 @@ from harness.contracts import (
 )
 from harness.evidence import import_continuity_receipt, workspace_continuity_status
 from harness.io_utils import atomic_write_json, strict_json_object
-from harness.legacy_bridge import load_v1_case_order
+from cases.benchmarks.verified_eda import load_eda_case
 from harness.recheck import recheck_v2
 from harness.reporting import build_continuity_receipt_template, render_rework_sop_html
 from harness.solver import solve_v2
-from tests.test_reporting import _assert_valid_offline_html
+from tests._html_checks import _assert_valid_offline_html
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -262,7 +262,7 @@ class SopContinuityExportTests(unittest.TestCase):
     def test_cases_and_ysplice_valid_offline_html5_and_full_pair_coverage(self) -> None:
         cases_to_check: list[tuple[str, WorkspaceEvidenceV2, WorkOrderV2, SolveResultV2, object | None]] = []
         for case_path in ("cases/case01_reuse.json", "cases/case02_repin.json", "cases/case03_unsat.json"):
-            ws, order, _ = load_v1_case_order(case_path)
+            ws, order, _ = load_eda_case(case_path)
             res = solve_v2(ws, order)
             proof = recheck_v2(ws, order, res.primary_solution.candidate, res) if res.primary_solution else None
             cases_to_check.append((case_path, ws, order, res, proof))
@@ -300,7 +300,7 @@ class SopContinuityExportTests(unittest.TestCase):
                     self.assertEqual(html_text.count("Y分支"), 6)
 
     def test_embedded_template_escapes_script_breakout_and_line_separators(self) -> None:
-        ws, order, _ = load_v1_case_order("cases/case01_reuse.json")
+        ws, order, _ = load_eda_case("cases/case01_reuse.json")
         evil = "</script><script>alert('xss')</script>\u2028\u2029"
         evil_order = WorkOrderV2(
             order_id=f"ord-{evil}",
@@ -329,7 +329,7 @@ class SopContinuityExportTests(unittest.TestCase):
 
     def test_export_roundtrip_api_and_cli_upgrades_to_measured_and_failed(self) -> None:
         # 1. case01_reuse: direct API + CLI round-trip to measured, then fail / over-res / short to failed
-        ws1, ord1, _ = load_v1_case_order("cases/case01_reuse.json")
+        ws1, ord1, _ = load_eda_case("cases/case01_reuse.json")
         res1 = solve_v2(ws1, ord1)
         html1 = render_rework_sop_html(ws1, ord1, res1)
         tpl1_raw, _ = _extract_sop_scripts(html1)
@@ -390,7 +390,7 @@ class SopContinuityExportTests(unittest.TestCase):
                     self.assertEqual(cli_bad["continuity_status"], "failed")
 
         # 2. case02_repin (post-repin candidate topology) & power_ysplice_branch round-trip to measured
-        ws2, ord2, _ = load_v1_case_order("cases/case02_repin.json")
+        ws2, ord2, _ = load_eda_case("cases/case02_repin.json")
         res2 = solve_v2(ws2, ord2)
         html2 = render_rework_sop_html(ws2, ord2, res2)
         tpl2_raw, _ = _extract_sop_scripts(html2)

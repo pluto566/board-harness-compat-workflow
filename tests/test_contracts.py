@@ -1,4 +1,4 @@
-"""Unit tests for harness Stage A: io_utils, immutable contracts, and legacy bridge."""
+"""Unit tests for strict I/O and immutable V2 contracts."""
 
 from __future__ import annotations
 
@@ -12,9 +12,6 @@ from dataclasses import FrozenInstanceError
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-
-from harness.legacy.evidence import verify_evidence
-from harness.legacy.snapshot import DEVELOPMENT_SNAPSHOT_ID, ROOT, Issue
 
 from harness import (
     ACTION_TIER_REPIN_SINGLE_END,
@@ -59,11 +56,7 @@ from harness import (
     directory_lock,
     is_pid_alive,
     json_bytes,
-    load_v1_case_order,
-    load_v1_workspace,
     manifest_id,
-    project_v1_draft_order,
-    project_v1_evidence,
     sha256_bytes,
     strict_json_loads,
     strict_json_object,
@@ -444,120 +437,6 @@ class ContractsTests(unittest.TestCase):
             raw = canonical_json_str(obj.to_dict())
             self.assertEqual(strict_json_object(raw, type(obj).__name__), json.loads(raw))
         self.assertEqual(result.primary_solution, sol)
-
-
-class V1BridgeTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        v1 = verify_evidence()
-        if isinstance(v1, Issue):
-            raise AssertionError(v1)
-        cls.v1_evidence = v1
-
-    def test_m1_workspace_projection_is_lossless_and_zero_disk_io(self) -> None:
-        with patch.object(Path, "read_bytes", side_effect=AssertionError("project_v1_evidence must not touch disk")):
-            ws = project_v1_evidence(self.v1_evidence)
-
-        self.assertEqual(ws.snapshot_id, DEVELOPMENT_SNAPSHOT_ID)
-        self.assertEqual(ws.source, "development-snapshot/1")
-        self.assertEqual(ws.protected_signals, frozenset({"PWR", "GND"}))
-        self.assertEqual(set(ws.board_map()), {"mainA", "subB0", "subB1"})
-        self.assertEqual(set(ws.inventory_map()), {"H01", "H02"})
-        self.assertEqual(set(ws.connector_catalog_map()), {"B4B-XH-A", "XHP-4"})
-
-        # Check view projection fidelity
-        view = ws.find_view("B4B-XH-A", "mounting_surface", "boss_right", "left")
-        self.assertIsNotNone(view)
-        assert view is not None
-        self.assertEqual(view.cavity_order, ("4", "3", "2", "1"))
-        self.assertEqual(view.resolve_position(1), "4")
-        self.assertEqual(view.resolve_position(4), "1")
-        # Unverified views must NOT be fabricated
-        self.assertIsNone(ws.find_view("XHP-4", "wire_side", "boss_right", "left"))
-
-        # Check mainA vs subB0 vs subB1 electrical projection & provenance
-        main_j1 = ws.get_board("mainA").get_connector("J1")
-        sub0_j1 = ws.get_board("subB0").get_connector("J1")
-        sub1_j1 = ws.get_board("subB1").get_connector("J1")
-        self.assertTrue(main_j1.geometry_verified)
-        self.assertEqual(main_j1.pin_by_cavity("1").electrical.role, "source")  # type: ignore[union-attr]
-        self.assertEqual(main_j1.pin_by_cavity("1").electrical.voltage_nom_mv, 3300)  # type: ignore[union-attr]
-        self.assertEqual(sub0_j1.pin_by_cavity("2").electrical.role, "rx")  # type: ignore[union-attr]
-        self.assertEqual(sub1_j1.pin_by_cavity("2").electrical.role, "tx")  # type: ignore[union-attr]
-        self.assertEqual(sub1_j1.pin_by_cavity("3").electrical.role, "rx")  # type: ignore[union-attr]
-        self.assertIn("net_member", main_j1.pin_by_cavity("2").sources_dict)  # type: ignore[union-attr]
-        self.assertIn("power_role", main_j1.pin_by_cavity("1").sources_dict)  # type: ignore[union-attr]
-
-        # Check H01 and H02 conductors
-        h01 = ws.get_harness("H01")
-        h02 = ws.get_harness("H02")
-        self.assertEqual(
-            [(c.terminals_on_end("A")[0].cavity_id, c.terminals_on_end("B")[0].cavity_id) for c in h01.conductors],
-            [("1", "1"), ("2", "2"), ("3", "3"), ("4", "4")],
-        )
-        self.assertEqual(
-            [(c.terminals_on_end("A")[0].cavity_id, c.terminals_on_end("B")[0].cavity_id) for c in h02.conductors],
-            [("1", "1"), ("2", "3"), ("3", "2"), ("4", "4")],
-        )
-        self.assertEqual(h01.continuity_tier, "unmeasured")
-        # Full workspace serializes cleanly
-        self.assertEqual(strict_json_object(canonical_json_str(ws.to_dict()), "ws")["snapshot_id"], DEVELOPMENT_SNAPSHOT_ID)
-
-    def test_m2_snapshot_projection_when_present(self) -> None:
-        eda01 = ROOT / "runs/eda01"
-        if not (eda01 / "snapshot.json").is_file():
-            self.skipTest("runs/eda01 not present in workspace")
-        ws = load_v1_workspace(snapshot_path=eda01)
-        self.assertEqual(ws.source, "eda-run/1")
-        self.assertEqual(ws.get_board("mainA").source_adapter, "jlceda-v1-eda-run")
-        self.assertEqual(set(ws.board_map()), {"mainA", "subB0", "subB1"})
-
-    def test_legacy_cases_and_visual_lock_bridge(self) -> None:
-        ws1, ord1, exp1 = load_v1_case_order("cases/case01_reuse.json", self.v1_evidence)
-        self.assertEqual(ord1.candidate_harnesses, ("H01",))
-        self.assertEqual(ord1.required_board_ids, ("subB0",))
-        self.assertEqual(ord1.movable_ends, frozenset())
-        self.assertEqual(exp1["verdict"], "PASS")
-        self.assertEqual(ws1.snapshot_id, DEVELOPMENT_SNAPSHOT_ID)
-
-        _, ord2, exp2 = load_v1_case_order("cases/case02_repin.json", self.v1_evidence)
-        self.assertEqual(ord2.required_board_ids, ("subB1",))
-        self.assertEqual(ord2.movable_ends, frozenset({"B"}))
-        self.assertEqual(ord2.physical_locks_for_end("B"), frozenset({"1", "4"}))
-        self.assertEqual(exp2["moved_terminals"], 2)
-
-        _, ord3, exp3 = load_v1_case_order("cases/case03_unsat.json", self.v1_evidence)
-        self.assertEqual(ord3.required_board_ids, ("subB0", "subB1"))
-        self.assertEqual(exp3["verdict"], "UNSAT")
-
-        # Visual lock draft must remain kind="visual" with resolved_cavity, not duplicated as physical
-        visual_draft = {
-            "harness_id": "H01",
-            "required_boards": ["subB1"],
-            "movable_ends": ["B"],
-            "locks": [],
-            "max_moved": 2,
-            "visual_refs": [
-                {
-                    "end": "B",
-                    "part_number": "B4B-XH-A",
-                    "face": "mounting_surface",
-                    "key_orientation": "boss_right",
-                    "position_from_left": 1,
-                }
-            ],
-        }
-        v2_order = project_v1_draft_order(visual_draft, self.v1_evidence, order_id="T-VIS")
-        self.assertEqual(len(v2_order.locks), 1)
-        self.assertEqual(v2_order.locks[0].kind, "visual")
-        self.assertEqual(v2_order.locks[0].resolved_cavity, "4")
-        self.assertEqual(v2_order.physical_locks_for_end("B"), frozenset({"4"}))
-        self.assertEqual(v2_order.max_moved, 2)
-
-    def test_invalid_v1_snapshot_raises_confirmation_required_v2(self) -> None:
-        with self.assertRaises(ConfirmationRequiredV2) as ctx:
-            load_v1_workspace(trusted_id="0" * 64)
-        self.assertEqual(ctx.exception.issue.code, "UNAPPROVED_SNAPSHOT")
 
 
 if __name__ == "__main__":

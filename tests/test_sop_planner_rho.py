@@ -18,10 +18,10 @@ from harness.contracts import (
     SolveSolutionV2,
     TerminalRef,
 )
-from harness.legacy_bridge import load_v1_case_order
+from cases.benchmarks.verified_eda import load_eda_case
 from harness.reporting import plan_rework_steps, render_rework_sop_html
 from harness.reporting.sop_planner import ReworkStep
-from tests.test_reporting import _assert_valid_offline_html
+from tests._html_checks import _assert_valid_offline_html
 
 _PURE_CYCLE_PAT = re.compile(r"(^CYCLE-|\b\d+-cycle\b)", re.IGNORECASE)
 
@@ -151,7 +151,7 @@ class SopPlannerRhoAndMultiCrimpTests(unittest.TestCase):
                 )
                 self.assertEqual(max_t, 1)
 
-        ws, order, _ = load_v1_case_order("cases/case02_repin.json")
+        ws, order, _ = load_eda_case("cases/case02_repin.json")
         cand = CandidateWiringV2(ws.snapshot_id, "H_RHO", after_topo, tuple(moves), order.order_id)
         sol = SolveSolutionV2(1, "H_RHO", "REPIN", ACTION_TIER_REPIN_SINGLE_END, 300, 3, 1, cand, tuple(moves))
         res = SolveResultV2("REPIN", ws.snapshot_id, order.order_id, solutions=(sol,))

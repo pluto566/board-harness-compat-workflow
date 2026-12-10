@@ -5,7 +5,8 @@
 ## 首版范围（M1 基线）
 
 - 一块主板 A、两版子板 B0/B1，每张工单指定一根四芯 3.3 V UART 直连线束。样例库存有 H01（1234）和 H02（1324）。
-- 首版冻结基线（现位于 `harness/legacy/`，回归测试位于 `tests/legacy/`，命令行通过 `python -B -m harness legacy ...` 或 `python -B -m harness.legacy ...` 调用）只做**低压、逐导体直连、端点功能可离散验证**的线束，不覆盖协议层/电气层结论。
+- 首版冻结基线的范围是**低压、逐导体直连、端点功能可离散验证**的线束。
+- 在 Git 提交 `74e3ba0` 的独立检出目录运行本页历史命令。带录制引擎指纹的回放使用各节指定的归档源码。当前 V2 通过 `python -B -m harness benchmark` 认证三个冻结工程案例和五个合成场景。
 - 导出脚本分工：`tools/export_board.js` 为 M1/M2 冻结基线专用的 `board-export/1` 单页单 PCB 导出脚本；现行多页多 PCB 导出使用 `tools/export_board_v2.js`（`board-export/2`，详见 [V2 架构与使用手册](v2-architecture.md)）。
 - 模型只负责理解工单、定位待核对信息；连通判定、版本兼容、端子移动计数全部由程序算，并用独立针表复核（模型不参与电气真值判定）。
 

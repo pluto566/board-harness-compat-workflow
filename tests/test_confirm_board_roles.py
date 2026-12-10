@@ -19,7 +19,7 @@ from harness.contracts import BoardArtifactV2
 from harness.evidence import init_workspace_scaffold, load_workspace_manifest
 from harness.evidence.role_confirm import confirm_board_roles
 from harness.io_utils import ConfirmationRequiredV2, strict_json_object
-from harness.legacy_bridge import load_v1_workspace
+from cases.benchmarks.verified_eda import load_eda_workspace
 from harness.mcp_server import serve_stdio
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -306,7 +306,7 @@ class ConfirmBoardRolesAndCrossRefDiffTests(unittest.TestCase):
             self.assertIn("[ROLES READY]", p_txt.stdout)
 
     def test_diff_boards_cross_connector_ref_passthrough_cli_and_mcp(self) -> None:
-        ws = load_v1_workspace()
+        ws = load_eda_workspace()
         sub0, sub1 = ws.get_board("subB0"), ws.get_board("subB1")
         sub0_j1, sub1_j1 = sub0.get_connector("J1"), sub1.get_connector("J1")
         sub0_j3 = replace(sub0_j1, connector_ref="J3", pins=tuple(replace(p, connector_ref="J3") for p in sub0_j1.pins))
