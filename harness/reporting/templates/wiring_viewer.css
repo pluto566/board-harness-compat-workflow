@@ -90,6 +90,7 @@ body {
 .b-warn { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-border); }
 .b-synth { background: var(--synth-bg); color: var(--synth-fg); border-color: var(--synth-border); }
 .b-neutral { background: var(--bg-track); color: var(--text-secondary); border-color: var(--border); }
+.badge[hidden] { display: none; }
 
 .toolbar {
   background: var(--bg-subtle);

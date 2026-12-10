@@ -52,11 +52,11 @@ def render_wiring_viewer_html(
 
     rc = payload["recheck"]
     if rc is None:
-        rc_label, rc_cls = "recheck: NOT_RUN", "b-warn"
+        rc_label, rc_cls = "改后复核 NOT_RUN", "b-warn"
     elif rc["passed"]:
-        rc_label, rc_cls = f"recheck: VERIFIED (nets={rc['merged_net_count']}, S0={rc['s0_findings_count']})", "b-pass"
+        rc_label, rc_cls = f"改后复核 VERIFIED (nets={rc['merged_net_count']}, 改后 S0={rc['s0_findings_count']})", "b-pass"
     else:
-        rc_label, rc_cls = f"recheck: FAILED (S0={rc['s0_findings_count']})", "b-unsat"
+        rc_label, rc_cls = f"改后复核 FAILED (改后 S0={rc['s0_findings_count']})", "b-unsat"
 
     board_opts = "".join(
         f'<option value="{esc(tb["board_id"])}"{" selected" if tb["board_id"] == payload["default_target_board"] else ""}>'

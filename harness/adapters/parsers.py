@@ -199,6 +199,15 @@ def _validate_role_row(row: Mapping[str, Any], loc: str) -> None:
                 loc,
                 f"角色表存在未确认占位 {col}=TODO，请人工核对补全后再加载",
             )
+    protocol = str(row.get("protocol") or "").strip()
+    role = str(row.get("role") or "").strip().lower()
+    if protocol and protocol.upper() != "PWR" and role in {"source", "sink"}:
+        raise ConfirmationRequiredV2(
+            "ROLE_DIRECTION_INVALID",
+            loc,
+            f"非 PWR 信号（protocol={protocol}）不支持 role={role}；"
+            "请使用 out/in（或 tx/rx），source/sink 仅用于电源轨",
+        )
 
 
 def parse_role_table(role_source: Path | Mapping[str, Any] | None) -> dict[str, Any]:

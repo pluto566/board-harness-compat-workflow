@@ -215,6 +215,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_ca.add_argument("--series", required=True, help="连接器系列名")
     p_ca.add_argument("--gender", required=True, choices=("header", "housing", "plug", "receptacle"), help="公母/形态")
     p_ca.add_argument("--circuits", required=True, type=int, help="电气回路/针数")
+    p_ca.add_argument(
+        "--mechanical-pad", action="append", default=[], type=int,
+        help="机械/固定焊盘编号（可重复，如 --mechanical-pad 5 --mechanical-pad 6；不计入 circuits）",
+    )
     p_ca.add_argument("--rows", default=1, type=int, help="排数（默认 1）")
     p_ca.add_argument("--pitch-um", default=None, type=int, help="节距（微米 um）")
     p_ca.add_argument("--pitch-mm", default=None, type=float, help="节距（毫米 mm）")
@@ -300,6 +304,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_mcp.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_mcp.set_defaults(handler=_cmd_mcp)
+
+    p_md = sub.add_parser("mcp-doctor", help="MCP 协议、工具清单与安全边界自检（等价 mcp --doctor）")
+    p_md.add_argument("--json", action="store_true", help="输出结构化 JSON")
+    p_md.set_defaults(handler=_cmd_mcp, doctor=True, print_config=None)
 
     # 10. export-jlceda
     p_exp = sub.add_parser("export-jlceda", help="一键无头导出嘉立创 EDA Pro 工程（.epro2 / .eprj3）为 V2 证据包")

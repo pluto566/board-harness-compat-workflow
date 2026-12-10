@@ -43,6 +43,7 @@ def _cmd_catalog(args: argparse.Namespace) -> int:
             series=args.series,
             gender=args.gender,
             circuits=args.circuits,
+            mechanical_pads=args.mechanical_pad,
             rows=args.rows,
             pitch_um=args.pitch_um,
             pitch_mm=args.pitch_mm,

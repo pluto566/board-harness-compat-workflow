@@ -264,8 +264,15 @@ def build_board_artifact(
                 series_comps = ()
 
             if override:
-                exp_net = override.get("expected_net") or override.get("net")
-                if exp_net and net_name != "NC" and exp_net != net_name and f"{item.designator}.{cavity_id}" in roles["by_pin"]:
+                exp_net = override.get("expected_net") or override.get("net") or override.get("net_name")
+                role_keys = (f"{item.designator}.{cavity_id}", f"{item.designator}.{pin.pin_number}")
+                if (
+                    exp_net
+                    and net_name != "NC"
+                    and exp_net != net_name
+                    and not (_GND_NET_RE.match(str(exp_net)) and _GND_NET_RE.match(net_name))
+                    and any(key in roles["by_pin"] for key in role_keys)
+                ):
                     raise ConfirmationRequiredV2(
                         "ENDPOINT_NET",
                         f"{graph.board_id}.{item.designator}.{cavity_id}",

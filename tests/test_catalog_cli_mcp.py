@@ -163,6 +163,18 @@ class CLIMCPIntegrationAndDoctorFallbackTests(unittest.TestCase):
         self.assertIn("smoke:confirm_board_roles_write_protection", names)
         self.assertIn("smoke:confirm_board_roles_no_auto_approve", names)
 
+    def test_cli_mcp_doctor_alias_runs_same_22_checks(self) -> None:
+        import io
+
+        buf = io.StringIO()
+        with patch("sys.stdout", buf):
+            rc = cli_main(["mcp-doctor", "--json"])
+        self.assertEqual(rc, EXIT_OK)
+        payload = json.loads(buf.getvalue())
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["total_checks"], 22)
+        self.assertEqual(payload["passed_count"], 22)
+
 
 if __name__ == "__main__":
     unittest.main()

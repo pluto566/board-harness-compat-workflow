@@ -82,6 +82,28 @@
     return [null, "J1"];
   }
 
+  function findingCodes(haz) {
+    return Array.from(new Set((haz.findings || []).map(f => f.code).filter(Boolean)));
+  }
+
+  function unverifiedGeometryEnds(rightEnds, singleTarget) {
+    const out = [];
+    rightEnds.forEach(e => {
+      const [bid, cref] = resolveEndBoard(e.end_id, singleTarget);
+      const conn = bid && DATA.boards[bid] ? DATA.boards[bid].connectors[cref] : null;
+      if (conn && conn.geometry_verified === false) out.push(bid + "." + cref);
+    });
+    return out;
+  }
+
+  function setMechBadge(labels, show) {
+    const badge = document.getElementById("mech-badge");
+    if (!badge) return;
+    badge.hidden = !show || !labels.length;
+    if (badge.hidden) { badge.textContent = ""; return; }
+    badge.textContent = "仅电气通过 · 机械未验证（geometry_verified=false）: " + labels.join(", ");
+  }
+
   function renderBanner(sol, rightEnds, singleTarget) {
     const el = document.getElementById("hazard-banner");
     const hState = state.mode === "before" ? "before" : "after";
@@ -95,17 +117,34 @@
       if (haz) {
         if (rank[haz.max_severity] > rank[worst]) worst = haz.max_severity;
         if (haz.max_severity !== "SAFE") {
+          const codes = findingCodes(haz);
+          const kind = codes.length ? codes.join(" / ") : haz.hazard_class;
           const detail = (haz.findings || []).map(f => "[" + f.severity + ":" + f.code + "] " + f.message).join("；");
-          msgs.push(bid + " (" + haz.max_severity + " " + haz.hazard_class + ")" + (detail ? ": " + detail : ""));
+          msgs.push(bid + " (" + haz.max_severity + " " + kind + ")" + (detail ? ": " + detail : ""));
         }
       }
     });
     if (DATA.unsat && state.mode !== "before") {
       msgs.unshift("UNSAT 冲突: " + DATA.unsat.reason);
-      if (worst === "SAFE") worst = "S1";
+      let beforeWorst = null;
+      rightEnds.forEach(e => {
+        const [bid] = resolveEndBoard(e.end_id, singleTarget);
+        if (!bid) return;
+        const beforeHaz = DATA.hazards[sol.harness_id + "|" + bid + "|before"];
+        if (beforeHaz && (beforeWorst === null || rank[beforeHaz.max_severity] > rank[beforeWorst])) {
+          beforeWorst = beforeHaz.max_severity;
+        }
+      });
+      worst = (beforeWorst === null || beforeWorst === "SAFE") ? "UNSAT" : beforeWorst;
+    }
+    const geometryUnverified = unverifiedGeometryEnds(rightEnds, singleTarget);
+    const electricalClear = worst === "SAFE";
+    setMechBadge(geometryUnverified, electricalClear);
+    if (electricalClear && geometryUnverified.length) {
+      msgs.push("仅电气通过 · 机械未验证（geometry_verified=false）: " + geometryUnverified.join(", "));
     }
     el.className = "hazard-strip show " + (
-      worst === "S0" ? "hazard-s0" : worst === "S1" ? "hazard-s1" : worst === "S2" ? "hazard-s2" : "hazard-safe"
+      worst === "S0" || worst === "UNSAT" ? "hazard-s0" : worst === "S1" ? "hazard-s1" : worst === "S2" ? "hazard-s2" : "hazard-safe"
     );
     if (msgs.length) {
       el.innerHTML = "<strong>[" + esc(worst) + " 危害/冲突提示]</strong> " + esc(msgs.join(" ｜ "));
@@ -243,8 +282,10 @@
 
         const titleX = hx + hw / 2.0;
         const bLbl = bid ? (bid + "." + cref) : (e.board_slot || eid);
+        const boardPart = bconn && bconn.part_number ? bconn.part_number : "-";
+        const harnessPart = e.housing_part || "-";
         out.push(`<text data-role="conn-title" data-end="${esc(eid)}" x="${titleX.toFixed(1)}" y="${(hy - 40).toFixed(1)}" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">端 ${esc(eid)} · ${esc(bLbl)}</text>`);
-        out.push(`<text data-role="conn-subtitle" data-end="${esc(eid)}" x="${titleX.toFixed(1)}" y="${(hy - 22).toFixed(1)}" text-anchor="middle" font-size="11" fill="#475569">${esc(e.housing_part)} (${esc(sp ? sp.pitch_text : "-")})${mirrored ? " [镜像]" : ""}</text>`);
+        out.push(`<text data-role="conn-subtitle" data-end="${esc(eid)}" x="${titleX.toFixed(1)}" y="${(hy - 22).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="#475569">板端: ${esc(trunc(boardPart, 20))} ｜ 线束端: ${esc(trunc(harnessPart, 20))} (${esc(sp ? sp.pitch_text : "-")})${mirrored ? " [镜像]" : ""}</text>`);
         out.push(`<rect data-role="housing-body" data-end="${esc(eid)}" x="${hx}" y="${hy.toFixed(1)}" width="${hw}" height="${hBox.toFixed(1)}" rx="10" fill="#ffffff" stroke="#1e293b" stroke-width="2"/>`);
         out.push(`<rect x="${hx + 4}" y="${(hy + 4).toFixed(1)}" width="${hw - 8}" height="${(hBox - 8).toFixed(1)}" rx="7" fill="#f8fafc" stroke="#e6ecf2" stroke-width="1"/>`);
         const bossY = mirrored ? (hy + hBox - 2) : (hy - 6);
@@ -581,8 +622,9 @@
     const rc = DATA.recheck;
     if (!rc) return `<h3>独立复核证明</h3><p class="drawer-hint">未执行独立复核。</p>`;
     return `<h3>独立复核与认知诚实摘要</h3>` + kvTable([
-      ["复核状态", rc.passed ? "PASSED (独立并查集+证书核验通过)" : "FAILED"],
-      ["合并网络 / S0-S2", `nets=${rc.merged_net_count} ｜ S0=${rc.s0_findings_count}, S1=${rc.s1_findings_count}, S2=${rc.s2_findings_count}`],
+      ["复核状态", rc.passed ? "PASSED (改后候选线序独立并查集+证书核验通过)" : "FAILED (改后候选线序复核未通过)"],
+      ["改后合并网络 / S0-S2", `nets=${rc.merged_net_count} ｜ 改后 S0=${rc.s0_findings_count}, S1=${rc.s1_findings_count}, S2=${rc.s2_findings_count}`],
+      ["复核口径", "以上计数仅针对改后候选线序；改前 S0/S1 危害见 Before 视图与危害矩阵，不因改后 S0=0 而消失"],
       ["对偶 / Hall 证书", `dual=${rc.dual_verified} ｜ hall=${rc.hall_verified}`],
       ["证据等级 / 通断", `<code>${esc(DATA.workspace.evidence_tier)}</code> ｜ <code>${esc(DATA.workspace.continuity_status)}</code>`],
       ["摘要说明", esc(rc.detail || "-")]

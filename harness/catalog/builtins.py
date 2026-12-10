@@ -202,6 +202,8 @@ def build_builtin_specs() -> list[ConnectorSpec]:
             header_aliases=(
                 f"JST_XH_{header_pn}", f"CONN-TH_{header_pn}", f"XH-{n}A", f"XH-{n}AW",
                 f"S{n}B-XH-A", f"CONN-TH_{n}P-P2.50_{header_pn}",
+                f"B{n}B-XH-A-G", f"B{n}B-XH-A-BK", f"B{n}B-XH-A(LF)(SN)",
+                f"CONN-TH_{n}P-P2.50_{header_pn}-G",
             ),
             housing_aliases=(f"JST_XH_{housing_pn}",),
             rated_voltage_mv=250000, rated_current_ma=3000,
@@ -254,6 +256,7 @@ def build_builtin_specs() -> list[ConnectorSpec]:
                 f"CONN-SMD_{n}P-P1.00_{header_pn}-LF-SN", f"CONN-SMD_{header_pn}-LF-SN",
                 f"CONN-SMD_{n}P-P1.00_MEGASTAR_ZX-SH1.0-{n}PWT",
                 f"CONN-SMD_{n}P-P1.00_HX-1.0-{n}P-WT",
+                f"WAFER-SH1.0-{n}PWB", f"WAFER-SH1.0-{n}PWZ", f"CONN-SMD_{n}P-P1.00_SH",
                 f"JST_SH_{header_pn}_1x{code}-1MP_P1.00mm_Horizontal",
                 *lcsc_extra,
             ),
@@ -283,6 +286,27 @@ def build_builtin_specs() -> list[ConnectorSpec]:
             header_citations=("Molex Micro-Fit 3.0 Product Spec PS-43045",),
             housing_citations=("Molex Micro-Fit 3.0 Receptacle 43025",),
         ))
+
+    # 3b. KF128 5.0 mm screw terminal blocks (2P/3P board side, unkeyed)
+    for n in (2, 3):
+        kf128_pn = f"KF128-5.0-{n}P"
+        specs.append(
+            ConnectorSpec(
+                part_number=kf128_pn, manufacturer="Generic", series="KF128",
+                gender="header", mounting="tht_vertical", pitch_um=5000, rows=1, circuits=n,
+                cavities=_single_row_cavities(n, 5000, pin1_on_right=False, rated_current_ma=10000, min_awg=14, max_awg=22),
+                keying=KeyingSpec(f"KF128-{n}", "symmetric_unkeyed", False, False, True, ()),
+                mating_parts=(kf128_pn,),  # 螺钉端子直接压线，无独立线端胶壳
+                footprint_aliases=(
+                    f"KF128-{n}P", f"KF128-5.0-{n}P", f"WJ128-5.0-{n}P",
+                    f"CONN-TH_{n}P-P5.00_{kf128_pn}",
+                    f"TerminalBlock_KF128-5.0-{n}P",
+                ),
+                rated_voltage_mv=300000, rated_current_ma=10000,
+                evidence_tier="datasheet_verified",
+                citations=("KF128 5.0mm PCB Screw Terminal Block Spec (300V/10A, 5.0mm pitch)",),
+            )
+        )
 
     # 4. IDC Shrouded Box Headers & Sockets (2x5, 2x10, 2x20, 2.54 mm pitch)
     for cols in (5, 10, 20):

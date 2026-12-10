@@ -162,6 +162,7 @@ def register_connector_spec(
     mating_series: Sequence[str] = (), mating_parts: Sequence[str] = (), terminal_parts: Sequence[str] = (),
     footprint_aliases: Sequence[str] = (), lcsc_part: str | None = None, citations: Sequence[str] = (),
     cavities: Sequence[dict[str, Any] | CavitySpec] | None = None,
+    mechanical_pads: Sequence[int] = (),
     views: Sequence[dict[str, Any] | ViewTransform] | None = None,
     workspace_path: Path | str | None = None,
 ) -> dict[str, Any]:
@@ -180,6 +181,25 @@ def register_connector_spec(
     eff_mounting = str(mounting).strip() if mounting else ("cable_free" if clean_gender == "housing" else "tht_vertical")
 
     parsed_cavities = _parse_cavities(cavities, rated_current_ma) if cavities else _default_cavities(rows, circuits, resolved_pitch, rated_current_ma)
+    if mechanical_pads:
+        pad_ids: list[str] = []
+        for idx, pad in enumerate(mechanical_pads):
+            if not is_exact_int(pad) or pad < 1:
+                raise ValueError(f"mechanical_pads[{idx}] 必须为正整数，收到 {pad!r}")
+            pad_ids.append(str(pad))
+        if len(set(pad_ids)) != len(pad_ids):
+            raise ValueError(f"mechanical_pads 存在重复编号: {pad_ids}")
+        existing_ids = {c.cavity_id for c in parsed_cavities}
+        conflicts = [cid for cid in pad_ids if cid in existing_ids]
+        if conflicts:
+            raise ValueError(f"mechanical_pads 与已有腔位编号冲突: {conflicts}")
+        parsed_cavities = parsed_cavities + tuple(
+            CavitySpec(
+                cavity_id=cid, default_pad=cid, row=1, col=len(parsed_cavities) + idx + 1,
+                rated_current_ma=0, min_awg=22, max_awg=30, max_crimps=0, mechanical_only=True,
+            )
+            for idx, cid in enumerate(pad_ids)
+        )
     electrical_ids = {c.cavity_id for c in parsed_cavities if not c.mechanical_only}
     if len(electrical_ids) != circuits:
         raise ValueError(f"电气孔位数 ({len(electrical_ids)}) 与 circuits ({circuits}) 不一致")
