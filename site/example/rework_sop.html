@@ -1,0 +1,1990 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>现场改针作业指导书 — case02_repin</title>
+<style>
+:root {
+  --bg-canvas: #f3f5f8;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f8fafc;
+  --bg-track: #eef2f6;
+  --border: #d8e0ea;
+  --border-subtle: #e6ecf2;
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-tint: #eff6ff;
+  --accent-border: #bfdbfe;
+  --pass-fg: #166534;
+  --pass-bg: #ecfdf5;
+  --pass-border: #86efac;
+  --repin-fg: #1e40af;
+  --repin-bg: #eff6ff;
+  --repin-border: #93c5fd;
+  --warn-fg: #92400e;
+  --warn-bg: #fffbeb;
+  --warn-border: #fcd34d;
+  --s1-fg: #9a3412;
+  --s1-bg: #fff7ed;
+  --s1-border: #fb923c;
+  --unsat-fg: #991b1b;
+  --unsat-bg: #fef2f2;
+  --unsat-border: #fca5a5;
+  --unsat-strong: #dc2626;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  margin: 0;
+  padding: 24px 16px;
+  line-height: 1.55;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.sheet {
+  max-width: 1180px;
+  margin: 0 auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 28px 36px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.04);
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  border-bottom: 2px solid var(--text-primary);
+  padding-bottom: 16px;
+  margin-bottom: 20px;
+}
+
+h1 {
+  margin: 0 0 6px 0;
+  font-size: 20px;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+h2 {
+  font-size: 15px;
+  line-height: 1.4;
+  margin: 0 0 12px 0;
+  color: var(--text-primary);
+  border-left: 3px solid var(--accent);
+  padding-left: 10px;
+}
+
+h3 {
+  font-size: 14px;
+  line-height: 1.4;
+  margin: 14px 0 8px 0;
+  color: var(--text-primary);
+}
+
+.meta {
+  font-size: 13px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1.25;
+  border: 1px solid transparent;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.badge-pass {
+  background: var(--pass-bg);
+  color: var(--pass-fg);
+  border: 1.5px solid var(--pass-fg);
+}
+
+.badge-repin {
+  background: var(--repin-bg);
+  color: var(--repin-fg);
+  border: 1.5px solid var(--repin-fg);
+}
+
+.badge-unsat {
+  background: var(--unsat-bg);
+  color: var(--unsat-fg);
+  border: 2px double var(--unsat-strong);
+}
+
+.badge-warn {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  border: 1.5px dashed var(--warn-fg);
+}
+
+.badge-info {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border-color: var(--border);
+}
+
+section {
+  margin: 0 0 22px 0;
+  page-break-inside: avoid;
+}
+
+/* Clean borderless document sections separated by subtle horizontal rules */
+.card {
+  border: none;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+  padding: 20px 0 0 0;
+  background: transparent;
+}
+
+header + .card {
+  border-top: none;
+  padding-top: 2px;
+}
+
+.stop-box,
+.hazard-box,
+.prohibit-box,
+.warn-box {
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+}
+
+.stop-box {
+  border: 3px double var(--unsat-strong);
+  border-left: 6px solid #b91c1c;
+  background: var(--unsat-bg);
+  color: #7f1d1d;
+}
+
+.hazard-box {
+  border: 1.5px dashed var(--unsat-strong);
+  border-left: 6px solid var(--unsat-strong);
+  background: #fff5f5;
+  color: var(--text-primary);
+}
+
+.prohibit-box {
+  border: 3px double #b91c1c;
+  border-left: 6px solid var(--unsat-fg);
+  background: var(--unsat-bg);
+  color: var(--text-primary);
+}
+
+.warn-box {
+  border: 1px solid var(--warn-border);
+  border-left: 5px solid #d97706;
+  background: var(--warn-bg);
+  color: #78350f;
+}
+
+.stop-box h2,
+.hazard-box h2,
+.prohibit-box h2 {
+  border-left: none;
+  padding-left: 0;
+  color: var(--unsat-fg);
+}
+
+.warn-box h2,
+.warn-box h3 {
+  border-left: none;
+  padding-left: 0;
+  color: var(--warn-fg);
+  margin-top: 0;
+}
+
+.stop-box p,
+.prohibit-box p,
+.warn-box p {
+  margin: 6px 0;
+}
+
+.stop-box ol,
+.warn-box ul {
+  margin: 8px 0 0 0;
+  padding-left: 20px;
+}
+
+.hall-proof {
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid var(--unsat-border);
+  border-radius: var(--radius-sm);
+  color: var(--unsat-fg);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hall-proof h3 {
+  margin: 0 0 6px 0;
+  color: var(--unsat-fg);
+  font-size: 13px;
+}
+
+.hall-proof ul {
+  margin: 6px 0 0 0;
+  padding-left: 18px;
+}
+
+.hall-proof li + li {
+  margin-top: 4px;
+}
+
+.awg-warn-banner {
+  margin: 10px 0 12px 0;
+  font-size: 13px;
+}
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin-top: 8px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  border: 1px solid var(--border);
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background: var(--bg-track);
+  color: var(--text-primary);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+code {
+  font-family: var(--font-mono);
+  background: var(--bg-track);
+  color: var(--text-primary);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sev {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.sev-s0 {
+  background: var(--unsat-strong);
+  color: #ffffff;
+  border: 2px solid #7f1d1d;
+}
+
+.sev-s1 {
+  background: var(--s1-bg);
+  color: var(--s1-fg);
+  border: 1px solid var(--s1-border);
+}
+
+.sev-s2 {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  border: 1px solid var(--warn-border);
+}
+
+.phase-extract_to_temp td {
+  background: #fffbeb;
+}
+
+.phase-move_to_vacant td {
+  background: #eff6ff;
+}
+
+.phase-insert_from_temp td {
+  background: #ecfdf5;
+}
+
+.view-pair {
+  margin-top: 14px;
+  padding: 14px 16px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.view-pair h3 {
+  margin-top: 0;
+}
+
+.svg-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+  margin-top: 10px;
+}
+
+.mini-view-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+.chk {
+  white-space: nowrap;
+  text-align: center;
+  font-weight: 600;
+}
+
+.blank {
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.muted {
+  color: var(--text-muted);
+  margin: 4px 0;
+  font-size: 13px;
+}
+
+.pass-note {
+  padding: 12px 14px;
+  background: var(--pass-bg);
+  border: 1px solid var(--pass-border);
+  border-left: 4px solid var(--pass-fg);
+  border-radius: var(--radius-sm);
+  color: var(--pass-fg);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.tag {
+  display: inline-block;
+  background: var(--repin-bg);
+  color: var(--repin-fg);
+  border: 1px solid var(--repin-border);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.signoff {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 2px dashed var(--border);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.section-head-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.section-head-row h2 {
+  margin-bottom: 6px;
+}
+
+.step-progress {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--repin-fg);
+  background: linear-gradient(90deg, #dbeafe var(--step-pct, 0%), var(--bg-track) var(--step-pct, 0%));
+  border: 1px solid var(--accent-border);
+  padding: 4px 12px;
+  border-radius: 999px;
+  transition: color 160ms var(--ease-out), border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+}
+
+.step-progress:empty {
+  display: none;
+}
+
+.step-progress.is-complete {
+  color: var(--pass-fg);
+  background: var(--pass-bg);
+  border-color: var(--pass-border);
+}
+
+.sop-check,
+.post-check {
+  width: 16px;
+  height: 16px;
+  accent-color: #16a34a;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+tr[data-step-row] td,
+tr[data-pair-idx] td {
+  transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+}
+
+.row-done td {
+  background: var(--pass-bg) !important;
+  color: var(--pass-fg);
+}
+
+.row-pass td {
+  background: var(--pass-bg);
+}
+
+.row-pass td:first-child {
+  box-shadow: inset 5px 0 0 var(--pass-fg);
+}
+
+.row-fail td {
+  background: var(--unsat-bg);
+  border-style: dashed;
+}
+
+.row-fail td:first-child {
+  box-shadow: inset 5px 0 0 var(--unsat-strong);
+}
+
+tr.row-fail[data-step-row] td:first-child {
+  box-shadow: inset 5px 0 0 var(--unsat-strong);
+}
+
+.receipt-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 10px 0 12px 0;
+  padding: 14px 16px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.rc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.rc-field-inline {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.rc-field-inline .rc-input {
+  min-width: 0;
+  flex: 1;
+}
+
+.rc-input,
+.pair-res,
+.rc-textarea {
+  font-family: inherit;
+  font-size: 13px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  width: 100%;
+  transition: border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out), background-color 160ms var(--ease-out);
+}
+
+.rc-input,
+.pair-res {
+  min-height: 36px;
+}
+
+.rc-input:focus,
+.pair-res:focus,
+.rc-textarea:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.14);
+}
+
+.sop-check:focus-visible,
+.post-check:focus-visible,
+.btn:focus-visible,
+.btn-mini:focus-visible,
+.pair-judge:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.input-invalid {
+  border-color: var(--unsat-strong) !important;
+  background: var(--unsat-bg) !important;
+}
+
+.field-err {
+  color: var(--unsat-fg);
+  font-size: 13px;
+  margin-top: 2px;
+  min-height: 0;
+}
+
+.res-td {
+  min-width: 136px;
+}
+
+.res-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pair-res {
+  width: 88px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.res-unit {
+  font-size: 13px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.judge-td {
+  white-space: nowrap;
+}
+
+.judge-seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-surface);
+}
+
+.judge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  min-height: 34px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+}
+
+.judge-pass {
+  border-right: 1px solid var(--border);
+}
+
+.judge-pill input {
+  margin: 0;
+  cursor: pointer;
+}
+
+.judge-pass:has(input:checked) {
+  background: var(--pass-bg);
+  color: var(--pass-fg);
+  border: 2px solid var(--pass-fg);
+}
+
+.judge-fail:has(input:checked) {
+  background: var(--unsat-bg);
+  color: var(--unsat-fg);
+  border: 2px dashed var(--unsat-strong);
+}
+
+.recrimp-bom-box,
+.recrimp-step-banner {
+  margin: 12px 0;
+}
+
+.lcsc-bom-box,
+.csv-paste-panel {
+  margin: 12px 0;
+  padding: 12px 14px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.lcsc-bom-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lcsc-bom-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lcsc-bom-text {
+  font-family: var(--font-mono);
+}
+
+.csv-paste-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.csv-paste-row .rc-textarea {
+  flex: 1 1 280px;
+}
+
+.fault-panel {
+  margin-top: 14px;
+  padding: 14px 16px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: 10px;
+}
+
+.fault-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.fault-inputs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.short-adder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.short-adder .rc-input {
+  width: 88px;
+}
+
+.short-pairs-list {
+  margin: 4px 0 0 0;
+  padding-left: 20px;
+  font-size: 13px;
+  color: var(--unsat-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.receipt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: 14px;
+}
+
+.btn {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  min-height: 36px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent-hover);
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(29, 78, 216, 0.2);
+}
+
+.btn-primary:hover {
+  background: var(--accent-hover);
+}
+
+.btn-secondary:hover {
+  background: var(--bg-subtle);
+  border-color: #94a3b8;
+}
+
+.btn-mini {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out);
+}
+
+.rc-field-inline .btn-mini,
+.short-adder .btn-mini {
+  min-height: 36px;
+}
+
+.btn-mini:hover {
+  background: var(--bg-track);
+  border-color: #94a3b8;
+}
+
+.rc-feedback {
+  display: none;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rc-feedback.show {
+  display: block;
+}
+
+.rc-feedback.ok {
+  background: var(--pass-bg);
+  border: 1px solid var(--pass-border);
+  color: var(--pass-fg);
+}
+
+.rc-feedback.err {
+  background: var(--unsat-bg);
+  border: 1px solid var(--unsat-border);
+  color: var(--unsat-fg);
+}
+
+.rc-feedback.info {
+  background: var(--repin-bg);
+  border: 1px solid var(--repin-border);
+  color: var(--repin-fg);
+}
+
+.rc-preview {
+  margin-top: 12px;
+  font-size: 13px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  background: var(--bg-subtle);
+}
+
+.rc-preview summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+#rc-json-preview {
+  width: 100%;
+  margin-top: 8px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.45;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.post-check-list {
+  list-style: none;
+  padding-left: 0;
+  margin: 14px 0 0 0;
+  display: grid;
+  gap: 6px;
+}
+
+.post-chk-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: 13px;
+  transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+}
+
+.post-chk-item:hover {
+  background: var(--bg-subtle);
+}
+
+.post-chk-item.item-done {
+  background: var(--pass-bg);
+  color: var(--pass-fg);
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  body {
+    padding: 8px;
+  }
+
+  .sheet {
+    padding: 16px 14px;
+  }
+
+  header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .badges {
+    justify-content: flex-start;
+  }
+
+  .signoff {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  body {
+    background: #ffffff;
+    padding: 0;
+  }
+
+  .sheet {
+    border: none;
+    box-shadow: none;
+    padding: 8px;
+    max-width: 100%;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .table-wrap {
+    overflow: visible;
+  }
+
+  section.card {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  h2,
+  h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  .view-pair,
+  .stop-box,
+  .hazard-box,
+  .prohibit-box,
+  .warn-box,
+  .signoff,
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .mini-view-svg {
+    box-shadow: none;
+  }
+
+  .receipt-meta-grid,
+  .fault-panel,
+  .view-pair {
+    background: #ffffff;
+    border-color: #cbd5e1;
+  }
+
+  .rc-input,
+  .pair-res,
+  .rc-textarea {
+    border: none;
+    border-bottom: 1px solid #64748b;
+    border-radius: 0;
+    padding: 1px 2px;
+    min-height: 0;
+    background: transparent;
+    outline: none;
+    box-shadow: none;
+  }
+
+  .judge-seg {
+    border: none;
+  }
+
+  .judge-pill {
+    border: none;
+    padding: 0 4px;
+    min-height: 0;
+  }
+}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header>
+    <div>
+      <h1>现场改针作业指导书（Rework SOP）</h1>
+      <div class="meta">工单：<code>case02_repin</code> — 新版受限改针 ｜ 线束：<code>H01</code> ｜ 快照：<code>33ae0025eebf19aa</code></div>
+    </div>
+    <div class="badges">
+      <span class="badge badge-repin">判定: REPIN</span>
+      <span class="badge badge-info">证据: eda_verified</span>
+      <span class="badge badge-warn" data-continuity-status="unmeasured">通断: unmeasured</span>
+      <span class="badge badge-info">复核: PASSED</span>
+    </div>
+  </header>
+
+  
+  
+  <section class="hazard-box"><h2>1. 改前误插高危警示（严禁未改针直接上电试插）</h2><div class="table-wrap"><table><thead><tr><th>等级</th><th>线束</th><th>目标板卡</th><th>分类</th><th>根因说明</th></tr></thead><tbody><tr><td><span class='sev sev-s1'>S1</span></td><td><code>H01</code></td><td><code>subB1.J1</code></td><td><code>SIGNAL_CONTENTION</code></td><td>[S1:PUSH_PULL_CONTENTION] 多个推挽输出端互顶冲突: [&#x27;mainA.MAIN_TX&#x27;, &#x27;subB1.SUB_TX&#x27;]; [S2:PROTOCOL_ROLE_MISMATCH] UART 端点角色不互补: [&#x27;tx&#x27;, &#x27;tx&#x27;]; [S2:PROTOCOL_ROLE_MISMATCH] UART 端点角色不互补: [&#x27;rx&#x27;, &#x27;rx&#x27;]</td></tr></tbody></table></div></section>
+
+  <section class="card">
+    <h2>2. 料号与线规清单（BOM）</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>端别</th><th>胶壳料号</th><th>厂商/系列</th><th>间距</th><th>排×芯</th><th>防呆键位</th><th>对配板端座</th><th>压接端子料号</th><th>额定电流</th></tr></thead>
+      <tbody><tr><td><code>A</code></td><td><code>XHP-4</code></td><td>JST / XH</td><td>2.50 mm</td><td>1x4 (4p)</td><td><code>XH-4</code> (boss_right)</td><td><code>B4B-XH-A</code></td><td><code>SXH-001T-P0.6</code></td><td>3000 mA</td></tr><tr><td><code>B</code></td><td><code>XHP-4</code></td><td>JST / XH</td><td>2.50 mm</td><td>1x4 (4p)</td><td><code>XH-4</code> (boss_right)</td><td><code>B4B-XH-A</code></td><td><code>SXH-001T-P0.6</code></td><td>3000 mA</td></tr></tbody>
+    </table></div>
+    <h3>导线规格</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>导线号</th><th>拓扑</th><th>线色</th><th>线规</th><th>载流</th><th>线长</th><th>目标端头连接</th></tr></thead>
+      <tbody><tr><td><code>H01-W1</code></td><td>P2P</td><td>red</td><td>22 AWG</td><td>3000 mA</td><td>200 mm</td><td><code>A:1 -&gt; B:1</code></td></tr><tr><td><code>H01-W2</code></td><td>P2P</td><td>blue</td><td>22 AWG</td><td>3000 mA</td><td>200 mm</td><td><code>A:2 -&gt; B:3</code></td></tr><tr><td><code>H01-W3</code></td><td>P2P</td><td>green</td><td>22 AWG</td><td>3000 mA</td><td>200 mm</td><td><code>A:3 -&gt; B:2</code></td></tr><tr><td><code>H01-W4</code></td><td>P2P</td><td>black</td><td>22 AWG</td><td>3000 mA</td><td>200 mm</td><td><code>A:4 -&gt; B:4</code></td></tr></tbody>
+    </table></div>
+    
+    <div class="lcsc-bom-box"><div class="lcsc-bom-head"><strong>立创商城料号清单（离线可复制）</strong><div class="lcsc-bom-actions no-print"><button type="button" class="btn btn-secondary" id="btn-copy-lcsc-bom">一键复制立创商城料号清单</button><span id="lcsc-copy-feedback" class="muted" role="status" aria-live="polite"></span></div></div><textarea id="lcsc-bom-text" class="rc-textarea lcsc-bom-text" readonly rows="2">端A | 压接端子 | 型号:SXH-001T-P0.6 | LCSC:-
+端B | 压接端子 | 型号:SXH-001T-P0.6 | LCSC:-</textarea></div>
+  </section>
+
+  <section class="card">
+    <h2>3. 双视角物理读针基准（插合面 vs 线侧，防镜像插反）</h2>
+    <p class="muted">退插作业面向【线侧 / 导线进入面】，孔序与【插合面】左右镜像；红色矩形标示防呆凸台/缺口方位，黄色底标示 No.1 基准脚。</p>
+    <div class='view-pair'><h3>端别 <code>A</code> — <code>XHP-4</code></h3><p class='muted'>插合面出处：derived_from_cavities ｜ 线侧出处：derived_mirror_of(derived_from_cavities)</p><div class='svg-row'><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 94" width="360" height="94" class="mini-view-svg"><rect x="2" y="2" width="356" height="90" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/><text x="10" y="18" font-size="11" font-weight="700" fill="#0f172a">端 A 插合面 (Mating Face)</text><text x="350" y="18" text-anchor="end" font-size="10" fill="#475569">Key: boss_right</text><rect x="108.0" y="34" width="144" height="36" rx="4" fill="#ffffff" stroke="#334155" stroke-width="1.5"/><rect x="230.0" y="28" width="14" height="5" rx="1" fill="#dc2626"/><rect x="114.0" y="40" width="30" height="24" rx="3" fill="#f1f5f9" stroke="#64748b" stroke-width="1"/><text x="129.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">4</text><rect x="148.0" y="40" width="30" height="24" rx="3" fill="#f1f5f9" stroke="#64748b" stroke-width="1"/><text x="163.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">3</text><rect x="182.0" y="40" width="30" height="24" rx="3" fill="#f1f5f9" stroke="#64748b" stroke-width="1"/><text x="197.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">2</text><rect x="216.0" y="40" width="30" height="24" rx="3" fill="#fef3c7" stroke="#d97706" stroke-width="1"/><text x="231.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">1</text><text x="180.0" y="86" text-anchor="middle" font-size="9.5" fill="#475569" data-role="reading-direction">← 读针方向 (右→左，1 脚在右侧)</text></svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 94" width="360" height="94" class="mini-view-svg"><rect x="2" y="2" width="356" height="90" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/><text x="10" y="18" font-size="11" font-weight="700" fill="#0f172a">端 A 线侧 / 退针视角 (Wire Side)</text><text x="350" y="18" text-anchor="end" font-size="10" fill="#475569">Key: boss_right</text><rect x="108.0" y="34" width="144" height="36" rx="4" fill="#ffffff" stroke="#334155" stroke-width="1.5"/><rect x="116.0" y="28" width="14" height="5" rx="1" fill="#dc2626"/><rect x="114.0" y="40" width="30" height="24" rx="3" fill="#fef3c7" stroke="#d97706" stroke-width="1"/><text x="129.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">1</text><rect x="148.0" y="40" width="30" height="24" rx="3" fill="#f1f5f9" stroke="#64748b" stroke-width="1"/><text x="163.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">2</text><rect x="182.0" y="40" width="30" height="24" rx="3" fill="#f1f5f9" stroke="#64748b" stroke-width="1"/><text x="197.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">3</text><rect x="216.0" y="40" width="30" height="24" rx="3" fill="#f1f5f9" stroke="#64748b" stroke-width="1"/><text x="231.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">4</text><text x="180.0" y="86" text-anchor="middle" font-size="9.5" fill="#475569" data-role="reading-direction">→ 线侧镜像读针方向 (左→右，1 脚在左侧)</text></svg></div></div><div class='view-pair'><h3>端别 <code>B</code> — <code>XHP-4</code></h3><p class='muted'>插合面出处：derived_from_cavities ｜ 线侧出处：derived_mirror_of(derived_from_cavities)</p><div class='svg-row'><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 94" width="360" height="94" class="mini-view-svg"><rect x="2" y="2" width="356" height="90" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/><text x="10" y="18" font-size="11" font-weight="700" fill="#0f172a">端 B 插合面 (Mating Face)</text><text x="350" y="18" text-anchor="end" font-size="10" fill="#475569">Key: boss_right</text><rect x="108.0" y="34" width="144" height="36" rx="4" fill="#ffffff" stroke="#334155" stroke-width="1.5"/><rect x="230.0" y="28" width="14" height="5" rx="1" fill="#dc2626"/><rect x="114.0" y="40" width="30" height="24" rx="3" fill="#f1f5f9" stroke="#64748b" stroke-width="1"/><text x="129.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">4</text><rect x="148.0" y="40" width="30" height="24" rx="3" fill="#f1f5f9" stroke="#64748b" stroke-width="1"/><text x="163.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">3</text><rect x="182.0" y="40" width="30" height="24" rx="3" fill="#f1f5f9" stroke="#64748b" stroke-width="1"/><text x="197.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">2</text><rect x="216.0" y="40" width="30" height="24" rx="3" fill="#fef3c7" stroke="#d97706" stroke-width="1"/><text x="231.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">1</text><text x="180.0" y="86" text-anchor="middle" font-size="9.5" fill="#475569" data-role="reading-direction">← 读针方向 (右→左，1 脚在右侧)</text></svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 94" width="360" height="94" class="mini-view-svg"><rect x="2" y="2" width="356" height="90" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/><text x="10" y="18" font-size="11" font-weight="700" fill="#0f172a">端 B 线侧 / 退针视角 (Wire Side)</text><text x="350" y="18" text-anchor="end" font-size="10" fill="#475569">Key: boss_right</text><rect x="108.0" y="34" width="144" height="36" rx="4" fill="#ffffff" stroke="#334155" stroke-width="1.5"/><rect x="116.0" y="28" width="14" height="5" rx="1" fill="#dc2626"/><rect x="114.0" y="40" width="30" height="24" rx="3" fill="#fef3c7" stroke="#d97706" stroke-width="1"/><text x="129.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">1</text><rect x="148.0" y="40" width="30" height="24" rx="3" fill="#f1f5f9" stroke="#64748b" stroke-width="1"/><text x="163.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">2</text><rect x="182.0" y="40" width="30" height="24" rx="3" fill="#f1f5f9" stroke="#64748b" stroke-width="1"/><text x="197.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">3</text><rect x="216.0" y="40" width="30" height="24" rx="3" fill="#f1f5f9" stroke="#64748b" stroke-width="1"/><text x="231.0" y="55.5" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">4</text><text x="180.0" y="86" text-anchor="middle" font-size="9.5" fill="#475569" data-role="reading-direction">→ 线侧镜像读针方向 (左→右，1 脚在左侧)</text></svg></div></div>
+  </section>
+
+  <section class="prohibit-box"><h2>4. 锁定孔与电源/地禁动红框区（DO NOT TOUCH）</h2><p>以下孔位属于工单锁定、防错空孔或受保护 PWR/GND，严禁拔动或误插：</p><div class="table-wrap"><table><thead><tr><th>端别</th><th>物理孔号</th><th>禁动类别</th><th>依据与说明</th></tr></thead><tbody><tr><td><code>A</code></td><td><strong><code>1</code></strong></td><td>受保护电源/地 (PWR)</td><td>mainA.J1:1 [3V3 / 3.3V (3300 mV)] 严禁误拔</td></tr><tr><td><code>A</code></td><td><strong><code>4</code></strong></td><td>受保护电源/地 (GND)</td><td>mainA.J1:4 [GND / 0V (0 mV)] 严禁误拔</td></tr><tr><td><code>B</code></td><td><strong><code>1</code></strong></td><td>受保护电源/地 (PWR)</td><td>subB1.J1:1 [3V3 / 3.3V (3300 mV)] 严禁误拔</td></tr><tr><td><code>B</code></td><td><strong><code>1</code></strong></td><td>物理锁孔 (LOCKED)</td><td>cases\case02_repin.json</td></tr><tr><td><code>B</code></td><td><strong><code>4</code></strong></td><td>受保护电源/地 (GND)</td><td>subB1.J1:4 [GND / 0V (0 mV)] 严禁误拔</td></tr><tr><td><code>B</code></td><td><strong><code>4</code></strong></td><td>物理锁孔 (LOCKED)</td><td>cases\case02_repin.json</td></tr></tbody></table></div></section>
+
+  <section class="card">
+    <div class="section-head-row">
+      <h2>5. 防错退插作业步序（置换环自动分解为“先退暂存→依次回插”）</h2>
+      <span class="step-progress no-print" id="step-progress"></span>
+    </div>
+    <div class="table-wrap"><table><thead><tr><th>步序</th><th>完成</th><th>端别</th><th>环/链分组</th><th>阶段</th><th>导线</th><th>线规 / 压接端子</th><th>源孔</th><th>目标孔</th><th>防错检查要点</th></tr></thead><tbody><tr class='phase-extract_to_temp' data-step-row='1'><td><strong>1</strong></td><td class='chk'><input type='checkbox' class='sop-check step-check' data-step='1' aria-label='完成步序 1'></td><td><code>B</code></td><td><code>CYCLE-1 (2-cycle)</code></td><td>1. 退至暂存位</td><td><code>H01-W2</code> (blue)</td><td><code>AWG22 / SXH-001T-P0.6</code></td><td><code>2</code></td><td><strong><code>TEMP_PARK</code></strong></td><td>置换环破环：先将 H01-W2 退至绝缘暂存位并挂标签，空出 B:2</td></tr><tr class='phase-move_to_vacant' data-step-row='2'><td><strong>2</strong></td><td class='chk'><input type='checkbox' class='sop-check step-check' data-step='2' aria-label='完成步序 2'></td><td><code>B</code></td><td><code>CYCLE-1 (2-cycle)</code></td><td>2. 移入空孔</td><td><code>H01-W3</code> (green)</td><td><code>AWG22 / SXH-001T-P0.6</code></td><td><code>3</code></td><td><strong><code>2</code></strong></td><td>直接移入刚腾空的 B:2，插到位后轻拉复核自锁</td></tr><tr class='phase-insert_from_temp' data-step-row='3'><td><strong>3</strong></td><td class='chk'><input type='checkbox' class='sop-check step-check' data-step='3' aria-label='完成步序 3'></td><td><code>B</code></td><td><code>CYCLE-1 (2-cycle)</code></td><td>3. 暂存回插</td><td><code>H01-W2</code> (blue)</td><td><code>AWG22 / SXH-001T-P0.6</code></td><td><code>TEMP_PARK</code></td><td><strong><code>3</code></strong></td><td>核对暂存标签 H01-W2 后插入刚腾空的 B:3，轻拉复核自锁</td></tr></tbody></table></div>
+  </section>
+
+  <section class="card" id="continuity-section">
+    <div class="section-head-row">
+      <h2>6. 台架断电通断实测点检表（配套回执模板 <code>continuity_receipt_template.json</code>）</h2>
+      <span class="badge badge-warn no-print" id="rc-summary-badge">PASS: 0 / 4</span>
+    </div>
+    <div class="receipt-meta-grid">
+      <label class="rc-field"><span>实测编号 (measurement_id)</span><input type="text" id="rc-measurement-id" class="rc-input" value="meas-case02_repin-H01-PENDING"></label>
+      <label class="rc-field"><span>测量时间 UTC (measured_at)</span><div class="rc-field-inline"><input type="text" id="rc-measured-at" class="rc-input" value="YYYY-MM-DDTHH:MM:SSZ" placeholder="YYYY-MM-DDTHH:MM:SSZ"><button type="button" class="btn-mini no-print" id="btn-utc-now">当前UTC</button></div></label>
+      <label class="rc-field"><span>操作员 (operator)</span><input type="text" id="rc-operator" class="rc-input" value="" placeholder="必填：姓名/工号"></label>
+      <label class="rc-field"><span>万用表/夹具 (instrument)</span><input type="text" id="rc-instrument" class="rc-input" value="" placeholder="必填：仪表型号/编号"></label>
+      <label class="rc-field"><span>最大导通阈值 (m&Omega;)</span><input type="text" inputmode="numeric" id="rc-max-res" class="rc-input" value="500"><span class="field-err no-print" id="rc-max-res-err"></span></label>
+    </div>
+    <div class="csv-paste-panel no-print"><label class="rc-field"><span>粘贴 CSV/制表符阻值表（支持 <code>W1,85</code>、<code>A:1\tB:2\t120</code> 或 <code>1,95</code>，自动填值并判定 PASS/FAIL）</span><div class="csv-paste-row"><textarea id="rc-paste-csv" class="rc-textarea" rows="3" placeholder="粘贴万用表导出的多行阻值，如：
+W1,85
+A:2&#9;B:3&#9;120"></textarea><button type="button" class="btn btn-secondary" id="btn-apply-csv-res">解析填入阻值</button></div></label></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>#</th><th>导线</th><th>线色</th><th>A 端孔位</th><th>B/分支端孔位</th><th>信号提示</th><th>实测阻值</th><th>判定</th></tr></thead>
+      <tbody><tr data-pair-idx='0'><td>1</td><td><code>H01-W1</code></td><td>red</td><td><code>A:1</code></td><td><code>B:1</code></td><td>-</td><td class='res-td'><div class='res-wrap'><input type='text' inputmode='numeric' class='pair-res' data-pair-idx='0' placeholder='整数 mΩ' aria-label='实测阻值 H01-W1 A:1'><span class='res-unit'>m&Omega;</span></div><div class='field-err no-print' data-pair-err='0'></div></td><td class='chk judge-td'><div class='judge-seg'><label class='judge-pill judge-pass'><input type='radio' name='pair-judge-0' value='pass' class='pair-judge' data-pair-idx='0'> ✓ PASS</label><label class='judge-pill judge-fail'><input type='radio' name='pair-judge-0' value='fail' class='pair-judge' data-pair-idx='0'> ✕ FAIL</label></div></td></tr><tr data-pair-idx='1'><td>2</td><td><code>H01-W2</code></td><td>blue</td><td><code>A:2</code></td><td><code>B:3</code></td><td>-</td><td class='res-td'><div class='res-wrap'><input type='text' inputmode='numeric' class='pair-res' data-pair-idx='1' placeholder='整数 mΩ' aria-label='实测阻值 H01-W2 A:2'><span class='res-unit'>m&Omega;</span></div><div class='field-err no-print' data-pair-err='1'></div></td><td class='chk judge-td'><div class='judge-seg'><label class='judge-pill judge-pass'><input type='radio' name='pair-judge-1' value='pass' class='pair-judge' data-pair-idx='1'> ✓ PASS</label><label class='judge-pill judge-fail'><input type='radio' name='pair-judge-1' value='fail' class='pair-judge' data-pair-idx='1'> ✕ FAIL</label></div></td></tr><tr data-pair-idx='2'><td>3</td><td><code>H01-W3</code></td><td>green</td><td><code>A:3</code></td><td><code>B:2</code></td><td>-</td><td class='res-td'><div class='res-wrap'><input type='text' inputmode='numeric' class='pair-res' data-pair-idx='2' placeholder='整数 mΩ' aria-label='实测阻值 H01-W3 A:3'><span class='res-unit'>m&Omega;</span></div><div class='field-err no-print' data-pair-err='2'></div></td><td class='chk judge-td'><div class='judge-seg'><label class='judge-pill judge-pass'><input type='radio' name='pair-judge-2' value='pass' class='pair-judge' data-pair-idx='2'> ✓ PASS</label><label class='judge-pill judge-fail'><input type='radio' name='pair-judge-2' value='fail' class='pair-judge' data-pair-idx='2'> ✕ FAIL</label></div></td></tr><tr data-pair-idx='3'><td>4</td><td><code>H01-W4</code></td><td>black</td><td><code>A:4</code></td><td><code>B:4</code></td><td>-</td><td class='res-td'><div class='res-wrap'><input type='text' inputmode='numeric' class='pair-res' data-pair-idx='3' placeholder='整数 mΩ' aria-label='实测阻值 H01-W4 A:4'><span class='res-unit'>m&Omega;</span></div><div class='field-err no-print' data-pair-err='3'></div></td><td class='chk judge-td'><div class='judge-seg'><label class='judge-pill judge-pass'><input type='radio' name='pair-judge-3' value='pass' class='pair-judge' data-pair-idx='3'> ✓ PASS</label><label class='judge-pill judge-fail'><input type='radio' name='pair-judge-3' value='fail' class='pair-judge' data-pair-idx='3'> ✕ FAIL</label></div></td></tr></tbody>
+    </table></div>
+    <div class="fault-panel">
+      <div class="fault-summary-row">
+        <div><strong>自动汇总断路/超阻值 (open_faults)：</strong><span id="rc-auto-open-list" class="muted">无</span></div>
+      </div>
+      <div class="fault-inputs-grid no-print">
+        <label class="rc-field"><span>补充开路故障记录 (open_faults，每行一条)</span><textarea id="rc-extra-open-faults" class="rc-textarea" rows="2" placeholder="可选：补充额外开路/接触不良记录"></textarea></label>
+        <label class="rc-field"><span>短路故障记录 (short_faults，每行一条)</span><textarea id="rc-short-faults" class="rc-textarea" rows="2" placeholder="可选：记录未声明短路或异常导通"></textarea></label>
+      </div>
+      <div class="short-adder no-print">
+        <span>异常短路端子对：</span>
+        <input type="text" id="short-pair-end-a" class="rc-input" placeholder="端A (如A)">
+        <input type="text" id="short-pair-cav-a" class="rc-input" placeholder="孔A (如1)">
+        <span>&harr;</span>
+        <input type="text" id="short-pair-end-b" class="rc-input" placeholder="端B (如B)">
+        <input type="text" id="short-pair-cav-b" class="rc-input" placeholder="孔B (如2)">
+        <input type="text" inputmode="numeric" id="short-pair-res" class="rc-input" placeholder="阻值mΩ">
+        <button type="button" class="btn-mini" id="btn-add-short-pair">+ 添加短路端子对</button>
+      </div>
+      <ul id="short-pairs-list" class="short-pairs-list"></ul>
+    </div>
+    <div class="receipt-actions no-print">
+      <button type="button" class="btn btn-secondary" id="btn-mark-all-pass">全部标为 PASS</button>
+      <button type="button" class="btn btn-primary" id="btn-export-receipt">一键导出导通回执 JSON (continuity-receipt/1)</button>
+      <button type="button" class="btn btn-secondary" id="btn-copy-receipt">复制 JSON</button>
+      <button type="button" class="btn btn-secondary" id="btn-reset-draft">重置暂存</button>
+    </div>
+    <div id="rc-feedback" class="rc-feedback no-print" role="status" aria-live="polite"></div>
+    <details id="rc-preview-details" class="rc-preview no-print">
+      <summary>查看生成的 continuity-receipt/1 JSON 与回导命令</summary>
+      <p class="muted">回导命令：<code>python -B -m harness workspace import-continuity &lt;导出的json路径&gt; --candidate candidate.json</code></p>
+      <textarea id="rc-json-preview" readonly rows="8"></textarea>
+    </details>
+    <ul class="post-check-list">
+      <li><label class="post-chk-item"><input type="checkbox" class="post-check" data-post-idx="0"> <span>全部 PWR 对 GND 绝缘阻值 &gt; 1 M&Omega;（严防短路）</span></label></li>
+      <li><label class="post-chk-item"><input type="checkbox" class="post-check" data-post-idx="1"> <span>全部锁定空孔目视为空且无异物</span></label></li>
+      <li><label class="post-chk-item"><input type="checkbox" class="post-check" data-post-idx="2"> <span>相邻孔位间无串丝短路，并将实测结果导出为 <code>continuity-receipt/1</code> 回执 JSON 回导入系统</span></label></li>
+    </ul>
+  </section>
+
+  <footer class="signoff">
+    <div>操作员签字：______________</div>
+    <div>质检员复核：______________</div>
+    <div>万用表/夹具编号：__________</div>
+    <div>日期：____-__-__</div>
+  </footer>
+</div>
+<script type="application/json" id="continuity-receipt-template">{"schema":"continuity-receipt/1","measurement_id":"meas-case02_repin-H01-PENDING","harness_id":"H01","snapshot_id":"33ae0025eebf19aa9d28f5ba29377215409f2b29e692ab085542e78626f2baa2","order_id":"case02_repin","verdict":"REPIN","measured_at":"YYYY-MM-DDTHH:MM:SSZ","operator":"","instrument":"","max_resistance_mohm":500,"all_passed":false,"open_faults":[],"short_faults":[],"source":"bench_continuity_receipt_template","pairs":[{"end_a":"A","cavity_a":"1","end_b":"B","cavity_b":"1","passed":false,"resistance_mohm":null,"conductor_id":"H01-W1","wire_color":"red","signal_hint":""},{"end_a":"A","cavity_a":"2","end_b":"B","cavity_b":"3","passed":false,"resistance_mohm":null,"conductor_id":"H01-W2","wire_color":"blue","signal_hint":""},{"end_a":"A","cavity_a":"3","end_b":"B","cavity_b":"2","passed":false,"resistance_mohm":null,"conductor_id":"H01-W3","wire_color":"green","signal_hint":""},{"end_a":"A","cavity_a":"4","end_b":"B","cavity_b":"4","passed":false,"resistance_mohm":null,"conductor_id":"H01-W4","wire_color":"black","signal_hint":""}],"expected_checks":[{"conductor_id":"H01-W1","wire_color":"red","awg":22,"signal_hint":"","is_branch_splice":false,"end_a":"A","cavity_a":"1","end_b":"B","cavity_b":"1","max_resistance_mohm":500,"measured_resistance_mohm":null,"pass":null},{"conductor_id":"H01-W2","wire_color":"blue","awg":22,"signal_hint":"","is_branch_splice":false,"end_a":"A","cavity_a":"2","end_b":"B","cavity_b":"3","max_resistance_mohm":500,"measured_resistance_mohm":null,"pass":null},{"conductor_id":"H01-W3","wire_color":"green","awg":22,"signal_hint":"","is_branch_splice":false,"end_a":"A","cavity_a":"3","end_b":"B","cavity_b":"2","max_resistance_mohm":500,"measured_resistance_mohm":null,"pass":null},{"conductor_id":"H01-W4","wire_color":"black","awg":22,"signal_hint":"","is_branch_splice":false,"end_a":"A","cavity_a":"4","end_b":"B","cavity_b":"4","max_resistance_mohm":500,"measured_resistance_mohm":null,"pass":null}],"instructions":"断电脱板状态下，使用万用表蜂鸣/低阻档逐项测量 pairs 导通阻值（整数 mΩ）并将 passed 置为 true，同时核验 PWR-GND 及相邻孔位绝缘阻值 > 1 MΩ；填写 operator、instrument、measured_at 后直接回导入工作区。"}</script>
+<script>
+(function() {
+  "use strict";
+
+  var tplEl = document.getElementById("continuity-receipt-template");
+  if (!tplEl) {
+    return;
+  }
+
+  var TEMPLATE;
+  try {
+    TEMPLATE = JSON.parse(tplEl.textContent || "{}");
+  } catch (err) {
+    return;
+  }
+
+  var extraShortPairs = [];
+  var DRAFT_KEY = "harness_sop_draft_v1:" + String(TEMPLATE.order_id || "") + ":" + String(TEMPLATE.snapshot_id || "");
+
+  function readDraft() {
+    try {
+      if (!window.localStorage) return null;
+      var raw = window.localStorage.getItem(DRAFT_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function saveDraft() {
+    try {
+      if (!window.localStorage) return;
+      var stepChecks = {};
+      document.querySelectorAll(".step-check").forEach(function(chk) {
+        stepChecks[chk.getAttribute("data-step") || ""] = Boolean(chk.checked);
+      });
+      var postChecks = {};
+      document.querySelectorAll(".post-check").forEach(function(chk) {
+        postChecks[chk.getAttribute("data-post-idx") || ""] = Boolean(chk.checked);
+      });
+      var pairRes = {};
+      document.querySelectorAll(".pair-res").forEach(function(inp) {
+        pairRes[inp.getAttribute("data-pair-idx") || ""] = String(inp.value || "");
+      });
+      var pairJudge = {};
+      document.querySelectorAll(".pair-judge:checked").forEach(function(r) {
+        pairJudge[r.getAttribute("data-pair-idx") || ""] = String(r.value || "");
+      });
+      var payload = {
+        stepChecks: stepChecks,
+        postChecks: postChecks,
+        measurement_id: byId("rc-measurement-id") ? byId("rc-measurement-id").value : "",
+        measured_at: byId("rc-measured-at") ? byId("rc-measured-at").value : "",
+        operator: byId("rc-operator") ? byId("rc-operator").value : "",
+        instrument: byId("rc-instrument") ? byId("rc-instrument").value : "",
+        max_res: byId("rc-max-res") ? byId("rc-max-res").value : "",
+        extraOpen: byId("rc-extra-open-faults") ? byId("rc-extra-open-faults").value : "",
+        shortFaults: byId("rc-short-faults") ? byId("rc-short-faults").value : "",
+        pairRes: pairRes,
+        pairJudge: pairJudge,
+        extraShortPairs: extraShortPairs
+      };
+      window.localStorage.setItem(DRAFT_KEY, JSON.stringify(payload));
+    } catch (err) {
+      // Ignore storage errors under restricted file:// or sandboxed origins.
+    }
+  }
+
+  function applyDraft(draft) {
+    if (!draft || typeof draft !== "object") return;
+    if (draft.stepChecks && typeof draft.stepChecks === "object") {
+      document.querySelectorAll(".step-check").forEach(function(chk) {
+        var k = chk.getAttribute("data-step") || "";
+        if (Object.prototype.hasOwnProperty.call(draft.stepChecks, k)) {
+          chk.checked = Boolean(draft.stepChecks[k]);
+        }
+      });
+    }
+    if (draft.postChecks && typeof draft.postChecks === "object") {
+      document.querySelectorAll(".post-check").forEach(function(chk) {
+        var k = chk.getAttribute("data-post-idx") || "";
+        if (Object.prototype.hasOwnProperty.call(draft.postChecks, k)) {
+          chk.checked = Boolean(draft.postChecks[k]);
+        }
+      });
+    }
+    var fieldMap = [
+      ["rc-measurement-id", "measurement_id"],
+      ["rc-measured-at", "measured_at"],
+      ["rc-operator", "operator"],
+      ["rc-instrument", "instrument"],
+      ["rc-max-res", "max_res"],
+      ["rc-extra-open-faults", "extraOpen"],
+      ["rc-short-faults", "shortFaults"]
+    ];
+    fieldMap.forEach(function(pair) {
+      var el = byId(pair[0]);
+      if (el && typeof draft[pair[1]] === "string") {
+        el.value = draft[pair[1]];
+      }
+    });
+    if (draft.pairRes && typeof draft.pairRes === "object") {
+      document.querySelectorAll(".pair-res").forEach(function(inp) {
+        var k = inp.getAttribute("data-pair-idx") || "";
+        if (Object.prototype.hasOwnProperty.call(draft.pairRes, k)) {
+          inp.value = String(draft.pairRes[k] || "");
+        }
+      });
+    }
+    if (draft.pairJudge && typeof draft.pairJudge === "object") {
+      Object.keys(draft.pairJudge).forEach(function(k) {
+        var val = draft.pairJudge[k];
+        if (val === "pass" || val === "fail") {
+          var r = document.querySelector('.pair-judge[data-pair-idx="' + k + '"][value="' + val + '"]');
+          if (r) r.checked = true;
+        }
+      });
+    }
+    if (Array.isArray(draft.extraShortPairs)) {
+      extraShortPairs = draft.extraShortPairs.filter(function(sp) {
+        return sp && sp.end_a && sp.cavity_a && sp.end_b && sp.cavity_b;
+      });
+    }
+  }
+
+  function byId(id) {
+    return document.getElementById(id);
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function utcNowIso() {
+    return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  }
+
+  function parseStrictNonNegInt(raw) {
+    var s = String(raw == null ? "" : raw).trim();
+    if (!s) {
+      return { empty: true, ok: true, value: null };
+    }
+    if (!/^\d+$/.test(s)) {
+      return { empty: false, ok: false, value: null };
+    }
+    var n = Number(s);
+    if (!Number.isSafeInteger(n) || n < 0) {
+      return { empty: false, ok: false, value: null };
+    }
+    return { empty: false, ok: true, value: n };
+  }
+
+  function splitLines(raw) {
+    return String(raw || "")
+      .split(/\r?\n/)
+      .map(function(line) { return line.trim(); })
+      .filter(function(line) { return line.length > 0; });
+  }
+
+  function pairLookupKey(cid, ea, ca, eb, cb) {
+    return [cid || "", ea || "", ca || "", eb || "", cb || ""].join("|");
+  }
+
+  function formatShortLabel(sp) {
+    var suffix = sp.resistance_mohm !== null ? " (" + sp.resistance_mohm + " m\u03A9)" : "";
+    return sp.end_a + "." + sp.cavity_a + "\u2194" + sp.end_b + "." + sp.cavity_b + "\uff08\u672a\u58f0\u660e\u77ed\u8def\u5bfc\u901a" + suffix + "\uff09";
+  }
+
+  function getMaxResInfo() {
+    var el = byId("rc-max-res");
+    var parsed = parseStrictNonNegInt(el ? el.value : "");
+    if (parsed.empty || !parsed.ok) {
+      return { ok: false, value: Number(TEMPLATE.max_resistance_mohm) || 500 };
+    }
+    return { ok: true, value: parsed.value };
+  }
+
+  function readDeclaredPairState(idx, maxRes) {
+    var base = (TEMPLATE.pairs || [])[idx] || {};
+    var resInput = document.querySelector('.pair-res[data-pair-idx="' + idx + '"]');
+    var passRadio = document.querySelector('.pair-judge[data-pair-idx="' + idx + '"][value="pass"]');
+    var failRadio = document.querySelector('.pair-judge[data-pair-idx="' + idx + '"][value="fail"]');
+    var resInfo = parseStrictNonNegInt(resInput ? resInput.value : "");
+    var passed = Boolean(passRadio && passRadio.checked);
+    var explicitFail = Boolean(failRadio && failRadio.checked);
+    var overLimit = resInfo.ok && resInfo.value !== null && resInfo.value > maxRes;
+    return {
+      idx: idx,
+      base: base,
+      resInput: resInput,
+      resInfo: resInfo,
+      passed: passed,
+      explicitFail: explicitFail,
+      overLimit: overLimit
+    };
+  }
+
+  function updateStepProgress() {
+    var checks = document.querySelectorAll(".step-check");
+    var prog = byId("step-progress");
+    if (!checks.length) {
+      if (prog) {
+        prog.textContent = "";
+        prog.style.setProperty("--step-pct", "0%");
+        prog.classList.remove("is-complete");
+      }
+      return;
+    }
+    var done = 0;
+    checks.forEach(function(chk) {
+      var stepNo = chk.getAttribute("data-step");
+      var row = document.querySelector('tr[data-step-row="' + stepNo + '"]');
+      if (chk.checked) {
+        done += 1;
+        if (row) row.classList.add("row-done");
+      } else if (row) {
+        row.classList.remove("row-done");
+      }
+    });
+    if (prog) {
+      var pct = Math.round((done / checks.length) * 100);
+      prog.textContent = "\u5df2\u5b8c\u6210 " + done + " / " + checks.length + " \u6b65";
+      prog.style.setProperty("--step-pct", pct + "%");
+      prog.classList.toggle("is-complete", done === checks.length);
+    }
+  }
+
+  function updatePostChecks() {
+    document.querySelectorAll(".post-check").forEach(function(chk) {
+      var wrap = chk.closest(".post-chk-item");
+      if (wrap) {
+        wrap.classList.toggle("item-done", Boolean(chk.checked));
+      }
+    });
+  }
+
+  function renderShortPairsList() {
+    var listEl = byId("short-pairs-list");
+    if (!listEl) return;
+    if (!extraShortPairs.length) {
+      listEl.innerHTML = "";
+      return;
+    }
+    listEl.innerHTML = extraShortPairs.map(function(sp, i) {
+      var resTxt = sp.resistance_mohm !== null ? " (" + sp.resistance_mohm + " m\u03A9)" : "";
+      return '<li><code>' + esc(sp.end_a) + ":" + esc(sp.cavity_a) + ' \u2194 ' +
+        esc(sp.end_b) + ":" + esc(sp.cavity_b) + '</code>' + esc(resTxt) +
+        ' <button type="button" class="btn-mini" data-remove-short="' + i + '">\u79fb\u9664</button></li>';
+    }).join("");
+  }
+
+  function refreshLiveSummary() {
+    var maxResInfo = getMaxResInfo();
+    var maxRes = maxResInfo.value;
+    var maxResErrEl = byId("rc-max-res-err");
+    var maxResEl = byId("rc-max-res");
+    if (maxResErrEl) {
+      maxResErrEl.textContent = maxResInfo.ok ? "" : "\u9608\u503c\u5fc5\u987b\u4e3a\u975e\u8d1f\u6574\u6570 m\u03A9";
+    }
+    if (maxResEl) {
+      maxResEl.classList.toggle("input-invalid", !maxResInfo.ok);
+    }
+
+    var total = (TEMPLATE.pairs || []).length;
+    var passCount = 0;
+    var autoOpenFaults = [];
+
+    for (var i = 0; i < total; i += 1) {
+      var st = readDeclaredPairState(i, maxRes);
+      var row = document.querySelector('tr[data-pair-idx="' + i + '"]');
+      var errEl = document.querySelector('[data-pair-err="' + i + '"]');
+      var label = st.base.end_a + "." + st.base.cavity_a + "\u2194" + st.base.end_b + "." + st.base.cavity_b;
+
+      if (st.resInput) {
+        st.resInput.classList.toggle("input-invalid", !st.resInfo.ok);
+      }
+      if (errEl) {
+        if (!st.resInfo.ok) {
+          errEl.textContent = "\u987b\u4e3a\u975e\u8d1f\u6574\u6570 m\u03A9";
+        } else if (st.overLimit) {
+          errEl.textContent = "\u8d85\u9608\u503c > " + maxRes + " m\u03A9";
+        } else {
+          errEl.textContent = "";
+        }
+      }
+
+      if (row) {
+        row.classList.remove("row-pass", "row-fail");
+        if (st.passed && !st.overLimit && st.resInfo.ok) {
+          row.classList.add("row-pass");
+        } else if (st.explicitFail || st.overLimit || !st.resInfo.ok) {
+          row.classList.add("row-fail");
+        }
+      }
+
+      if (!st.passed) {
+        autoOpenFaults.push(label + "\uff08\u5b9e\u6d4b\u65ad\u8def/\u672a\u901a\u8fc7\uff09");
+      } else if (st.overLimit) {
+        autoOpenFaults.push(label + "\uff08\u63a5\u89e6\u7535\u963b " + st.resInfo.value + " m\u03A9 > \u9608\u503c " + maxRes + " m\u03A9\uff09");
+      } else if (st.resInfo.ok) {
+        passCount += 1;
+      }
+    }
+
+    var extraOpen = splitLines(byId("rc-extra-open-faults") ? byId("rc-extra-open-faults").value : "");
+    var manualShorts = splitLines(byId("rc-short-faults") ? byId("rc-short-faults").value : "");
+    var shortPairLabels = extraShortPairs.map(formatShortLabel);
+    var allShorts = shortPairLabels.concat(manualShorts);
+    var allOpen = autoOpenFaults.concat(extraOpen);
+    var allPassed = total > 0 && allOpen.length === 0 && allShorts.length === 0;
+
+    var autoOpenEl = byId("rc-auto-open-list");
+    if (autoOpenEl) {
+      autoOpenEl.textContent = autoOpenFaults.length ? autoOpenFaults.join("\uff1b") : "\u65e0";
+    }
+
+    var badge = byId("rc-summary-badge");
+    if (badge) {
+      badge.textContent = "PASS: " + passCount + " / " + total + " \uff5c all_passed: " + String(allPassed);
+      badge.className = "badge " + (allPassed ? "badge-pass" : "badge-warn");
+    }
+  }
+
+  function showFeedback(kind, message) {
+    var box = byId("rc-feedback");
+    if (!box) return;
+    box.className = "rc-feedback show " + kind;
+    box.textContent = message;
+  }
+
+  function buildReceipt() {
+    var errors = [];
+    var firstInvalid = null;
+
+    function markField(id, label) {
+      var el = byId(id);
+      var val = el ? String(el.value || "").trim() : "";
+      if (!val) {
+        errors.push(label + "\u4e0d\u80fd\u4e3a\u7a7a");
+        if (el) {
+          el.classList.add("input-invalid");
+          if (!firstInvalid) firstInvalid = el;
+        }
+      } else if (el) {
+        el.classList.remove("input-invalid");
+      }
+      return val;
+    }
+
+    var measurementId = markField("rc-measurement-id", "\u5b9e\u6d4b\u7f16\u53f7 (measurement_id)");
+    var measuredAt = markField("rc-measured-at", "\u6d4b\u91cf\u65f6\u95f4 (measured_at)");
+    var operator = markField("rc-operator", "\u64cd\u4f5c\u5458 (operator)");
+    var instrument = markField("rc-instrument", "\u4eea\u8868/\u5939\u5177 (instrument)");
+
+    var maxResInfo = getMaxResInfo();
+    if (!maxResInfo.ok) {
+      var maxEl = byId("rc-max-res");
+      errors.push("\u5bfc\u901a\u9608\u503c (max_resistance_mohm) \u5fc5\u987b\u4e3a\u975e\u8d1f\u6574\u6570 m\u03A9");
+      if (maxEl && !firstInvalid) firstInvalid = maxEl;
+    }
+    var maxRes = maxResInfo.value;
+
+    var declaredPairs = [];
+    var pairByKey = Object.create(null);
+    var autoOpenFaults = [];
+    var total = (TEMPLATE.pairs || []).length;
+
+    for (var i = 0; i < total; i += 1) {
+      var st = readDeclaredPairState(i, maxRes);
+      if (!st.resInfo.ok) {
+        errors.push("\u7b2c " + (i + 1) + " \u884c (" + st.base.conductor_id + ") \u5b9e\u6d4b\u963b\u503c\u5fc5\u987b\u4e3a\u975e\u8d1f\u6574\u6570 m\u03A9\u6216\u7559\u7a7a");
+        if (st.resInput && !firstInvalid) firstInvalid = st.resInput;
+      }
+      var resVal = st.resInfo.ok ? st.resInfo.value : null;
+      var pairObj = {
+        end_a: String(st.base.end_a || ""),
+        cavity_a: String(st.base.cavity_a || ""),
+        end_b: String(st.base.end_b || ""),
+        cavity_b: String(st.base.cavity_b || ""),
+        passed: Boolean(st.passed),
+        resistance_mohm: resVal,
+        conductor_id: String(st.base.conductor_id || ""),
+        wire_color: String(st.base.wire_color || ""),
+        signal_hint: String(st.base.signal_hint || "")
+      };
+      declaredPairs.push(pairObj);
+      pairByKey[pairLookupKey(pairObj.conductor_id, pairObj.end_a, pairObj.cavity_a, pairObj.end_b, pairObj.cavity_b)] = pairObj;
+      pairByKey[pairLookupKey(pairObj.conductor_id, pairObj.end_b, pairObj.cavity_b, pairObj.end_a, pairObj.cavity_a)] = pairObj;
+
+      var label = pairObj.end_a + "." + pairObj.cavity_a + "\u2194" + pairObj.end_b + "." + pairObj.cavity_b;
+      if (!pairObj.passed) {
+        autoOpenFaults.push(label + "\uff08\u5b9e\u6d4b\u65ad\u8def\uff09");
+      } else if (resVal !== null && resVal > maxRes) {
+        autoOpenFaults.push(label + "\uff08\u63a5\u89e6\u7535\u963b " + resVal + " m\u03A9 > \u9608\u503c " + maxRes + " m\u03A9\uff09");
+      }
+    }
+
+    var allPairs = declaredPairs.concat(extraShortPairs.map(function(sp) {
+      return {
+        end_a: sp.end_a,
+        cavity_a: sp.cavity_a,
+        end_b: sp.end_b,
+        cavity_b: sp.cavity_b,
+        passed: true,
+        resistance_mohm: sp.resistance_mohm,
+        conductor_id: "SHORT_FAULT",
+        wire_color: "",
+        signal_hint: "\u672a\u58f0\u660e\u77ed\u8def\u5b9e\u6d4b"
+      };
+    }));
+
+    if (!allPairs.length) {
+      errors.push("pairs \u5217\u8868\u4e0d\u80fd\u4e3a\u7a7a");
+    }
+
+    refreshLiveSummary();
+
+    if (errors.length) {
+      showFeedback("err", "\u65e0\u6cd5\u751f\u6210\u56de\u6267\uff1a" + errors.join("\uff1b"));
+      if (firstInvalid && typeof firstInvalid.focus === "function") {
+        firstInvalid.focus();
+      }
+      return { ok: false, errors: errors, receipt: null, jsonText: "" };
+    }
+
+    var extraOpen = splitLines(byId("rc-extra-open-faults") ? byId("rc-extra-open-faults").value : "");
+    var manualShorts = splitLines(byId("rc-short-faults") ? byId("rc-short-faults").value : "");
+    var openFaults = autoOpenFaults.concat(extraOpen);
+    var shortFaults = extraShortPairs.map(formatShortLabel).concat(manualShorts);
+    var allPassed = openFaults.length === 0 && shortFaults.length === 0;
+
+    var syncedChecks = (TEMPLATE.expected_checks || []).map(function(chk) {
+      var copy = Object.assign({}, chk);
+      copy.max_resistance_mohm = maxRes;
+      var matched = pairByKey[pairLookupKey(chk.conductor_id, chk.end_a, chk.cavity_a, chk.end_b, chk.cavity_b)];
+      if (matched) {
+        copy.measured_resistance_mohm = matched.resistance_mohm;
+        var over = matched.resistance_mohm !== null && matched.resistance_mohm > maxRes;
+        copy.pass = Boolean(matched.passed && !over);
+      } else {
+        copy.measured_resistance_mohm = null;
+        copy.pass = null;
+      }
+      return copy;
+    });
+
+    var receipt = {
+      schema: "continuity-receipt/1",
+      measurement_id: measurementId,
+      harness_id: String(TEMPLATE.harness_id || ""),
+      snapshot_id: String(TEMPLATE.snapshot_id || ""),
+      order_id: String(TEMPLATE.order_id || ""),
+      verdict: String(TEMPLATE.verdict || ""),
+      measured_at: measuredAt,
+      operator: operator,
+      instrument: instrument,
+      max_resistance_mohm: maxRes,
+      all_passed: allPassed,
+      open_faults: openFaults,
+      short_faults: shortFaults,
+      source: "sop_html_offline_receipt",
+      pairs: allPairs,
+      expected_checks: syncedChecks,
+      instructions: String(TEMPLATE.instructions || "")
+    };
+
+    var jsonText = JSON.stringify(receipt, null, 2);
+    var previewEl = byId("rc-json-preview");
+    if (previewEl) {
+      previewEl.value = jsonText;
+    }
+    return { ok: true, errors: [], receipt: receipt, jsonText: jsonText };
+  }
+
+  function fallbackCopyText(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    var copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch (err) {
+      copied = false;
+    }
+    document.body.removeChild(ta);
+    return copied;
+  }
+
+  function handleExport() {
+    var built = buildReceipt();
+    if (!built.ok) return;
+    var safeOrder = String(built.receipt.order_id || "order").replace(/[^A-Za-z0-9._-]+/g, "_");
+    var safeHarness = String(built.receipt.harness_id || "harness").replace(/[^A-Za-z0-9._-]+/g, "_");
+    var filename = "continuity_receipt_" + safeHarness + "_" + safeOrder + ".json";
+    var blob = new Blob([built.jsonText], { type: "application/json;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+    showFeedback(
+      "ok",
+      "\u5df2\u5bfc\u51fa " + filename + "\uff08pairs=" + built.receipt.pairs.length + ", all_passed=" + built.receipt.all_passed + "\uff09"
+    );
+  }
+
+  function handleCopy() {
+    var built = buildReceipt();
+    if (!built.ok) return;
+
+    function finishManualFallback() {
+      var details = byId("rc-preview-details");
+      var preview = byId("rc-json-preview");
+      if (details) details.open = true;
+      if (preview) {
+        preview.focus();
+        preview.select();
+      }
+      showFeedback("info", "\u5df2\u751f\u6210 JSON \u5e76\u5168\u9009\u9884\u89c8\u6846\uff0c\u8bf7\u6309 Ctrl+C \u590d\u5236\u3002");
+    }
+
+    if (window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard.writeText(built.jsonText).then(function() {
+        showFeedback("ok", "\u5df2\u590d\u5236 continuity-receipt/1 JSON \u5230\u526a\u8d34\u677f\uff08all_passed=" + built.receipt.all_passed + "\uff09\u3002");
+      }, function() {
+        if (fallbackCopyText(built.jsonText)) {
+          showFeedback("ok", "\u5df2\u901a\u8fc7\u79bb\u7ebf\u56de\u9000\u65b9\u5f0f\u590d\u5236 JSON \u5230\u526a\u8d34\u677f\uff08all_passed=" + built.receipt.all_passed + "\uff09\u3002");
+        } else {
+          finishManualFallback();
+        }
+      });
+      return;
+    }
+
+    if (fallbackCopyText(built.jsonText)) {
+      showFeedback("ok", "\u5df2\u901a\u8fc7\u79bb\u7ebf\u56de\u9000\u65b9\u5f0f\u590d\u5236 JSON \u5230\u526a\u8d34\u677f\uff08all_passed=" + built.receipt.all_passed + "\uff09\u3002");
+    } else {
+      finishManualFallback();
+    }
+  }
+
+  function handleMarkAllPass() {
+    var radios = document.querySelectorAll('.pair-judge[value="pass"]');
+    radios.forEach(function(r) { r.checked = true; });
+    refreshLiveSummary();
+    saveDraft();
+    showFeedback("info", "\u5df2\u5c06\u5168\u90e8 " + radios.length + " \u6761\u7aef\u5b50\u5bf9\u6807\u8bb0\u4e3a PASS\uff08\u8bf7\u786e\u8ba4\u64cd\u4f5c\u5458\u3001\u4eea\u8868\u4e0e\u5b9e\u6d4b\u963b\u503c\u540e\u5bfc\u51fa\uff09\u3002");
+  }
+
+  function handleResetDraft() {
+    try {
+      if (window.localStorage) {
+        window.localStorage.removeItem(DRAFT_KEY);
+      }
+    } catch (err) {
+      // Ignore storage errors.
+    }
+    document.querySelectorAll(".step-check, .post-check").forEach(function(chk) {
+      chk.checked = false;
+    });
+    document.querySelectorAll(".pair-res").forEach(function(inp) {
+      inp.value = "";
+      inp.classList.remove("input-invalid");
+    });
+    document.querySelectorAll(".pair-judge").forEach(function(r) {
+      r.checked = false;
+    });
+    if (byId("rc-measurement-id")) byId("rc-measurement-id").value = String(TEMPLATE.measurement_id || "");
+    if (byId("rc-measured-at")) byId("rc-measured-at").value = utcNowIso();
+    if (byId("rc-operator")) byId("rc-operator").value = String(TEMPLATE.operator || "");
+    if (byId("rc-instrument")) byId("rc-instrument").value = String(TEMPLATE.instrument || "");
+    if (byId("rc-max-res")) byId("rc-max-res").value = String(TEMPLATE.max_resistance_mohm || 500);
+    if (byId("rc-extra-open-faults")) byId("rc-extra-open-faults").value = "";
+    if (byId("rc-short-faults")) byId("rc-short-faults").value = "";
+    extraShortPairs = [];
+    renderShortPairsList();
+    updateStepProgress();
+    updatePostChecks();
+    refreshLiveSummary();
+    showFeedback("info", "\u5df2\u6e05\u9664\u672c\u5730\u6682\u5b58\u5e76\u91cd\u7f6e\u70b9\u68c0\u8868\u5355\u3002");
+  }
+
+  function handleCopyLcscBom() {
+    var box = byId("lcsc-bom-text");
+    var fb = byId("lcsc-copy-feedback");
+    if (!box) return;
+    var text = String(box.value || "");
+    function setMsg(msg) {
+      if (fb) fb.textContent = msg;
+    }
+    if (window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard.writeText(text).then(function() {
+        setMsg("\u5df2\u590d\u5236\u5230\u526a\u8d34\u677f");
+      }, function() {
+        setMsg(fallbackCopyText(text) ? "\u5df2\u590d\u5236\u5230\u526a\u8d34\u677f" : "\u8bf7\u624b\u52a8 Ctrl+C \u590d\u5236");
+      });
+      return;
+    }
+    if (fallbackCopyText(text)) {
+      setMsg("\u5df2\u590d\u5236\u5230\u526a\u8d34\u677f");
+    } else {
+      box.focus();
+      box.select();
+      setMsg("\u8bf7\u6309 Ctrl+C \u590d\u5236");
+    }
+  }
+
+  function normEndCavToken(tok) {
+    var m = /^([A-Za-z0-9_-]+)[:.]([A-Za-z0-9_-]+)$/.exec(String(tok || "").trim());
+    return m ? (m[1].toUpperCase() + ":" + m[2]) : null;
+  }
+
+  function parseResistanceCell(raw) {
+    var cleaned = String(raw || "").trim().replace(/\s*(?:m\u03A9|mohm|\u03A9)$/i, "");
+    return parseStrictNonNegInt(cleaned);
+  }
+
+  function handleApplyCsvRes() {
+    var ta = byId("rc-paste-csv");
+    if (!ta) return;
+    var lines = splitLines(ta.value);
+    if (!lines.length) {
+      showFeedback("err", "\u8bf7\u5148\u7c98\u8d34 CSV \u6216\u5236\u8868\u7b26\u963b\u503c\u6570\u636e\u3002");
+      return;
+    }
+    var pairs = TEMPLATE.pairs || [];
+    var maxRes = getMaxResInfo().value;
+    var filled = 0;
+    var unmatched = [];
+
+    lines.forEach(function(line) {
+      var cols = line.split(/[\t,;]+/).map(function(c) { return c.trim(); }).filter(function(c) { return c.length > 0; });
+      if (cols.length < 2) {
+        unmatched.push(line);
+        return;
+      }
+      var resInfo = parseResistanceCell(cols[cols.length - 1]);
+      if (!resInfo.ok || resInfo.empty || resInfo.value === null) {
+        if (/^(#|id|\u5e8f\u53f7|\u5bfc\u7ebf|wire|conductor|end)/i.test(cols[0])) return;
+        unmatched.push(line);
+        return;
+      }
+      var matchedIndices = [];
+      if (cols.length >= 3) {
+        var ec1 = normEndCavToken(cols[0]);
+        var ec2 = normEndCavToken(cols[1]);
+        if (ec1 && ec2) {
+          pairs.forEach(function(p, idx) {
+            var pa = String(p.end_a || "").toUpperCase() + ":" + String(p.cavity_a || "");
+            var pb = String(p.end_b || "").toUpperCase() + ":" + String(p.cavity_b || "");
+            if ((pa === ec1 && pb === ec2) || (pa === ec2 && pb === ec1)) {
+              matchedIndices.push(idx);
+            }
+          });
+        }
+      }
+      if (!matchedIndices.length) {
+        var keyUpper = cols[0].toUpperCase();
+        pairs.forEach(function(p, idx) {
+          if (String(p.conductor_id || "").toUpperCase() === keyUpper) {
+            matchedIndices.push(idx);
+          }
+        });
+      }
+      if (!matchedIndices.length && /^\d+$/.test(cols[0])) {
+        var rowNum = Number(cols[0]);
+        if (rowNum >= 1 && rowNum <= pairs.length) {
+          matchedIndices.push(rowNum - 1);
+        }
+      }
+      if (!matchedIndices.length) {
+        unmatched.push(line);
+        return;
+      }
+      matchedIndices.forEach(function(idx) {
+        var inp = document.querySelector('.pair-res[data-pair-idx="' + idx + '"]');
+        if (inp) inp.value = String(resInfo.value);
+        var judgeVal = resInfo.value <= maxRes ? "pass" : "fail";
+        var radio = document.querySelector('.pair-judge[data-pair-idx="' + idx + '"][value="' + judgeVal + '"]');
+        if (radio) radio.checked = true;
+        filled += 1;
+      });
+    });
+
+    refreshLiveSummary();
+    saveDraft();
+    if (filled > 0) {
+      var msg = "\u5df2\u89e3\u6790\u5e76\u586b\u5165 " + filled + " \u6761\u5b9e\u6d4b\u963b\u503c\u5e76\u81ea\u52a8\u5224\u5b9a PASS/FAIL";
+      if (unmatched.length) msg += "\uff08" + unmatched.length + " \u884c\u672a\u5339\u914d\uff09";
+      showFeedback("ok", msg);
+    } else {
+      showFeedback("err", "\u672a\u80fd\u5339\u914d\u4efb\u4f55\u7aef\u5b50\u5bf9\uff0c\u8bf7\u68c0\u67e5 CSV/\u5236\u8868\u7b26\u683c\u5f0f\u3002");
+    }
+  }
+
+  function handleAddShortPair() {
+    var eaEl = byId("short-pair-end-a");
+    var caEl = byId("short-pair-cav-a");
+    var ebEl = byId("short-pair-end-b");
+    var cbEl = byId("short-pair-cav-b");
+    var resEl = byId("short-pair-res");
+    var ea = eaEl ? eaEl.value.trim() : "";
+    var ca = caEl ? caEl.value.trim() : "";
+    var eb = ebEl ? ebEl.value.trim() : "";
+    var cb = cbEl ? cbEl.value.trim() : "";
+    var resInfo = parseStrictNonNegInt(resEl ? resEl.value : "");
+    if (!ea || !ca || !eb || !cb) {
+      showFeedback("err", "\u6dfb\u52a0\u77ed\u8def\u7aef\u5b50\u5bf9\u9700\u586b\u5199\u7aefA\u3001\u5b54A\u3001\u7aefB\u3001\u5b54B\u3002");
+      return;
+    }
+    if (!resInfo.ok) {
+      showFeedback("err", "\u77ed\u8def\u7aef\u5b50\u5bf9\u963b\u503c\u5fc5\u987b\u4e3a\u975e\u8d1f\u6574\u6570 m\u03A9\u6216\u7559\u7a7a\u3002");
+      return;
+    }
+    extraShortPairs.push({
+      end_a: ea,
+      cavity_a: ca,
+      end_b: eb,
+      cavity_b: cb,
+      resistance_mohm: resInfo.value
+    });
+    if (caEl) caEl.value = "";
+    if (cbEl) cbEl.value = "";
+    if (resEl) resEl.value = "";
+    renderShortPairsList();
+    refreshLiveSummary();
+    saveDraft();
+    showFeedback("info", "\u5df2\u6dfb\u52a0\u77ed\u8def\u7aef\u5b50\u5bf9 " + ea + ":" + ca + " \u2194 " + eb + ":" + cb + "\u3002");
+  }
+
+  function init() {
+    var draft = readDraft();
+    if (draft) {
+      applyDraft(draft);
+    }
+
+    var measuredAtEl = byId("rc-measured-at");
+    if (measuredAtEl) {
+      var cur = String(measuredAtEl.value || "").trim();
+      if (!cur || cur === "YYYY-MM-DDTHH:MM:SSZ") {
+        measuredAtEl.value = utcNowIso();
+      }
+    }
+
+    document.querySelectorAll(".step-check").forEach(function(chk) {
+      chk.addEventListener("change", function() {
+        updateStepProgress();
+        saveDraft();
+      });
+    });
+    document.querySelectorAll(".post-check").forEach(function(chk) {
+      chk.addEventListener("change", function() {
+        updatePostChecks();
+        saveDraft();
+      });
+    });
+    document.querySelectorAll(".pair-res").forEach(function(inp) {
+      inp.addEventListener("input", function() {
+        refreshLiveSummary();
+        saveDraft();
+      });
+    });
+    document.querySelectorAll(".pair-judge").forEach(function(r) {
+      r.addEventListener("change", function() {
+        refreshLiveSummary();
+        saveDraft();
+      });
+    });
+
+    ["rc-max-res", "rc-extra-open-faults", "rc-short-faults"].forEach(function(id) {
+      var el = byId(id);
+      if (el) {
+        el.addEventListener("input", function() {
+          refreshLiveSummary();
+          saveDraft();
+        });
+      }
+    });
+    ["rc-measurement-id", "rc-measured-at", "rc-operator", "rc-instrument"].forEach(function(id) {
+      var el = byId(id);
+      if (el) {
+        el.addEventListener("input", function() {
+          if (String(el.value || "").trim()) {
+            el.classList.remove("input-invalid");
+          }
+          saveDraft();
+        });
+      }
+    });
+
+    var btnNow = byId("btn-utc-now");
+    if (btnNow && measuredAtEl) {
+      btnNow.addEventListener("click", function() {
+        measuredAtEl.value = utcNowIso();
+        measuredAtEl.classList.remove("input-invalid");
+        saveDraft();
+      });
+    }
+    var btnAllPass = byId("btn-mark-all-pass");
+    if (btnAllPass) btnAllPass.addEventListener("click", handleMarkAllPass);
+    var btnExport = byId("btn-export-receipt");
+    if (btnExport) btnExport.addEventListener("click", handleExport);
+    var btnCopy = byId("btn-copy-receipt");
+    if (btnCopy) btnCopy.addEventListener("click", handleCopy);
+    var btnResetDraft = byId("btn-reset-draft");
+    if (btnResetDraft) btnResetDraft.addEventListener("click", handleResetDraft);
+    var btnCopyLcsc = byId("btn-copy-lcsc-bom");
+    if (btnCopyLcsc) btnCopyLcsc.addEventListener("click", handleCopyLcscBom);
+    var btnApplyCsv = byId("btn-apply-csv-res");
+    if (btnApplyCsv) btnApplyCsv.addEventListener("click", handleApplyCsvRes);
+    var btnAddShort = byId("btn-add-short-pair");
+    if (btnAddShort) btnAddShort.addEventListener("click", handleAddShortPair);
+
+    var shortList = byId("short-pairs-list");
+    if (shortList) {
+      shortList.addEventListener("click", function(ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest("[data-remove-short]") : null;
+        if (!btn) return;
+        var idx = Number(btn.getAttribute("data-remove-short"));
+        if (Number.isInteger(idx) && idx >= 0 && idx < extraShortPairs.length) {
+          extraShortPairs.splice(idx, 1);
+          renderShortPairsList();
+          refreshLiveSummary();
+          saveDraft();
+        }
+      });
+    }
+
+    renderShortPairsList();
+    updateStepProgress();
+    updatePostChecks();
+    refreshLiveSummary();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

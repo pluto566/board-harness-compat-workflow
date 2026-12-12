@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/pluto566/board-harness-compat-workflow/actions/workflows/ci.yml/badge.svg)](https://github.com/pluto566/board-harness-compat-workflow/actions/workflows/ci.yml)
 
+[打开交互展示站](https://pluto566.github.io/board-harness-compat-workflow/) · [对比三种接线方案](https://pluto566.github.io/board-harness-compat-workflow/#demo) · [展示站维护](docs/showcase.md)
+
 `#嘉立创EDA AI生态热身赛`
 
 AI 3 分钟就能改出一版新原理图和 PCB，板内 ERC/DRC 也能全绿，但工作台上的旧线束不会跟着自动变——新板插旧线束会不会烧板？必须退针时最少动哪几根，改完反插旧板安不安全？

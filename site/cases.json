@@ -1,0 +1,12 @@
+{
+  "pins": {
+    "mainA": ["3V3", "TX", "RX", "GND"],
+    "subB0": ["3V3", "RX", "TX", "GND"],
+    "subB1": ["3V3", "TX", "RX", "GND"]
+  },
+  "cases": [
+    {"id": "case01_reuse", "verdict": "PASS", "mapping": [1, 2, 3, 4], "moved": 0},
+    {"id": "case02_repin", "verdict": "REPIN", "mapping": [1, 3, 2, 4], "moved": 2},
+    {"id": "case03_unsat", "verdict": "UNSAT", "mapping": null, "moved": null}
+  ]
+}
