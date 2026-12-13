@@ -11,8 +11,9 @@ from typing import Any
 from cases.benchmarks import list_scenarios, load_scenario
 
 from .catalog import ConnectorCatalog, resolve_visual_position
+from .cli.cmd_matrix import scoped_fleet_cover
 from .cli.common import (
-    M1_BENCHMARK_CASES, _compute_order_matrix_cells, _default_connector_refs,
+    M1_BENCHMARK_CASES, _compute_order_matrix_cells,
     _load_order_for_review, _load_workspace_source, solve_and_recheck,
 )
 from .contracts import FleetCoverResultV2
@@ -23,7 +24,6 @@ from .order_flow import render_engineering_summary
 from .evidence.scaffold import PROTECTED_DIR_NAMES
 from .reporting.viewer_payload import continuity_summary
 from .reporting import export_review_bundle
-from .solver import solve_fleet_cover
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 def _budget_kw(ns: argparse.Namespace) -> dict[str, int]:
@@ -315,17 +315,15 @@ def tool_generate_report(args: dict[str, Any]) -> dict[str, Any]:
     workspace = replay_continuity_record(workspace, solve_result, _opt_str(args, "continuity_record"))
     matrix_cells = _compute_order_matrix_cells(workspace, order, solve_result)
     fleet_cover: FleetCoverResultV2 | None = None
-    h_conn, t_conn, h_end, t_end = _default_connector_refs(workspace, order)
     active_hid = solve_result.primary_solution.harness_id if solve_result.primary_solution else (order.candidate_harnesses[0] if order.candidate_harnesses else None)
     active_h = workspace.inventory_map().get(active_hid) if active_hid else None
     is_y_branch = active_h is not None and len(active_h.ends) > 2
-    if not is_y_branch and (ns.with_fleet or len(order.targets) >= 3 or len(workspace.inventory) >= 3):
-        pairs = [(t.host_board_id or order.host_board_id, t.board_id) for t in order.targets]
-        if pairs:
-            fleet_cover = solve_fleet_cover(
-                workspace, pairs, candidate_harnesses=order.candidate_harnesses or None,
+    if ns.with_fleet or (not is_y_branch and (len(order.targets) >= 3 or len(workspace.inventory) >= 3)):
+        if order.targets:
+            fleet_cover, _, _ = scoped_fleet_cover(
+                workspace, order, raw_pairs=None,
+                harnesses=order.candidate_harnesses or None,
                 avoid_s0_mismating=bool(ns.avoid_s0_mismating),
-                host_connector_ref=h_conn, target_connector_ref=t_conn, host_end_id=h_end, target_end_id=t_end,
             )
     summary = export_review_bundle(target_dir, workspace, order, solve_result, recheck_proof, matrix_cells=matrix_cells, fleet_cover=fleet_cover)
     summary["exported"] = True

@@ -18,36 +18,41 @@ from .joint_policy import Y_JOINT_COMBO_LIMIT, Y_JOINT_GLOBAL_CODES
 from .protocols import hazard_class_from_severity, max_severity
 
 
-def _joint_y_branch_hazard_findings(
+def _joint_group_findings(
     workspace: WorkspaceEvidenceV2,
-    order: WorkOrderV2,
     harness: HarnessTopologyV2,
-    slots: list[tuple[str, str, str, str, str]],
+    host_board_id: str,
+    host_connector_ref: str,
+    host_end_id: str,
+    end_targets: list[tuple[str, str, str]],
+    *,
+    global_only: bool = True,
 ) -> tuple[CompatibilityFinding, ...]:
-    """Evaluate multi-end Y branches as bounded simultaneous assemblies, not branch-by-branch."""
+    """Evaluate simultaneous multi-end combinations on one host connector in canonical end order."""
     by_end: dict[str, list[tuple[str, str]]] = {}
-    for _host_b, _host_c, board_id, conn_ref, end_id in slots:
+    for board_id, conn_ref, end_id in end_targets:
         by_end.setdefault(end_id, []).append((board_id, conn_ref))
     if len(by_end) <= 1:
         return ()
-    groups = list(by_end.values())
+    end_keys = sorted(by_end)
+    groups = [sorted(set(by_end[k])) for k in end_keys]
     total = 1
     for group in groups:
         total *= len(group)
     catalog = workspace.connector_catalog_map()
-    host_conn = workspace.get_board(slots[0][0]).get_connector(slots[0][1])
+    host_conn = workspace.get_board(host_board_id).get_connector(host_connector_ref)
     findings: list[CompatibilityFinding] = []
     seen: set[tuple[str, str, str]] = set()
     for combo in islice(product(*groups), Y_JOINT_COMBO_LIMIT):
-        combo_ends = dict(zip(by_end, combo))
+        combo_ends = dict(zip(end_keys, combo))
         conns = {eid: workspace.get_board(b).get_connector(c) for eid, (b, c) in combo_ends.items()}
         label = "+".join(f"{eid}:{b}.{c}" for eid, (b, c) in combo_ends.items())
         for finding in evaluate_assembly_rules(
             host_connector=host_conn, target_connectors=conns, harness=harness,
-            host_end_id=order.host_end_id, catalog=catalog, board_id=label,
+            host_end_id=host_end_id, catalog=catalog, board_id=label,
         ):
             key = (finding.severity, finding.code, finding.message)
-            if finding.code in Y_JOINT_GLOBAL_CODES and key not in seen:
+            if (not global_only or finding.code in Y_JOINT_GLOBAL_CODES) and key not in seen:
                 seen.add(key)
                 findings.append(finding)
     if total > Y_JOINT_COMBO_LIMIT:
@@ -55,7 +60,29 @@ def _joint_y_branch_hazard_findings(
             CompatibilityFinding(
                 "S2", "Y_BRANCH_COMBO_LIMIT_EXCEEDED",
                 f"Y 分支组合 {total} 超过上限 {Y_JOINT_COMBO_LIMIT}，已截断评估",
-                board_id="+".join(sorted(by_end)),
+                board_id="+".join(end_keys),
+            )
+        )
+    return tuple(findings)
+
+
+def _joint_y_branch_hazard_findings(
+    workspace: WorkspaceEvidenceV2,
+    order: WorkOrderV2,
+    harness: HarnessTopologyV2,
+    slots: list[tuple[str, str, str, str, str]],
+) -> tuple[CompatibilityFinding, ...]:
+    """Evaluate multi-end Y branches as bounded simultaneous assemblies, not branch-by-branch."""
+    if not slots:
+        return ()
+    by_host: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+    for host_b, host_c, board_id, conn_ref, end_id in slots:
+        by_host.setdefault((host_b, host_c), []).append((board_id, conn_ref, end_id))
+    findings: list[CompatibilityFinding] = []
+    for (host_b, host_c), end_targets in sorted(by_host.items()):
+        findings.extend(
+            _joint_group_findings(
+                workspace, harness, host_b, host_c, order.host_end_id, end_targets, global_only=True,
             )
         )
     return tuple(findings)

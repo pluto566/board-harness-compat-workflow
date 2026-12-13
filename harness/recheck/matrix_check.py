@@ -94,11 +94,13 @@ def _expected_matrix_slots(workspace: WorkspaceEvidenceV2, order: WorkOrderV2, s
                 t.board_id, t.connector_ref, t.end_id)
         slots[slot] = slots.get(slot, False) or t.requirement == "required"
     explicit = {order.host_board_id, *(t.board_id for t in order.targets)}
-    first = order.targets[0]
-    if first.end_id in stock.end_map():
+    stock_ends = stock.end_map()
+    in_stock = [t for t in order.targets if t.end_id in stock_ends]
+    if in_stock:
+        canon = min(in_stock, key=lambda t: (t.end_id, t.connector_ref, t.board_id))
         for board in workspace.boards:
-            if board.board_id not in explicit and first.connector_ref in board.connector_map():
-                slots[order.host_board_id, order.host_connector_ref, board.board_id, first.connector_ref, first.end_id] = False
+            if board.board_id not in explicit and canon.connector_ref in board.connector_map():
+                slots[order.host_board_id, order.host_connector_ref, board.board_id, canon.connector_ref, canon.end_id] = False
     return slots
 
 

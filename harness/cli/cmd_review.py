@@ -18,7 +18,8 @@ from ..evidence.continuity import replay_continuity_record
 from ..order_flow import render_engineering_summary
 from ..recheck import recheck_v2, write_candidate_v2
 from ..reporting import export_review_bundle
-from ..solver import diff_board_revisions, finalize_board_diff_report, solve_fleet_cover, solve_v2
+from ..solver import diff_board_revisions, finalize_board_diff_report, solve_v2
+from .cmd_matrix import scoped_fleet_cover
 from .common import (
     EXIT_BENCHMARK_FAIL,
     EXIT_ERROR,
@@ -27,7 +28,6 @@ from .common import (
     M1_BENCHMARK_CASES,
     VERDICT_EXIT_CODES,
     _compute_order_matrix_cells,
-    _default_connector_refs,
     _emit_error,
     _emit_json,
     _load_order_for_review,
@@ -143,24 +143,19 @@ def _cmd_report(args: argparse.Namespace) -> int:
     workspace = replay_continuity_record(workspace, solve_result, getattr(args, "continuity_record", None))
     matrix_cells = _compute_order_matrix_cells(workspace, order, solve_result)
     fleet_cover: FleetCoverResultV2 | None = None
-    h_conn, t_conn, h_end, t_end = _default_connector_refs(workspace, order)
     active_hid = solve_result.primary_solution.harness_id if solve_result.primary_solution else (
         order.candidate_harnesses[0] if order.candidate_harnesses else None
     )
     active_h = workspace.inventory_map().get(active_hid) if active_hid else None
     is_y_branch = active_h is not None and len(active_h.ends) > 2
-    if not is_y_branch and (args.with_fleet or len(order.targets) >= 3 or len(workspace.inventory) >= 3):
-        pairs = [(t.host_board_id or order.host_board_id, t.board_id) for t in order.targets]
-        if pairs:
-            fleet_cover = solve_fleet_cover(
+    if args.with_fleet or (not is_y_branch and (len(order.targets) >= 3 or len(workspace.inventory) >= 3)):
+        if order.targets:
+            fleet_cover, _, _ = scoped_fleet_cover(
                 workspace,
-                pairs,
-                candidate_harnesses=order.candidate_harnesses or None,
+                order,
+                raw_pairs=None,
+                harnesses=order.candidate_harnesses or None,
                 avoid_s0_mismating=bool(args.avoid_s0_mismating),
-                host_connector_ref=h_conn,
-                target_connector_ref=t_conn,
-                host_end_id=h_end,
-                target_end_id=t_end,
             )
 
     summary = export_review_bundle(

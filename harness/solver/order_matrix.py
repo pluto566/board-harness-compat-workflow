@@ -38,8 +38,15 @@ def _build_order_matrix(
 
     stock_ends = stock.end_map()
     other_ends = [e.end_id for e in stock.ends if e.end_id != order.host_end_id]
-    default_end = order.targets[0].end_id if order.targets else (other_ends[0] if other_ends else "")
-    default_conn = order.targets[0].connector_ref if order.targets else ""
+    in_stock_targets = [t for t in order.targets if t.end_id in stock_ends]
+    canon_pool = in_stock_targets or list(order.targets)
+    if canon_pool:
+        canon_target = min(canon_pool, key=lambda t: (t.end_id, t.connector_ref, t.board_id))
+        default_end = canon_target.end_id
+        default_conn = canon_target.connector_ref
+    else:
+        default_end = other_ends[0] if other_ends else ""
+        default_conn = ""
 
     cells: list[MatrixCellV2] = []
     for board in workspace.boards:
@@ -57,6 +64,7 @@ def _build_order_matrix(
                 seen_slots.add(key)
                 is_req = (host_b, host_c, board.board_id, t.connector_ref, t.end_id) in req_slots
                 slots.append((host_b, host_c, t.connector_ref, t.end_id, is_req))
+            slots.sort(key=lambda item: (not item[4], item[0], item[1], item[2], item[3]))
         else:
             if board.board_id == order.host_board_id:
                 continue

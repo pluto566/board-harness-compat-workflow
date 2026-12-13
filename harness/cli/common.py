@@ -131,10 +131,13 @@ def _default_connector_refs(
     workspace: WorkspaceEvidenceV2,
     order: WorkOrderV2 | None = None,
 ) -> tuple[str, str, str, str]:
-    """Infer default (host_conn_ref, target_conn_ref, host_end_id, target_end_id)."""
+    """Infer deterministic, order-invariant (host_conn_ref, target_conn_ref, host_end_id, target_end_id)."""
     if order is not None:
-        t_conn = order.targets[0].connector_ref if order.targets else order.host_connector_ref
-        t_end = order.targets[0].end_id if order.targets else "B"
+        if order.targets:
+            canon = min(order.targets, key=lambda t: (t.end_id, t.connector_ref, t.board_id))
+            t_conn, t_end = canon.connector_ref, canon.end_id
+        else:
+            t_conn, t_end = order.host_connector_ref, "B"
         return order.host_connector_ref, t_conn, order.host_end_id, t_end
     host_boards = [b for b in workspace.boards if b.role == "host"] or list(workspace.boards[:1])
     target_boards = [b for b in workspace.boards if b not in host_boards] or list(workspace.boards[1:])
@@ -230,7 +233,10 @@ def _compute_order_matrix_cells(
         order.candidate_harnesses[0] if order.candidate_harnesses else None
     )
     active_base = inv_map.get(active_hid) if active_hid else None
-    if active_base is not None and len(active_base.ends) > 2:
+    multi_slot = len({
+        (t.host_connector_ref or order.host_connector_ref, t.connector_ref, t.end_id) for t in order.targets
+    }) > 1
+    if active_base is not None and (len(active_base.ends) > 2 or multi_slot):
         return solve_result.matrix
 
     req_pairs = [((t.host_board_id or order.host_board_id), t.board_id) for t in order.targets if t.requirement == "required"]
@@ -291,6 +297,9 @@ def _compute_order_matrix_cells(
                 before_hazard=bh,
                 after_hazard=ah,
                 regression_risk=bool(bh.compatible and not ah.compatible),
+                host_connector_ref=h_conn,
+                target_connector_ref=t_conn,
+                target_end_id=t_end,
             )
         )
     # Append other inventory harnesses (before-only baseline) for cross-harness comparison

@@ -367,6 +367,9 @@ class FleetCoverResultV2(_ContractBase):
     s0_mismating_pairs: tuple[tuple[str, str, str], ...] = ()
     feasible: bool = True
     reason: str = ""
+    covered_slots: tuple[tuple[str, str, str, str, str, str], ...] = ()
+    uncovered_slots: tuple[tuple[str, str, str, str, str, str], ...] = ()
+    slot_assignments: tuple[tuple[str, str, str, str, str, str, str], ...] = ()
 
     def __post_init__(self) -> None:
         _check_int("total_sku_count", self.total_sku_count, min_value=0)

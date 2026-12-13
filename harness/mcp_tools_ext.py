@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .adapters.jlceda_export import LcedaExportError, export_jlceda_project
-from .contracts import FleetCoverResultV2, RecheckProofV2, SolveResultV2, WorkOrderV2, WorkspaceEvidenceV2
+from .contracts import RecheckProofV2, SolveResultV2, WorkOrderV2, WorkspaceEvidenceV2
 from .evidence import continuity as _continuity_mod
 from .evidence import workspace_continuity_status
 from .io_utils import ConfirmationRequiredV2, atomic_write_json
@@ -15,9 +15,8 @@ from .order_flow import DialogSessionV2, DialogV2Error, PatchOp, WhatIfScenario,
 from .order_flow.dialog_store import DialogProofError
 from .recheck import RecheckErrorV2
 from .reporting import render_compat_matrix_md, render_stock_recommendation_md
-from .solver import solve_fleet_cover
 from .cli.cmd_dialog import _confirm_with_report
-from .cli.cmd_matrix import check_required_pairs, prepare_order_scope, scoped_matrix
+from .cli.cmd_matrix import default_repin_template, prepare_order_scope, scoped_fleet_cover, scoped_matrix
 from .cli.common import (
     _default_connector_refs, _load_order_for_review, _load_workspace_source, solve_and_recheck,
 )
@@ -53,32 +52,28 @@ def _opt_str_list(args: dict[str, Any], key: str) -> list[str] | None:
     raise InvalidToolParamsError(f"参数 {key!r} 必须为字符串数组或逗号分隔字符串")
 
 
-def _parse_pairs_arg(raw: Any, workspace: WorkspaceEvidenceV2, default_order: WorkOrderV2 | None) -> list[tuple[str, str]]:
-    if raw is not None:
-        tokens: Sequence[Any] = (
-            [p.strip() for p in raw.split(",") if p.strip()]
-            if isinstance(raw, str)
-            else raw if isinstance(raw, list) else ()
-        )
-        if not isinstance(raw, (str, list)):
-            raise InvalidToolParamsError("参数 'pairs' 必须为数组或逗号分隔字符串")
-        pairs: list[tuple[str, str]] = []
-        for idx, item in enumerate(tokens):
-            if isinstance(item, str) and ":" in item:
-                h, t = item.split(":", 1)
-                pairs.append((h.strip(), t.strip()))
-            elif isinstance(item, (list, tuple)) and len(item) == 2 and all(isinstance(x, str) for x in item):
-                pairs.append((item[0].strip(), item[1].strip()))
-            else:
-                raise InvalidToolParamsError(f"pairs[{idx}] 必须为 'host:target' 或 [host, target]")
-        if not pairs:
-            raise InvalidToolParamsError("参数 'pairs' 不能为空")
-        return pairs
-    if default_order is not None and default_order.targets:
-        return [(t.host_board_id or default_order.host_board_id, t.board_id) for t in default_order.targets]
-    hosts = [b.board_id for b in workspace.boards if b.role == "host"] or [workspace.boards[0].board_id]
-    daughters = [b.board_id for b in workspace.boards if b.board_id not in hosts]
-    return [(h, d) for h in hosts for d in daughters]
+def _parse_pairs_arg(raw: Any) -> list[tuple[str, str]] | None:
+    if raw is None:
+        return None
+    tokens: Sequence[Any] = (
+        [p.strip() for p in raw.split(",") if p.strip()]
+        if isinstance(raw, str)
+        else raw if isinstance(raw, list) else ()
+    )
+    if not isinstance(raw, (str, list)):
+        raise InvalidToolParamsError("参数 'pairs' 必须为数组或逗号分隔字符串")
+    pairs: list[tuple[str, str]] = []
+    for idx, item in enumerate(tokens):
+        if isinstance(item, str) and ":" in item:
+            h, t = item.split(":", 1)
+            pairs.append((h.strip(), t.strip()))
+        elif isinstance(item, (list, tuple)) and len(item) == 2 and all(isinstance(x, str) for x in item):
+            pairs.append((item[0].strip(), item[1].strip()))
+        else:
+            raise InvalidToolParamsError(f"pairs[{idx}] 必须为 'host:target' 或 [host, target]")
+    if not pairs:
+        raise InvalidToolParamsError("参数 'pairs' 不能为空")
+    return pairs
 
 
 def _load_optional_order(args: dict[str, Any], error_code: str) -> tuple[
@@ -125,15 +120,12 @@ def _parse_patch_ops(raw_patches: Any, *, field_name: str = "patches") -> tuple[
     return tuple(ops)
 
 
-def _resolve_connector_args(
-    args: dict[str, Any], workspace: WorkspaceEvidenceV2, order: WorkOrderV2 | None
-) -> tuple[str, str, str, str]:
-    h_def, t_def, he_def, te_def = _default_connector_refs(workspace, order)
+def _explicit_connector_args(args: dict[str, Any]) -> tuple[str | None, str | None, str | None, str | None]:
     return (
-        _opt_str(args, "host_connector_ref") or _opt_str(args, "host_conn") or h_def,
-        _opt_str(args, "target_connector_ref") or _opt_str(args, "target_conn") or t_def,
-        _opt_str(args, "host_end_id") or he_def,
-        _opt_str(args, "target_end_id") or te_def,
+        _opt_str(args, "host_connector_ref") or _opt_str(args, "host_conn"),
+        _opt_str(args, "target_connector_ref") or _opt_str(args, "target_conn"),
+        _opt_str(args, "host_end_id"),
+        _opt_str(args, "target_end_id"),
     )
 
 
@@ -143,13 +135,12 @@ def tool_compat_matrix(args: dict[str, Any]) -> dict[str, Any]:
     if pending:
         return {**pending, "cells": [], "cell_count": 0}
     assert workspace is not None
-    h_conn, t_conn, h_end, t_end = _resolve_connector_args(args, workspace, order)
+    h_def, t_def, he_def, te_def = _default_connector_refs(workspace, order)
+    h_arg, t_arg, he_arg, te_arg = _explicit_connector_args(args)
+    h_conn, t_conn, h_end, t_end = h_arg or h_def, t_arg or t_def, he_arg or he_def, te_arg or te_def
     repin = _opt_bool(args, "repin", False)
     req_pairs = [(t.host_board_id or order.host_board_id, t.board_id) for t in order.targets if t.requirement == "required"] if order else None
-    repin_tpl = order or WorkOrderV2(
-        order_id="mcp-matrix-repin", host_board_id=workspace.boards[0].board_id,
-        host_connector_ref=h_conn, host_end_id=h_end, targets=(), protected_signals=workspace.protected_signals,
-    )
+    repin_tpl = default_repin_template(workspace, order, h_conn, h_end)
     try:
         cells = scoped_matrix(
             workspace, order, result, host_boards=_opt_str_list(args, "hosts"), target_boards=_opt_str_list(args, "targets"),
@@ -157,6 +148,7 @@ def tool_compat_matrix(args: dict[str, Any]) -> dict[str, Any]:
             required_pairs=req_pairs,
             host_connector_ref=h_conn, target_connector_ref=t_conn, host_end_id=h_end, target_end_id=t_end,
             repin_order_template=repin_tpl if repin else None,
+            explicit_conn_override=any(v is not None for v in (h_arg, t_arg, he_arg, te_arg)),
         )
     except (KeyError, ValueError) as exc:
         raise ToolExecutionError("MATRIX_INPUT_ERROR", str(exc)) from exc
@@ -169,7 +161,7 @@ def tool_compat_matrix(args: dict[str, Any]) -> dict[str, Any]:
         verdict="NEEDS_CONFIRMATION",
         snapshot_id=workspace.snapshot_id, order_id=ph_order.order_id, matrix=cells,
     )
-    md_text = render_compat_matrix_md(workspace, ph_order, ph_res, proof, cells)
+    md_text = render_compat_matrix_md(workspace, ph_order, ph_res, proof, cells, allow_synthesize=False)
     has_sev = lambda c, s: (c.before_hazard and c.before_hazard.max_severity == s) or (c.after_hazard and c.after_hazard.max_severity == s)
     return {
         "snapshot_id": workspace.snapshot_id, "evidence_tier": workspace.evidence_tier, "cell_count": len(cells),
@@ -188,15 +180,14 @@ def tool_fleet_cover(args: dict[str, Any]) -> dict[str, Any]:
     if pending:
         return {**pending, "feasible": None, "fleet_cover": {"feasible": None, "selected_harnesses": []}}
     assert workspace is not None
-    h_conn, t_conn, h_end, t_end = _resolve_connector_args(args, workspace, order)
+    h_arg, t_arg, he_arg, te_arg = _explicit_connector_args(args)
     avoid_s0 = _opt_bool(args, "avoid_s0_mismating", False)
-    pairs = _parse_pairs_arg(args.get("pairs"), workspace, order)
+    raw_pairs = _parse_pairs_arg(args.get("pairs"))
     try:
-        check_required_pairs(order, pairs)
-        cover: FleetCoverResultV2 = solve_fleet_cover(
-            workspace, pairs, avoid_s0_mismating=avoid_s0,
-            candidate_harnesses=(order.candidate_harnesses or None) if order else _opt_str_list(args, "harnesses"),
-            host_connector_ref=h_conn, target_connector_ref=t_conn, host_end_id=h_end, target_end_id=t_end,
+        cover, pairs, h_conn = scoped_fleet_cover(
+            workspace, order, raw_pairs=raw_pairs, harnesses=_opt_str_list(args, "harnesses"),
+            avoid_s0_mismating=avoid_s0, host_connector_ref=h_arg, target_connector_ref=t_arg,
+            host_end_id=he_arg, target_end_id=te_arg,
         )
     except (KeyError, ValueError) as exc:
         raise ToolExecutionError("FLEET_INPUT_ERROR", str(exc)) from exc

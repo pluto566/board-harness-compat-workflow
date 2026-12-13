@@ -116,16 +116,40 @@ def build_stock_ranking(
 
     # Append remaining inventory harnesses not covered by solve_result.solutions
     next_rank = len(ranked) + 1
+    evaluated_hids = (
+        set(order.candidate_harnesses)
+        if order.candidate_harnesses
+        else ({h.harness_id for h in workspace.inventory} if order.targets else set())
+    )
+    is_multi_end_order = len({t.end_id for t in order.targets if t.requirement == "required"}) > 1
     extra_items: list[dict[str, Any]] = []
     for inv in workspace.inventory:
         if inv.harness_id in seen_hids:
             continue
         h_cells = [c for c in cells if c.harness_id == inv.harness_id]
         req_cells = [c for c in h_cells if c.required]
-        all_req_before = bool(req_cells) and all(c.before_compatible for c in req_cells)
-        all_req_after = bool(req_cells) and all(c.after_compatible is True for c in req_cells)
-        compat_boards = sorted({c.target_board_id for c in h_cells if (c.after_compatible or c.before_compatible)})
-        incompat_boards = sorted({c.target_board_id for c in h_cells if not (c.after_compatible or c.before_compatible)})
+        rejected_by_solver = inv.harness_id in evaluated_hids and (
+            solve_result.verdict in ("UNSAT", "NEEDS_CONFIRMATION")
+            or len(solve_result.solutions) < order.top_k
+        )
+        all_req_before = (
+            not rejected_by_solver
+            and not is_multi_end_order
+            and bool(req_cells)
+            and all(c.before_compatible for c in req_cells)
+        )
+        all_req_after = (
+            not rejected_by_solver
+            and not is_multi_end_order
+            and bool(req_cells)
+            and all(c.after_compatible is True for c in req_cells)
+        )
+        incompat_set = {c.target_board_id for c in h_cells if not (c.after_compatible or c.before_compatible)}
+        compat_boards = sorted({
+            c.target_board_id for c in h_cells
+            if (c.after_compatible or c.before_compatible) and c.target_board_id not in incompat_set
+        })
+        incompat_boards = sorted(incompat_set)
         worst_sev = _worst_cross_plug_severity(cells, inv.harness_id)
         if all_req_before:
             tier, verdict, note = ACTION_TIER_SELECT_STOCK, "PASS", "矩阵显示当前库存可直接复用"

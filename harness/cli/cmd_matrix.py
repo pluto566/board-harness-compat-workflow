@@ -6,7 +6,14 @@ import argparse
 from dataclasses import replace
 from pathlib import Path
 
-from ..contracts import MatrixCellV2, RecheckProofV2, SolveResultV2, WorkOrderV2, WorkspaceEvidenceV2
+from ..contracts import (
+    FleetCoverResultV2,
+    MatrixCellV2,
+    RecheckProofV2,
+    SolveResultV2,
+    WorkOrderV2,
+    WorkspaceEvidenceV2,
+)
 from ..evidence import validate_safe_output_dir
 from ..io_utils import atomic_write_bytes, atomic_write_json
 from ..order_flow import ClarificationChecklist
@@ -67,12 +74,36 @@ def check_required_pairs(order: WorkOrderV2 | None, pairs: list[tuple[str, str]]
         raise ValueError(f"筛选范围缺少工单必选配对: {sorted(missing)}")
 
 
+def _is_multi_slot_order(order: WorkOrderV2 | None) -> bool:
+    if order is None or not order.targets:
+        return False
+    return len({
+        (t.host_connector_ref or order.host_connector_ref, t.end_id, t.connector_ref)
+        for t in order.targets
+    }) > 1
+
+
+def default_repin_template(
+    workspace: WorkspaceEvidenceV2, order: WorkOrderV2 | None, h_conn: str, h_end: str,
+) -> WorkOrderV2:
+    """Shared repin template so CLI and MCP `matrix --repin` without an order stay identical."""
+    return order or WorkOrderV2(
+        order_id="matrix-repin",
+        host_board_id=workspace.boards[0].board_id,
+        host_connector_ref=h_conn,
+        host_end_id=h_end,
+        targets=(),
+        protected_signals=workspace.protected_signals,
+    )
+
+
 def scoped_matrix(
     workspace: WorkspaceEvidenceV2, order: WorkOrderV2 | None, result: SolveResultV2 | None, *,
     host_boards: list[str] | None, target_boards: list[str] | None,
     harnesses: tuple[str, ...] | list[str] | None, required_pairs: list[tuple[str, str]] | None,
     host_connector_ref: str, target_connector_ref: str, host_end_id: str, target_end_id: str,
     repin_order_template: WorkOrderV2 | None,
+    explicit_conn_override: bool = False,
 ) -> tuple[MatrixCellV2, ...]:
     """Never project a joint order onto a single branch or discard required pairs."""
     def selected(host: str, target: str) -> bool:
@@ -81,10 +112,13 @@ def scoped_matrix(
 
     if order:
         check_required_pairs(order, [p for p in required_pairs or () if selected(*p)])
-    if order and result and len({(t.end_id, t.connector_ref) for t in order.targets}) > 1:
-        if (host_connector_ref, target_connector_ref, host_end_id, target_end_id) != _default_connector_refs(workspace, order):
+    if order and result and _is_multi_slot_order(order):
+        if explicit_conn_override or (
+            (host_connector_ref, target_connector_ref, host_end_id, target_end_id)
+            != _default_connector_refs(workspace, order)
+        ):
             raise ValueError("多分支工单不能用统一的端别或连接器覆盖各目标")
-        # Reuse the verified joint assembly, including its real B1/B2 slots.
+        # Reuse the verified joint assembly, including its real B1/B2/connector slots.
         # Other inventory items need their own joint solve, not one solve per daughter.
         rows = []
         for hid in harnesses or workspace.inventory_map():
@@ -102,6 +136,12 @@ def scoped_matrix(
                                    verdict=cell.before_hazard.direct_verdict, regression_risk=False,
                                    moved_terminals=0 if ok else None, total_cost=0 if ok else None)
                 rows.append(cell)
+        rows.sort(
+            key=lambda c: (
+                not c.required, c.harness_id, c.host_board_id, c.host_connector_ref,
+                c.target_board_id, c.target_connector_ref, c.target_end_id,
+            )
+        )
         return tuple(rows)
     return compute_compat_matrix(
         workspace, host_boards=host_boards, target_boards=target_boards, harnesses=harnesses,
@@ -109,6 +149,84 @@ def scoped_matrix(
         target_connector_ref=target_connector_ref, host_end_id=host_end_id, target_end_id=target_end_id,
         repin_order_template=repin_order_template,
     )
+
+
+def scoped_fleet_cover(
+    workspace: WorkspaceEvidenceV2,
+    order: WorkOrderV2 | None,
+    *,
+    raw_pairs: list[tuple[str, str]] | None,
+    harnesses: tuple[str, ...] | list[str] | None,
+    avoid_s0_mismating: bool,
+    host_connector_ref: str | None = None,
+    target_connector_ref: str | None = None,
+    host_end_id: str | None = None,
+    target_end_id: str | None = None,
+) -> tuple[FleetCoverResultV2, list[tuple[str, str]], str]:
+    """Resolve slot-aware fleet cover without collapsing distinct connectors/ends or ignoring mandatory branches."""
+    h_def, t_def, he_def, te_def = _default_connector_refs(workspace, order)
+    explicit_override = any(v is not None for v in (host_connector_ref, target_connector_ref, host_end_id, target_end_id))
+    if explicit_override and _is_multi_slot_order(order):
+        raise ValueError("多分支工单不能用统一的端别或连接器覆盖各目标")
+    h_conn = host_connector_ref or h_def
+    t_conn = target_connector_ref or t_def
+    h_end = host_end_id or he_def
+    t_end = target_end_id or te_def
+
+    target_slots: list[tuple[str, str, str, str, str, str]] = []
+    mandatory_slots: list[tuple[str, str, str, str, str, str]] | None = None
+    pairs: list[tuple[str, str]]
+
+    if order is not None and order.targets:
+        order_slots = [
+            (
+                t.host_board_id or order.host_board_id,
+                t.host_connector_ref or order.host_connector_ref,
+                t.board_id,
+                t.connector_ref,
+                order.host_end_id,
+                t.end_id,
+            )
+            for t in order.targets
+        ]
+        mandatory_slots = [slot for slot, t in zip(order_slots, order.targets) if t.requirement == "required"]
+        if raw_pairs is None:
+            target_slots = order_slots
+            pairs = [(s[0], s[2]) for s in order_slots]
+        else:
+            check_required_pairs(order, raw_pairs)
+            pairs = list(raw_pairs)
+            by_pair: dict[tuple[str, str], list[tuple[str, str, str, str, str, str]]] = {}
+            for slot in order_slots:
+                by_pair.setdefault((slot[0], slot[2]), []).append(slot)
+            for h, t in raw_pairs:
+                matched = by_pair.get((h, t))
+                if matched:
+                    target_slots.extend(matched)
+                else:
+                    target_slots.append((h, h_conn, t, t_conn, h_end, t_end))
+    else:
+        if raw_pairs is not None:
+            pairs = list(raw_pairs)
+        else:
+            hosts = [b.board_id for b in workspace.boards if b.role == "host"] or [workspace.boards[0].board_id]
+            daughters = [b.board_id for b in workspace.boards if b.board_id not in hosts]
+            pairs = [(h, d) for h in hosts for d in daughters]
+        target_slots = [(h, h_conn, t, t_conn, h_end, t_end) for h, t in pairs]
+
+    cover = solve_fleet_cover(
+        workspace,
+        pairs,
+        target_slots=target_slots,
+        mandatory_slots=mandatory_slots,
+        candidate_harnesses=(order.candidate_harnesses or None) if order else harnesses,
+        avoid_s0_mismating=avoid_s0_mismating,
+        host_connector_ref=h_conn,
+        target_connector_ref=t_conn,
+        host_end_id=h_end,
+        target_end_id=t_end,
+    )
+    return cover, pairs, h_conn
 
 
 def _pending_order(args: argparse.Namespace, checklist: ClarificationChecklist) -> int:
@@ -126,6 +244,7 @@ def _cmd_matrix(args: argparse.Namespace) -> int:
     if pending:
         return _pending_order(args, pending)
     h_conn_def, t_conn_def, h_end_def, t_end_def = _default_connector_refs(workspace, default_order)
+    explicit_override = any(v is not None for v in (args.host_conn, args.target_conn, args.host_end, args.target_end))
     h_conn = args.host_conn or h_conn_def
     t_conn = args.target_conn or t_conn_def
     h_end = args.host_end or h_end_def
@@ -149,7 +268,8 @@ def _cmd_matrix(args: argparse.Namespace) -> int:
         target_connector_ref=t_conn,
         host_end_id=h_end,
         target_end_id=t_end,
-        repin_order_template=default_order if args.repin else None,
+        repin_order_template=default_repin_template(workspace, default_order, h_conn, h_end) if args.repin else None,
+        explicit_conn_override=explicit_override,
     )
 
     placeholder_order = default_order or WorkOrderV2(
@@ -166,8 +286,12 @@ def _cmd_matrix(args: argparse.Namespace) -> int:
         order_id=placeholder_order.order_id,
         matrix=cells,
     )
-    md_text = render_compat_matrix_md(workspace, placeholder_order, placeholder_res, proof, cells)
-    csv_text = render_compat_matrix_csv(workspace, placeholder_order, placeholder_res, proof, cells)
+    md_text = render_compat_matrix_md(
+        workspace, placeholder_order, placeholder_res, proof, cells, allow_synthesize=False,
+    )
+    csv_text = render_compat_matrix_csv(
+        workspace, placeholder_order, placeholder_res, proof, cells, allow_synthesize=False,
+    )
 
     written: dict[str, str] = {}
     if args.out_dir:
@@ -207,27 +331,19 @@ def _cmd_matrix(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _parse_pairs(
-    raw: str | None,
-    workspace: WorkspaceEvidenceV2,
-    default_order: WorkOrderV2 | None,
-) -> list[tuple[str, str]]:
-    if raw:
-        pairs: list[tuple[str, str]] = []
-        for tok in raw.split(","):
-            tok = tok.strip()
-            if not tok:
-                continue
-            if ":" not in tok:
-                raise ValueError(f"--pairs 格式应为 host:target，收到 {tok!r}")
-            h, t = tok.split(":", 1)
-            pairs.append((h.strip(), t.strip()))
-        return pairs
-    if default_order is not None and default_order.targets:
-        return [(t.host_board_id or default_order.host_board_id, t.board_id) for t in default_order.targets]
-    hosts = [b.board_id for b in workspace.boards if b.role == "host"] or [workspace.boards[0].board_id]
-    daughters = [b.board_id for b in workspace.boards if b.board_id not in hosts]
-    return [(h, d) for h in hosts for d in daughters]
+def _parse_pairs(raw: str | None) -> list[tuple[str, str]] | None:
+    if not raw:
+        return None
+    pairs: list[tuple[str, str]] = []
+    for tok in raw.split(","):
+        tok = tok.strip()
+        if not tok:
+            continue
+        if ":" not in tok:
+            raise ValueError(f"--pairs 格式应为 host:target，收到 {tok!r}")
+        h, t = tok.split(":", 1)
+        pairs.append((h.strip(), t.strip()))
+    return pairs or None
 
 
 def _cmd_fleet(args: argparse.Namespace) -> int:
@@ -238,20 +354,14 @@ def _cmd_fleet(args: argparse.Namespace) -> int:
     default_order, result, proof, pending = prepare_order_scope(args, workspace, default_order, harnesses)
     if pending:
         return _pending_order(args, pending)
-    h_conn_def, t_conn_def, h_end_def, t_end_def = _default_connector_refs(workspace, default_order)
-    h_conn = args.host_conn or h_conn_def
-    t_conn = args.target_conn or t_conn_def
-    pairs = _parse_pairs(args.pairs, workspace, default_order)
-    check_required_pairs(default_order, pairs)
-    cover = solve_fleet_cover(
+    cover, pairs, h_conn = scoped_fleet_cover(
         workspace,
-        pairs,
-        candidate_harnesses=default_order.candidate_harnesses or None if default_order else harnesses,
+        default_order,
+        raw_pairs=_parse_pairs(args.pairs),
+        harnesses=harnesses,
         avoid_s0_mismating=bool(args.avoid_s0_mismating),
-        host_connector_ref=h_conn,
-        target_connector_ref=t_conn,
-        host_end_id=h_end_def,
-        target_end_id=t_end_def,
+        host_connector_ref=args.host_conn,
+        target_connector_ref=args.target_conn,
     )
 
     placeholder_order = default_order or WorkOrderV2(

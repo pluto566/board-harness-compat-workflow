@@ -21,13 +21,7 @@ from ..contracts import (
     WorkspaceEvidenceV2,
 )
 
-SEVERITY_ORDER: dict[str, int] = {
-    "S0": 4,
-    "S1": 3,
-    "S2": 2,
-    "S3": 1,
-    "SAFE": 0,
-}
+SEVERITY_ORDER: dict[str, int] = {"S0": 4, "S1": 3, "S2": 2, "S3": 1, "SAFE": 0}
 
 SEVERITY_LABELS: dict[str, str] = {
     "S0": "S0 致命烧板红线（电源反接/短路/超压/跨隔离域）",
@@ -39,21 +33,15 @@ SEVERITY_LABELS: dict[str, str] = {
 
 
 def _md_escape(text: object) -> str:
-    raw = str(text if text is not None else "")
-    return raw.replace("|", "\\|").replace("\r\n", " ").replace("\n", " ").strip()
+    return str(text if text is not None else "").replace("|", "\\|").replace("\r\n", " ").replace("\n", " ").strip()
 
 
 def _severity_rank(severity: str | None) -> int:
-    if not severity:
-        return 0
-    return SEVERITY_ORDER.get(severity, 0)
+    return SEVERITY_ORDER.get(severity, 0) if severity else 0
 
 
 def _format_findings(findings: Sequence[CompatibilityFinding]) -> str:
-    if not findings:
-        return "-"
-    parts = [f"[{f.severity}:{f.code}] {f.message}" for f in findings]
-    return "; ".join(parts)
+    return "; ".join(f"[{f.severity}:{f.code}] {f.message}" for f in findings) if findings else "-"
 
 
 def _hazard_badge(hazard: HazardAssessment | None, compatible: bool | None) -> str:
@@ -72,13 +60,20 @@ def _is_regression(cell: MatrixCellV2) -> bool:
     return bool(cell.regression_risk or (cell.before_compatible and cell.after_compatible is False))
 
 
+def _cell_sort_key(c: MatrixCellV2) -> tuple[bool, str, str, str, str, str, str]:
+    return (
+        not c.required, c.harness_id, c.host_board_id, c.host_connector_ref,
+        c.target_board_id, c.target_connector_ref, c.target_end_id,
+    )
+
+
 def _dedupe_hazards(
     *groups: Sequence[HazardAssessment],
-) -> dict[tuple[str, str, str], HazardAssessment]:
-    indexed: dict[tuple[str, str, str], HazardAssessment] = {}
+) -> dict[tuple[str, str, str, str], HazardAssessment]:
+    indexed: dict[tuple[str, str, str, str], HazardAssessment] = {}
     for group in groups:
         for h in group:
-            key = (h.harness_id, h.board_id, h.state)
+            key = (h.harness_id, h.board_id, h.connector_ref, h.state)
             existing = indexed.get(key)
             if existing is None or _severity_rank(h.max_severity) >= _severity_rank(existing.max_severity):
                 indexed[key] = h
@@ -91,19 +86,21 @@ def collect_matrix_cells(
     solve_result: SolveResultV2,
     recheck_proof: RecheckProofV2 | None = None,
     matrix_cells: Sequence[MatrixCellV2] = (),
+    *,
+    allow_synthesize: bool = True,
 ) -> tuple[MatrixCellV2, ...]:
     """Return canonical sorted MatrixCellV2 sequence, synthesizing fallback cells if needed."""
-    raw_cells: tuple[MatrixCellV2, ...] = tuple(matrix_cells) if matrix_cells else tuple(solve_result.matrix)
+    if not allow_synthesize:
+        raw_cells: tuple[MatrixCellV2, ...] = tuple(matrix_cells)
+        if not raw_cells:
+            return ()
+    else:
+        raw_cells = tuple(matrix_cells) if matrix_cells else tuple(solve_result.matrix)
     if raw_cells:
         if recheck_proof and recheck_proof.passed and recheck_proof.matrix_verified:
             raw_cells = tuple(c.with_hazard_pair(recheck_proof.before_hazards, recheck_proof.after_hazards)
                               for c in raw_cells)
-        return tuple(
-            sorted(
-                raw_cells,
-                key=lambda c: (not c.required, c.harness_id, c.host_board_id, c.target_board_id),
-            )
-        )
+        return tuple(sorted(raw_cells, key=_cell_sort_key))
 
     # Synthesize deterministic baseline cells from hazards, solution & workspace boards
     hazards = _dedupe_hazards(
@@ -123,28 +120,31 @@ def collect_matrix_cells(
         harness_ids.append(workspace.inventory[0].harness_id)
 
     required_set = set(order.required_board_ids)
-    target_pairs: list[tuple[str, str, bool]] = []
-    seen_targets: set[tuple[str, str]] = set()
+    target_slots: list[tuple[str, str, str, str, str, bool]] = []
+    seen_targets: set[tuple[str, str, str, str, str]] = set()
     for t in order.targets:
         host_id = t.host_board_id or order.host_board_id
-        pair = (host_id, t.board_id)
-        if pair not in seen_targets:
-            seen_targets.add(pair)
-            target_pairs.append((host_id, t.board_id, t.requirement == "required"))
+        host_c = t.host_connector_ref or order.host_connector_ref
+        slot = (host_id, host_c, t.board_id, t.connector_ref, t.end_id)
+        if slot not in seen_targets:
+            seen_targets.add(slot)
+            target_slots.append((*slot, t.requirement == "required"))
+    explicit_boards = {t.board_id for t in order.targets}
     for board in workspace.boards:
-        if board.board_id == order.host_board_id or board.role == "host":
+        if board.board_id == order.host_board_id or board.role == "host" or board.board_id in explicit_boards:
             continue
-        pair = (order.host_board_id, board.board_id)
-        if pair not in seen_targets:
-            seen_targets.add(pair)
-            target_pairs.append((order.host_board_id, board.board_id, board.board_id in required_set))
+        conn_ref = board.connectors[0].connector_ref if board.connectors else ""
+        slot = (order.host_board_id, order.host_connector_ref, board.board_id, conn_ref, "")
+        if slot not in seen_targets:
+            seen_targets.add(slot)
+            target_slots.append((*slot, board.board_id in required_set))
 
     synthesized: list[MatrixCellV2] = []
     for hid in harness_ids:
         sol = next((s for s in solve_result.solutions if s.harness_id == hid), None)
-        for host_id, target_id, is_req in target_pairs:
-            bh = hazards.get((hid, target_id, "before"))
-            ah = hazards.get((hid, target_id, "after"))
+        for host_id, host_c, target_id, target_c, end_id, is_req in target_slots:
+            bh = hazards.get((hid, target_id, target_c, "before"))
+            ah = hazards.get((hid, target_id, target_c, "after"))
             before_ok = bh.compatible if bh is not None else (
                 sol is not None and sol.verdict == "PASS" and target_id in sol.compatible_boards
             )
@@ -174,14 +174,12 @@ def collect_matrix_cells(
                     before_hazard=bh,
                     after_hazard=ah,
                     regression_risk=reg,
+                    host_connector_ref=host_c,
+                    target_connector_ref=target_c,
+                    target_end_id=end_id,
                 )
             )
-    return tuple(
-        sorted(
-            synthesized,
-            key=lambda c: (not c.required, c.harness_id, c.host_board_id, c.target_board_id),
-        )
-    )
+    return tuple(sorted(synthesized, key=_cell_sort_key))
 
 
 def _cell_pivot_text(cell: MatrixCellV2) -> str:
@@ -211,9 +209,13 @@ def render_compat_matrix_md(
     solve_result: SolveResultV2,
     recheck_proof: RecheckProofV2 | None = None,
     matrix_cells: Sequence[MatrixCellV2] = (),
+    *,
+    allow_synthesize: bool = True,
 ) -> str:
     """Render Markdown multi-version compatibility & cross-version mis-mating hazard matrix."""
-    cells = collect_matrix_cells(workspace, order, solve_result, recheck_proof, matrix_cells)
+    cells = collect_matrix_cells(
+        workspace, order, solve_result, recheck_proof, matrix_cells, allow_synthesize=allow_synthesize,
+    )
     regressions = [c for c in cells if _is_regression(c)]
     s0_cells = [
         c
@@ -330,24 +332,34 @@ def render_compat_matrix_md(
             if c.harness_id not in harness_order:
                 harness_order.append(c.harness_id)
 
-        col_meta: dict[tuple[str, str], bool] = {}
+        col_meta: dict[tuple[str, str, str, str, str], bool] = {}
+        pair_counts: dict[tuple[str, str], set[tuple[str, str, str]]] = {}
         for c in cells:
-            key = (c.host_board_id, c.target_board_id)
-            col_meta[key] = col_meta.get(key, False) or c.required
-        col_order = sorted(col_meta.keys(), key=lambda pair: (not col_meta[pair], pair[0], pair[1]))
-
-        lookup = {(c.harness_id, c.host_board_id, c.target_board_id): c for c in cells}
-        header_cols = [
-            f"`{h} -> {t}`" + (" [必选]" if col_meta[(h, t)] else " [历史]")
-            for h, t in col_order
-        ]
+            col_key = (c.host_board_id, c.host_connector_ref, c.target_board_id, c.target_connector_ref, c.target_end_id)
+            col_meta[col_key] = col_meta.get(col_key, False) or c.required
+            pair_counts.setdefault((c.host_board_id, c.target_board_id), set()).add(
+                (c.host_connector_ref, c.target_connector_ref, c.target_end_id)
+            )
+        col_order = sorted(col_meta.keys(), key=lambda col: (not col_meta[col], col))
+        lookup = {
+            (c.harness_id, c.host_board_id, c.host_connector_ref, c.target_board_id, c.target_connector_ref, c.target_end_id): c
+            for c in cells
+        }
+        header_cols = []
+        for h, hc, t, tc, te in col_order:
+            tag = " [必选]" if col_meta[(h, hc, t, tc, te)] else " [历史]"
+            if len(pair_counts[(h, t)]) > 1:
+                slot_lbl = f"{h}.{hc} -> {t}.{tc}[{te}]" if hc else f"{h} -> {t}.{tc}[{te}]"
+                header_cols.append(f"`{slot_lbl}`{tag}")
+            else:
+                header_cols.append(f"`{h} -> {t}`{tag}")
         lines.append("| 线束 / 方案 | " + " | ".join(header_cols) + " |")
         lines.append("| --- | " + " | ".join("---" for _ in col_order) + " |")
         for hid in harness_order:
-            row_vals: list[str] = []
-            for h_id, t_id in col_order:
-                cell = lookup.get((hid, h_id, t_id))
-                row_vals.append(_md_escape(_cell_pivot_text(cell)) if cell is not None else "-")
+            row_vals = [
+                _md_escape(_cell_pivot_text(cell)) if (cell := lookup.get((hid, *col))) is not None else "-"
+                for col in col_order
+            ]
             tag = " *(推荐)*" if hid == primary_hid else ""
             lines.append(f"| `{_md_escape(hid)}`{tag} | " + " | ".join(row_vals) + " |")
     else:
@@ -383,31 +395,21 @@ def render_compat_matrix_csv(
     solve_result: SolveResultV2,
     recheck_proof: RecheckProofV2 | None = None,
     matrix_cells: Sequence[MatrixCellV2] = (),
+    *,
+    allow_synthesize: bool = True,
 ) -> str:
     """Render deterministic RFC-4180 UTF-8 CSV compatibility and hazard matrix."""
-    cells = collect_matrix_cells(workspace, order, solve_result, recheck_proof, matrix_cells)
+    cells = collect_matrix_cells(
+        workspace, order, solve_result, recheck_proof, matrix_cells, allow_synthesize=allow_synthesize,
+    )
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\n")
-    writer.writerow(
-        [
-            "harness_id",
-            "host_board_id",
-            "target_board_id",
-            "required",
-            "verdict",
-            "before_compatible",
-            "before_severity",
-            "before_hazard_class",
-            "after_compatible",
-            "after_severity",
-            "after_hazard_class",
-            "moved_terminals",
-            "total_cost",
-            "regression_risk",
-            "before_findings",
-            "after_findings",
-        ]
-    )
+    writer.writerow([
+        "harness_id", "host_board_id", "target_board_id", "required", "verdict",
+        "before_compatible", "before_severity", "before_hazard_class",
+        "after_compatible", "after_severity", "after_hazard_class",
+        "moved_terminals", "total_cost", "regression_risk", "before_findings", "after_findings",
+    ])
     for c in cells:
         writer.writerow(
             [
