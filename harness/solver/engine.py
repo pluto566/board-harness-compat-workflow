@@ -172,7 +172,10 @@ class StdlibExactBackend:
                         is_primary_requested=is_primary,
                         max_y_branch_combos=max_y_branch_combos,
                     )
-                    if not sols and not order.allow_add_wire:
+                    # Still search existing-stock Y-branch witnesses even when allow_add_wire is
+                    # enabled: granting extra permissions must never hide a stock-only solution.
+                    # If no stock-only witness exists, y_add_wire_blocked still downgrades below.
+                    if not sols:
                         sols, exhausted = search_y_witness(
                             workspace, order, stock, host_conn, required_targets, is_primary=is_primary,
                             budget=l3_node_budget, max_combos=max_y_branch_combos,

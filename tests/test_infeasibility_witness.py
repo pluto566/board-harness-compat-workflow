@@ -45,11 +45,133 @@ class InfeasibilityWitnessTests(unittest.TestCase):
         base = replace(base, movable_ends=frozenset({"A"}))
         blocked = solve_v2(ws, replace(base, movable_ends=frozenset()))
         self.assertEqual(blocked.verdict, "UNSAT")
-        witness = solve_v2(ws, base)
-        for permission in ("allow_adapter", "allow_rehouse", "allow_add_wire"):
-            with self.subTest(permission=permission):
-                order = replace(base, **{permission: True})
+        combos = (
+            {},
+            {"allow_adapter": True},
+            {"allow_rehouse": True},
+            {"allow_add_wire": True},
+            {"allow_park_wire": True},
+            {"inventory_mode": "new_build_allowed"},
+            {"allow_adapter": True, "allow_rehouse": True, "allow_add_wire": True, "allow_park_wire": True},
+        )
+        for flags in combos:
+            with self.subTest(flags=flags):
+                order = replace(base, **flags)
+                witness = solve_v2(ws, order)
                 self.assert_counterexample(ws, order, blocked, witness)
+                self.assertFalse(witness.optimality_proven)
+                moves = {(m.end_id, m.from_cavity, m.to_cavity) for m in witness.primary_solution.moves}
+                self.assertEqual(moves, {("A", "5", "6"), ("A", "6", "5")})
+
+    def test_y_locked_branch_falls_back_to_host_witness_with_add_wire(self):
+        ws, base = y_branch_dual_daughter()
+        base = replace(
+            base,
+            movable_ends=frozenset({"A", "B2"}),
+            locks=(LockConstraint("physical", end_id="B2", cavities=("3",)),),
+        )
+        for flags in (
+            {"allow_add_wire": True},
+            {"allow_adapter": True, "allow_rehouse": True, "allow_add_wire": True, "allow_park_wire": True},
+        ):
+            with self.subTest(flags=flags):
+                order = replace(base, **flags)
+                res = solve_v2(ws, order)
+                self.assertEqual(res.verdict, "REPIN")
+                self.assertEqual(res.primary_solution.total_cost, 200)
+                moves = {(m.end_id, m.from_cavity, m.to_cavity) for m in res.primary_solution.moves}
+                self.assertEqual(moves, {("A", "5", "6"), ("A", "6", "5")})
+                self.assertTrue(recheck_v2(ws, order, res.primary_solution.candidate, res).passed)
+
+    def test_y_missing_branch_power_or_ground_still_rejected_with_extra_permissions(self):
+        ws, base = y_branch_dual_daughter()
+        stock = ws.inventory[0]
+        all_four = {"allow_adapter": True, "allow_rehouse": True, "allow_add_wire": True, "allow_park_wire": True}
+        for cid in ("W_PWR", "W_GND"):
+            for drop_end in ("B1", "B2"):
+                bad_stock = replace(
+                    stock,
+                    conductors=tuple(
+                        replace(c, terminals=tuple(t for t in c.terminals if t.end_id != drop_end))
+                        if c.conductor_id == cid
+                        else c
+                        for c in stock.conductors
+                    ),
+                )
+                bad_ws = replace(ws, inventory=(bad_stock,))
+                for movable in (frozenset({"A"}), frozenset({"B1", "B2"})):
+                    for flags, expected_verdict in (({}, "UNSAT"), ({"allow_add_wire": True}, "NEEDS_CONFIRMATION"),
+                                                    (all_four, "NEEDS_CONFIRMATION")):
+                        with self.subTest(cid=cid, drop_end=drop_end, movable=sorted(movable), flags=flags):
+                            order = replace(base, movable_ends=movable, **flags)
+                            res = solve_v2(bad_ws, order)
+                            self.assertEqual(res.verdict, expected_verdict)
+                            self.assertIsNone(res.primary_solution)
+                            if expected_verdict == "NEEDS_CONFIRMATION":
+                                self.assertIn("L3_ADD_WIRE_UNSUPPORTED", {i.code for i in res.issues})
+                            self.assertTrue(recheck_v2(bad_ws, order, None, res).passed)
+
+    def test_y_insufficient_or_unrated_wire_rejected_with_add_wire_enabled(self):
+        ws, base = y_branch_dual_daughter()
+        base = replace(base, movable_ends=frozenset({"A"}))
+        stock = ws.inventory[0]
+        all_four = {"allow_adapter": True, "allow_rehouse": True, "allow_add_wire": True, "allow_park_wire": True}
+        for cid in ("W_PWR", "W_GND"):
+            for rating, expect_unknown in ((100, False), (None, True)):
+                bad_stock = replace(
+                    stock,
+                    conductors=tuple(
+                        replace(c, rated_current_ma=rating) if c.conductor_id == cid else c
+                        for c in stock.conductors
+                    ),
+                )
+                bad_ws = replace(ws, inventory=(bad_stock,))
+                for flags in ({"allow_add_wire": True}, all_four):
+                    with self.subTest(cid=cid, rating=rating, flags=flags):
+                        order = replace(base, **flags)
+                        res = solve_v2(bad_ws, order)
+                        self.assertEqual(res.verdict, "NEEDS_CONFIRMATION")
+                        self.assertIsNone(res.primary_solution)
+                        codes = {i.code for i in res.issues}
+                        self.assertIn("L3_ADD_WIRE_UNSUPPORTED", codes)
+                        if expect_unknown:
+                            self.assertIn("WIRE_RATING_UNKNOWN", codes)
+                        self.assertTrue(recheck_v2(bad_ws, order, None, res).passed)
+
+    def test_two_end_add_wire_rejects_unrated_or_insufficient_wire_rating(self):
+        ws, base, _ = load_eda_case("cases/case01_reuse.json")
+        host = ws.get_board("mainA")
+        hconn = host.get_connector("J1")
+        hpins = (replace(hconn.pins[0], electrical=replace(hconn.pins[0].electrical, current_ma=1000)), *hconn.pins[1:])
+        sub = ws.get_board("subB0")
+        sconn = sub.get_connector("J1")
+        spins = (replace(sconn.pins[0], electrical=replace(sconn.pins[0].electrical, current_ma=800)), *sconn.pins[1:])
+        loaded = replace(
+            ws,
+            boards=tuple(
+                replace(host, connectors=(replace(hconn, pins=hpins),)) if b.board_id == "mainA"
+                else replace(sub, connectors=(replace(sconn, pins=spins),)) if b.board_id == "subB0"
+                else b
+                for b in ws.boards
+            ),
+        )
+        stock = loaded.inventory[0]
+        order = replace(base, movable_ends=frozenset({"A", "B"}), allow_add_wire=True)
+
+        # Insufficient rating (100 mA < 800 mA sink on single 1-pin PWR cavity): UNSAT even with allow_add_wire=True.
+        thin = replace(stock, conductors=tuple(replace(c, rated_current_ma=100) for c in stock.conductors))
+        ws_thin = replace(loaded, inventory=(thin,))
+        res_thin = solve_v2(ws_thin, order)
+        self.assertEqual(res_thin.verdict, "UNSAT")
+        self.assertTrue(recheck_v2(ws_thin, order, None, res_thin).passed)
+
+        # Unrated wire (None): NEEDS_CONFIRMATION with WIRE_RATING_UNKNOWN, never PASS/REPIN.
+        unrated = replace(stock, conductors=tuple(replace(c, rated_current_ma=None) for c in stock.conductors))
+        ws_unrated = replace(loaded, inventory=(unrated,))
+        res_unrated = solve_v2(ws_unrated, order)
+        self.assertEqual(res_unrated.verdict, "NEEDS_CONFIRMATION")
+        self.assertIn("WIRE_RATING_UNKNOWN", {i.code for i in res_unrated.issues})
+        self.assertTrue(recheck_v2(ws_unrated, order, None, res_unrated).passed)
 
     def test_mismatched_first_stock_cannot_hide_a_later_repin(self):
         h01, h02 = self.ws.inventory
