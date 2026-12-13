@@ -48,7 +48,7 @@ python -B -m harness diff-epro2 --host exports/mainA --old exports/subB0 --new e
 
 ### 确定性防烧内核与多厂商工单审计
 
-求解和复核模块双向零导入。复核器独立检查改针后的电路与数学证书，定位短接、过压和信号冲突。四层工单审计在 **5 家模型厂商、11 档型号、264 次同口径实测**中记录到 **危险放行 0 次**（`dangerous_release=0`）。 [模型评测汇总](docs/model-eval-summary.md)
+求解和复核模块双向零导入。复核器独立校验改针后的电路安全、危害条目、处置层级、置换环与各阶段不可行根因，并通过 `proof_scope` 显式区分可行性、最优性与不可行证明边界；多目标矩阵与库存覆盖按主板、目标板、连接器与端别六元组规范化汇总，不受目标声明顺序影响。四层工单审计在 **5 家模型厂商、11 档型号、264 次同口径实测**中记录到 **危险放行 0 次**（`dangerous_release=0`）。 [模型评测汇总](docs/model-eval-summary.md)
 
 ## 典型案例与验证概览
 
@@ -82,7 +82,7 @@ python -B -m harness review --case cases/case03_unsat.json --json
 | 验证项 | 结果 | 复核入口 |
 | --- | --- | --- |
 | 开源板卡 | 10 套工程、23 块板卡，22 块通过解析与追踪，1 块因原理图与 PCB 网名不一致被拦截 | [真实板卡验证报告](docs/real-board-validation.md) |
-| V2 回归 | 本机 **344 项单测通过**，架构守卫 **5/5** | `python -B -m unittest discover -s tests -q` |
+| V2 回归 | **504 项单测**（全新克隆 503 通过、1 项依赖本地归档跳过，0 失败），架构守卫 **5/5** | `python -B -m unittest discover -s tests -q` |
 | 全链路基准 | 3 个 EDA 案例与 5 个合成场景，**8/8** 独立认证 | `python -B -m harness benchmark` |
 | 针表对照 | **2,304 种组合**的判定、线序与动针数均一致 | [穷举测试](tests/test_solver_eda.py) |
 | 模型发布门禁 | 11 档中 **8 档**通过全部门禁，错误通过和错误改针均为 0 | [评测明细](docs/model-eval-summary.md) |
@@ -91,8 +91,9 @@ python -B -m harness review --case cases/case03_unsat.json --json
 
 - **三项冻结案例**来自简化 PCB 示例工程，验证设计连通性。其余五套复杂场景是合成压力基准。
 - **实物通断待测**。四组工程案例和三个冻结示例均为设计级验证。可在退针 SOP 填入实测阻值并导回回执。观察方向不明确时，工具会先追问，避免左右数反针脚。
-- **搜索预算耗尽**且尚无可行方案时，工具会提示确认。已有可行方案时会保留独立复核结果，并标明最优性尚未证明。
-- **Y 型线束**按分支求解并联合复核电路安全，跨分支整体最优性尚未证明。
+- **搜索预算与最优性证明边界**：预算耗尽且尚无可行方案时返回 `NEEDS_CONFIRMATION`。无匹配对偶证书（`DualCertificate`）的 L2/L3/Y 方案由有界反例复核拦截虚假最优声明，通过后仍诚实标注 `proof_scope="feasible_only"`（`optimality_verified=None`），不宣称已独立证明全局最优。
+- **Y 型线束与加线策略**：按分支求解并联合复核整束电路与载流安全；开启 `allow_add_wire` 时仍会先搜索现有库存改针见证，仅在无库存解时保守降级为 `NEEDS_CONFIRMATION`，不自动凭空合成 Y 型加线，跨分支全局最优性尚未证明。
+- **独立不可行穷举上限**：`recheck` 的独立穷举核验上限为 **4,096** 组组合；超出上限或工单开启额外变更权限（加线、换壳、转接、新制）时，保留反例拦截与根因核验，但标注 `proof_scope="diagnostic_only"` 而非完全不可行证明。
 - **同压独立电源轨**通过 `isolation_domain` 字段显式区分隔离域。
 
 ## 仓库结构与文档
