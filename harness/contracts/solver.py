@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..io_utils import IssueV2
 from .base import (
@@ -34,6 +34,11 @@ class CompatibilityFinding(_ContractBase):
     conductor_ids: tuple[str, ...] = ()
     net_names: tuple[str, ...] = ()
     evidence_refs: tuple[str, ...] = ()
+
+    @property
+    def unverified_spec(self) -> bool:
+        return self.code in ("UNKNOWN_HEADER", "UNKNOWN_HOUSING", "CONNECTOR_RATING_UNKNOWN",
+                             "WIRE_RATING_UNKNOWN", "LOGIC_TOLERANCE_UNKNOWN")
 
     def __post_init__(self) -> None:
         _check_choice("severity", self.severity, SEVERITY_LEVELS)
@@ -137,6 +142,8 @@ class UnsatCertificate(_ContractBase):
     minimal_unsat_constraints: tuple[str, ...] = ()
     findings: tuple[CompatibilityFinding, ...] = ()
     relaxations: tuple[RelaxationSuggestion, ...] = ()
+    diagnosed_harness_id: str = ""
+    order_sha256: str = ""
 
     def __post_init__(self) -> None:
         _check_choice("stage", self.stage, ("HARD_PHYSICAL", "SOFT_POLICY", "MECHANICAL", "ELECTRICAL_REDLINE"))
@@ -199,6 +206,13 @@ class HazardAssessment(_ContractBase):
     hazard_class: str
     findings: tuple[CompatibilityFinding, ...] = ()
 
+    @property
+    def direct_verdict(self) -> str:
+        """An unverified rating or part cannot establish direct incompatibility."""
+        if any(f.unverified_spec for f in self.findings):
+            return "NEEDS_CONFIRMATION"
+        return "PASS" if self.compatible else "UNSAT"
+
     def __post_init__(self) -> None:
         _check_non_empty_str("board_id", self.board_id)
         _check_non_empty_str("connector_ref", self.connector_ref)
@@ -224,6 +238,24 @@ class MatrixCellV2(_ContractBase):
     before_hazard: HazardAssessment | None = None
     after_hazard: HazardAssessment | None = None
     regression_risk: bool = False
+    host_connector_ref: str = ""
+    target_connector_ref: str = ""
+    target_end_id: str = ""
+
+    def with_hazard_pair(
+        self, before: tuple[HazardAssessment, ...], after: tuple[HazardAssessment, ...],
+    ) -> MatrixCellV2:
+        """Resolve compact rows only when both stages identify one exact connector."""
+        if self.before_hazard is not None or self.after_hazard is not None or self.after_compatible is None:
+            return self
+        key = (self.harness_id, self.target_board_id, self.target_connector_ref)
+        pair = []
+        for stage, group in (("before", before), ("after", after)):
+            hits = [h for h in group if h and h.state == stage and (h.harness_id, h.board_id, h.connector_ref) == key]
+            if len(hits) != 1:
+                return self
+            pair.append(hits[0])
+        return replace(self, before_hazard=pair[0], after_hazard=pair[1])
 
     def __post_init__(self) -> None:
         _check_non_empty_str("host_board_id", self.host_board_id)
@@ -291,6 +323,7 @@ class RecheckProofV2(_ContractBase):
     after_hazards: tuple[HazardAssessment, ...] = ()
     detail: str = ""
     schema: str = SCHEMA_RECHECK_PROOF_V2
+    infeasibility_verified: bool | None = None
 
     def __post_init__(self) -> None:
         _check_non_empty_str("snapshot_id", self.snapshot_id)

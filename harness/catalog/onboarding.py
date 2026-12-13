@@ -63,7 +63,7 @@ def _resolve_pitch_um(pitch_um: int | None, pitch_mm: float | int | None) -> int
     return val
 
 
-def _default_cavities(rows: int, circuits: int, pitch_um: int, rated_current_ma: int) -> tuple[CavitySpec, ...]:
+def _default_cavities(rows: int, circuits: int, pitch_um: int, rated_current_ma: int | None) -> tuple[CavitySpec, ...]:
     if circuits % rows != 0:
         raise ValueError(f"未显式提供 cavities 时 circuits={circuits} 必须能被 rows={rows} 整除")
     cols = circuits // rows
@@ -83,7 +83,7 @@ def _default_cavities(rows: int, circuits: int, pitch_um: int, rated_current_ma:
     return tuple(cavs)
 
 
-def _parse_cavities(raw: Sequence[dict[str, Any] | CavitySpec], rated_current_ma: int) -> tuple[CavitySpec, ...]:
+def _parse_cavities(raw: Sequence[dict[str, Any] | CavitySpec]) -> tuple[CavitySpec, ...]:
     cavs: list[CavitySpec] = []
     for idx, item in enumerate(raw):
         if isinstance(item, CavitySpec):
@@ -96,7 +96,7 @@ def _parse_cavities(raw: Sequence[dict[str, Any] | CavitySpec], rated_current_ma
             cavity_id=cid, default_pad=str(item.get("default_pad", cid)),
             row=item.get("row", 1), col=item.get("col", idx + 1),
             x_um=item.get("x_um", 0), y_um=item.get("y_um", 0),
-            rated_current_ma=item.get("rated_current_ma", rated_current_ma),
+            rated_current_ma=item.get("rated_current_ma"),
             min_awg=item.get("min_awg", 22), max_awg=item.get("max_awg", 30),
             max_crimps=item.get("max_crimps", 1), mechanical_only=bool(item.get("mechanical_only", False)),
         ))
@@ -156,7 +156,7 @@ def register_connector_spec(
     *, part_number: str, series: str, gender: str, circuits: int, out_path: Path | str,
     manufacturer: str = "Generic", mounting: str | None = None, rows: int = 1,
     pitch_um: int | None = None, pitch_mm: float | int | None = None,
-    rated_voltage_mv: int = 50000, rated_current_ma: int = 1000,
+    rated_voltage_mv: int | None = None, rated_current_ma: int | None = None,
     keying_code: str | None = None, key_feature: str = "unverified_keying",
     polarized: bool = True, anti_reverse: bool | None = None, symmetric_ambiguous: bool | None = None,
     mating_series: Sequence[str] = (), mating_parts: Sequence[str] = (), terminal_parts: Sequence[str] = (),
@@ -180,7 +180,7 @@ def register_connector_spec(
     resolved_pitch = _resolve_pitch_um(pitch_um, pitch_mm)
     eff_mounting = str(mounting).strip() if mounting else ("cable_free" if clean_gender == "housing" else "tht_vertical")
 
-    parsed_cavities = _parse_cavities(cavities, rated_current_ma) if cavities else _default_cavities(rows, circuits, resolved_pitch, rated_current_ma)
+    parsed_cavities = _parse_cavities(cavities) if cavities else _default_cavities(rows, circuits, resolved_pitch, rated_current_ma)
     if mechanical_pads:
         pad_ids: list[str] = []
         for idx, pad in enumerate(mechanical_pads):
@@ -205,6 +205,10 @@ def register_connector_spec(
         raise ValueError(f"电气孔位数 ({len(electrical_ids)}) 与 circuits ({circuits}) 不一致")
 
     warnings = ["用户/AI 动态接入器件已强制标注 evidence_tier='user_declared'"]
+    if rated_voltage_mv is None or rated_current_ma is None or any(
+        c.rated_current_ma is None and not c.mechanical_only for c in parsed_cavities
+    ):
+        warnings.append("额定资料不全，请核对耐压、载流及各电气孔位的额定电流。使用此器件的装配仍需确认。")
     eff_polarized = bool(polarized)
     eff_anti_reverse = (bool(anti_reverse) if anti_reverse is not None else eff_polarized) if eff_polarized else False
     parsed_views = _parse_views(views, clean_pn, electrical_ids) if views else ()

@@ -234,7 +234,7 @@ class TrackU1RolesAndEditorTests(unittest.TestCase):
 
             conf_doc = {
                 "schema": SCHEMA_ROLE_CONFIRMATIONS_V1,
-                "workspace_id": "ws_imp",
+                "workspace_id": json.loads((ws_dir / "workspace.json").read_bytes())["workspace_id"],
                 "exported_at": "2026-12-08T12:00:00Z",
                 "generated_by": "roles_editor_html",
                 "confirmations": [
@@ -252,7 +252,7 @@ class TrackU1RolesAndEditorTests(unittest.TestCase):
 
             items, extra = load_confirmations_file(cfile)
             self.assertEqual(len(items), 7)
-            self.assertEqual(extra, {})
+            self.assertEqual(extra, {"workspace_id": conf_doc["workspace_id"]})
 
             # Negative-voltage confirmation via MCP using confirmations_file only (no confirmations array)
             mcp_res, mcp_err = _mcp_call("confirm_board_roles", {"workspace_path": str(ws_dir), "confirmations_file": str(cfile)})
@@ -264,6 +264,8 @@ class TrackU1RolesAndEditorTests(unittest.TestCase):
             # CLI handler round-trip with --from-file (Namespace(from_file=...)) on fresh copy
             ws_cli = tmp_dir / "ws_cli"
             init_workspace_scaffold(ws_cli, host_specs=[f"icb={net_path}"])
+            conf_doc["workspace_id"] = json.loads((ws_cli / "workspace.json").read_bytes())["workspace_id"]
+            cfile.write_text(json.dumps(conf_doc), encoding="utf-8")
             buf = io.StringIO()
             with patch("sys.stdout", buf):
                 rc = _cmd_confirm_roles(argparse.Namespace(

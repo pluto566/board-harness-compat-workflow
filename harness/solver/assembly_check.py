@@ -165,6 +165,11 @@ def _assembly_findings_for_targets(
         if combo_count > max_y_branch_combos:
             raise YBranchComboLimitExceeded(combo_count, max_y_branch_combos)
 
+        # Every required branch must stand on its own. In particular a
+        # different daughter must never supply its only connection to A.
+        for target in required_targets:
+            findings.extend(_assembly_findings_for_targets(workspace, order, topology, [target]))
+
         for combo_targets in itertools.product(*end_lists):
             combo_conns = {
                 t.end_id: workspace.get_board(t.board_id).get_connector(t.connector_ref)

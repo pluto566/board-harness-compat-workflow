@@ -55,7 +55,7 @@ def _add_evidence_args(parser: argparse.ArgumentParser) -> None:
 
 def _add_order_args(parser: argparse.ArgumentParser) -> None:
     grp = parser.add_argument_group("工单输入")
-    grp.add_argument("--case", default=None, help="冻结案例或 V2 工单 JSON 路径（order-draft/2）")
+    grp.add_argument("--case", default=None, help="冻结案例、work-order/2 工单，或带 turns 原文的 order-draft/2 草稿 JSON")
     grp.add_argument("--order", default=None, help="自然语言工单文本")
     grp.add_argument("--order-file", default=None, help="自然语言工单文本文件路径")
     grp.add_argument("--order-id", default=None, help="覆盖工单编号")
@@ -74,6 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_order_args(p_rev)
     p_rev.add_argument("--backend", default="stdlib_exact", help="求解后端（默认 stdlib_exact）")
     p_rev.add_argument("--l3-node-budget", type=int, default=None, help="L3 分支定界最大搜索节点预算（默认 50000）")
+    p_rev.add_argument("--continuity-record", help="在本次候选上重算 import-continuity 的 --out 记录")
     p_rev.add_argument("--candidate-out", default=None, help="候选线序 JSON 输出路径")
     p_rev.add_argument("--report-dir", default=None, help="导出完整审阅包目录（含 HTML/SVG/SOP/矩阵）")
     p_rev.add_argument("--json", action="store_true", help="输出结构化 JSON")
@@ -82,6 +83,7 @@ def build_parser() -> argparse.ArgumentParser:
     # 2. matrix
     p_mat = sub.add_parser("matrix", help="生成多版本兼容与跨版本 S0/S1/S2 误插危害矩阵")
     _add_evidence_args(p_mat)
+    _add_order_args(p_mat)
     p_mat.add_argument("--hosts", default=None, help="逗号分隔主板 ID 列表")
     p_mat.add_argument("--targets", default=None, help="逗号分隔目标板 ID 列表")
     p_mat.add_argument("--harnesses", default=None, help="逗号分隔库存线束 ID 列表")
@@ -97,6 +99,7 @@ def build_parser() -> argparse.ArgumentParser:
     # 3. fleet
     p_fl = sub.add_parser("fleet", help="求解最小 SKU 线束族覆盖（Set Cover）")
     _add_evidence_args(p_fl)
+    _add_order_args(p_fl)
     p_fl.add_argument("--pairs", default=None, help="逗号分隔 host:target 配对列表（默认全量/场景目标）")
     p_fl.add_argument("--harnesses", default=None, help="逗号分隔候选库存线束 ID 列表")
     p_fl.add_argument("--avoid-s0-mismating", action="store_true", help="剔除会触发跨版本 S0 烧板误插的线束")
@@ -119,6 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_rep.add_argument("--backend", default="stdlib_exact", help="求解后端")
     p_rep.add_argument("--l3-node-budget", type=int, default=None, help="L3 分支定界最大搜索节点预算（默认 50000）")
+    p_rep.add_argument("--continuity-record", help="在本次候选上重算 import-continuity 的 --out 记录")
     p_rep.add_argument("--with-fleet", action="store_true", help="同时计算并附加最小 SKU 线束族 Set Cover 方案")
     p_rep.add_argument("--avoid-s0-mismating", action="store_true", help="Set Cover 启用防 S0 误插过滤")
     p_rep.add_argument("--json", action="store_true", help="输出结构化 JSON")
@@ -224,8 +228,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_ca.add_argument("--pitch-mm", default=None, type=float, help="节距（毫米 mm）")
     p_ca.add_argument("--manufacturer", default="Generic", help="厂商名称")
     p_ca.add_argument("--mounting", default=None, help="安装方式（默认 tht_vertical / cable_free）")
-    p_ca.add_argument("--voltage-mv", default=50000, type=int, help="额定耐压（mV，默认 50000）")
-    p_ca.add_argument("--current-ma", default=1000, type=int, help="额定载流（mA，默认 1000）")
+    p_ca.add_argument("--voltage-mv", type=int, help="额定耐压（mV，缺失时待确认）")
+    p_ca.add_argument("--current-ma", type=int, help="额定载流（mA，同时用于自动生成的等额孔位，缺失时待确认）")
     p_ca.add_argument("--key-feature", default="unverified_keying", help="防呆特征（如 latch_top / slot_top）")
     p_ca.add_argument("--keying-code", default=None, help="防呆键位编码")
     p_ca.add_argument("--polarized", action=argparse.BooleanOptionalAction, default=True, help="是否具备极性防呆")
@@ -263,8 +267,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_wi = ws_sub.add_parser("import-continuity", help="导入台架通断实测回执（continuity-receipt/1）升级通断等级")
     p_wi.add_argument("receipt", help="台架实测回执 JSON 路径")
     _add_evidence_args(p_wi)
+    p_wi.add_argument("--case", help="可选的原工单 JSON，用于核对回执和候选工单编号")
     p_wi.add_argument("--candidate", default=None, help="可选：REPIN 改针后的 candidate-wiring/2 JSON 路径")
-    p_wi.add_argument("--out", default=None, help="写出更新后工作区 JSON 路径")
+    p_wi.add_argument("--out", default=None, help="写出回执导入报告，可用 review/report --continuity-record 复算")
     p_wi.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_wi.set_defaults(handler=_cmd_workspace)
 

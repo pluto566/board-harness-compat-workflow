@@ -154,7 +154,7 @@ def _elastic_min_unlock(
     """Use elastic penalty edges in L1 matching to find the exact minimum set of locks to relax."""
     catalog = workspace.connector_catalog_map()
     locked_conds, forbidden_dest = _compute_end_locks(
-        order, stock, host_conn, target_conns, target_end, is_host_end=False, catalog=catalog
+        workspace, order, stock, host_conn, target_conns, target_end, is_host_end=False, catalog=catalog
     )
     if not locked_conds and not forbidden_dest:
         return None

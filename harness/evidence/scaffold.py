@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import csv
-import io
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -13,9 +11,10 @@ from ..adapters import DiscoveredConnector, ParsedBoardGraph, discover_connector
 from ..adapters.parsers import _GND_NET_RE, _NC_NET_RE, _SHIELD_NET_RE
 from ..catalog.registry import ConnectorCatalog
 from ..contracts import SCHEMA_HARNESS_INVENTORY_V2, SCHEMA_WORKSPACE_V2
-from ..io_utils import ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json
+from ..io_utils import ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json, manifest_id
+from .board_inputs import _copy_board_sources, _copy_if_different, read_board_inputs
 from .llm_role_suggester import build_default_llm_suggester, collect_unmatched_pin_contexts, resolve_llm_suggester
-from .role_inherit import ROLE_CSV_COLUMNS, RoleInheritanceResult, apply_role_inheritance, roles_csv_text
+from .role_inherit import RoleInheritanceResult, apply_role_inheritance, roles_csv_text
 from .role_inference import (
     InferredSignalRole, collect_peer_ic_pins, collect_peer_pin_names,
     infer_power_rail, infer_signal_role, invoke_llm_suggester, suggested_voltage_csv,
@@ -24,7 +23,7 @@ from .tracer import trace_connector_pin
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROTECTED_DIR_NAMES: tuple[str, ...] = (
-    "fixtures", "exports", "pintable", "eval", "cases", "harness", "tools", "tests", "docs", ".git", ".github",
+    "fixtures", "exports", "pintable", "eval", "cases", "evidence", "harness", "tools", "tests", "docs", ".git", ".github",
 )
 
 
@@ -85,47 +84,6 @@ def _detect_adapter(source_path: Path) -> str:
     raise FileNotFoundError(f"找不到板卡数据源: {source_path}")
 
 
-def _copy_if_different(src: Path, dst: Path) -> None:
-    if src.resolve() != dst.resolve():
-        atomic_write_bytes(dst, src.read_bytes())
-
-
-def _copy_board_sources(
-    out_root: Path, board_id: str, adapter_name: str, source_path: Path,
-) -> tuple[str, str | None, str | None, list[str]]:
-    if adapter_name == "kicad":
-        dst_rel = f"boards/{board_id}/{source_path.name}"
-        _copy_if_different(source_path, out_root / dst_rel)
-        written = [dst_rel]
-        pcb_rel: str | None = None
-        sibling_pcb = source_path.with_suffix(".kicad_pcb")
-        if sibling_pcb.is_file():
-            pcb_rel = f"boards/{board_id}/{sibling_pcb.name}"
-            _copy_if_different(sibling_pcb, out_root / pcb_rel)
-            written.append(pcb_rel)
-        return dst_rel, None, pcb_rel, written
-
-    src_dir = source_path if source_path.is_dir() else source_path.parent
-    export_src = (source_path / "export.json") if source_path.is_dir() else source_path
-    export_rel = f"boards/{board_id}/export/export.json"
-    _copy_if_different(export_src, out_root / export_rel)
-    written = [export_rel]
-
-    net_files = sorted(src_dir.glob("*.net"))
-    net_rel: str | None = None
-    if len(net_files) == 1:
-        net_rel = f"boards/{board_id}/export/{net_files[0].name}"
-        _copy_if_different(net_files[0], out_root / net_rel)
-        written.append(net_rel)
-
-    sums_src = src_dir / "SHA256SUMS"
-    if sums_src.is_file():
-        sums_rel = f"boards/{board_id}/export/SHA256SUMS"
-        _copy_if_different(sums_src, out_root / sums_rel)
-        written.append(sums_rel)
-    return export_rel, net_rel, None, written
-
-
 def _electrical_cavities(graph: ParsedBoardGraph, item: DiscoveredConnector) -> list[tuple[str, str]]:
     """Return ordered list of `(pad_number, cavity_id)` excluding mechanical mounting tabs."""
     spec = item.catalog_spec
@@ -148,9 +106,6 @@ def _render_roles_csv(
     llm_suggester: Callable[[Mapping[str, Any]], Mapping[str, Any] | InferredSignalRole | None] | None = None,
 ) -> tuple[str, int, int, list[dict[str, Any]]]:
     """Generate draft `roles_<board_id>.csv` and structured editor rows with confirmation gates."""
-    buf = io.StringIO(newline="")
-    writer = csv.writer(buf, lineterminator="\n")
-    writer.writerow(ROLE_CSV_COLUMNS)
     todo_rows, suggested_rows = 0, 0
     editor_rows: list[dict[str, Any]] = []
     batch_fn = getattr(llm_suggester, "suggest_board_pins_batch", None) if assist_llm else None
@@ -215,7 +170,6 @@ def _render_roles_csv(
             todo_rows += int(cstatus == "TODO")
             suggested_rows += int(cstatus == "SUGGESTED_CONFIRM")
             notes_str = "；".join(note_parts)
-            writer.writerow((item.designator, cav_id, net_name, dev_pins, series_comps, proto, role_val, v_nom, v_tol, curr, sig, notes_str, cstatus))
             editor_rows.append({
                 "connector_ref": item.designator, "cavity": cav_id, "net_name": net_name,
                 "device_pins": dev_pins, "series_components": series_comps, "protocol": proto, "role": role_val,
@@ -224,7 +178,7 @@ def _render_roles_csv(
                 "peer_ic_pins": [{"designator": d, "name": n, "value": v, "pin_number": p, "pin_name": pn} for d, n, v, p, pn in peer_ic_pins],
                 "inferred": asdict(inferred_obj) if inferred_obj is not None else None,
             })
-    return buf.getvalue(), todo_rows, suggested_rows, editor_rows
+    return roles_csv_text(editor_rows), todo_rows, suggested_rows, editor_rows
 
 
 def _connector_pin_count(graph: ParsedBoardGraph, conn: DiscoveredConnector) -> int:
@@ -348,13 +302,23 @@ def init_workspace_scaffold(
 
     for role_name, bid, src_path, pcb_name in parsed_specs:
         adapter_name = _detect_adapter(src_path)
-        graph = get_adapter(adapter_name).parse_graph(src_path, board_id=bid, **({"pcb_name": pcb_name} if pcb_name else {}))
+        rel_source, rel_net, rel_pcb, copied = _copy_board_sources(out_root, bid, adapter_name, src_path)
+        generated_files.extend(copied)
+        bentry: dict[str, Any] = {"board_id": bid, "family": bid, "revision": "rev1", "role": role_name,
+                                  "adapter": adapter_name, "source": rel_source}
+        if rel_net:
+            bentry["netlist"] = rel_net
+        if rel_pcb:
+            bentry["pcb"] = rel_pcb
+        if pcb_name:
+            bentry["pcb_name"] = pcb_name
+        inputs = read_board_inputs(out_root, bentry)
+        bentry["role_source_id"] = inputs.source_id
+        graph = get_adapter(adapter_name).parse_graph(inputs.source, board_id=bid, store=inputs.store, **inputs.options)
         discovered = discover_connectors(graph, cat)
         parsed_graphs[bid] = (graph, discovered)
         discovered_map[bid] = [c.to_dict() for c in discovered]
 
-        rel_source, rel_net, rel_pcb, copied = _copy_board_sources(out_root, bid, adapter_name, src_path)
-        generated_files.extend(copied)
         csv_text, todo_rows, suggested_rows, editor_rows = _render_roles_csv(
             graph, discovered, assist_llm=bool(effective_llm), llm_suggester=effective_llm,
         )
@@ -380,15 +344,9 @@ def init_workspace_scaffold(
                 "请人工核对电压/电流/方向并将 confirm_status 改为 CONFIRMED 后再在 workspace.json 绑定 role_table"
             )
 
-        bentry: dict[str, Any] = {"board_id": bid, "family": bid, "revision": "rev1", "role": role_name, "adapter": adapter_name, "source": rel_source}
-        if prev_roles is not None and todo_rows == 0 and suggested_rows == 0:
+        bentry["role_table_draft"] = roles_rel
+        if editor_rows and todo_rows == 0 and suggested_rows == 0:
             bentry["role_table"] = roles_rel
-        if rel_net:
-            bentry["netlist"] = rel_net
-        if rel_pcb:
-            bentry["pcb"] = rel_pcb
-        if graph.pcb_name:
-            bentry["pcb_name"] = graph.pcb_name
         boards_manifest.append(bentry)
         board_summaries.append({
             "board_id": bid, "role": role_name, "adapter": adapter_name,
@@ -412,7 +370,7 @@ def init_workspace_scaffold(
     pending_confirmations.extend([*pair_notes, *notes_a, *notes_b])
 
     conductors = [
-        {"conductor_id": f"W{idx + 1}", "signal_hint": "TODO", "terminals": [
+        {"conductor_id": f"W{idx + 1}", "signal_hint": "TODO", "rated_current_ma": None, "terminals": [
             {"end_id": "A", "cavity_id": cavs_a[idx], "connector_ref": end_a["connector_ref"]},
             {"end_id": "B", "cavity_id": cavs_b[idx], "connector_ref": end_b["connector_ref"]},
         ]} for idx in range(min(len(cavs_a), len(cavs_b)))
@@ -423,8 +381,15 @@ def init_workspace_scaffold(
         "source": "workspace_init_draft", "continuity_tier": "unmeasured", "ends": [end_a, end_b], "conductors": conductors,
     })
     generated_files.append(harness_rel)
+    pending_confirmations.append(f"有带载需求时，请在 {harness_rel} 据线材资料填写供电线和回流线的 rated_current_ma")
     pending_confirmations.append(f"线束 {hid} 初版为 unmeasured 草稿，需按实物线序核对并在导通实测后导入回执")
-    ws_doc: dict[str, Any] = {"schema": SCHEMA_WORKSPACE_V2, "workspace_id": workspace_id or out_root.name or "workspace", "protected_signals": ["PWR", "GND"], "boards": boards_manifest, "harnesses": [harness_rel]}
+    if not workspace_id:
+        workspace_id = "workspace-" + manifest_id({
+            "board_sources": [entry["role_source_id"] for entry in boards_manifest],
+            "catalog": cat.digest(), "harness": hid, "name": out_root.name,
+        })
+    ws_doc: dict[str, Any] = {"schema": SCHEMA_WORKSPACE_V2, "workspace_id": workspace_id,
+                              "protected_signals": ["PWR", "GND"], "boards": boards_manifest, "harnesses": [harness_rel]}
     if catalog_src_path is not None:
         _copy_if_different(catalog_src_path, out_root / "catalog.json")
         ws_doc["catalogs"] = ["catalog.json"]

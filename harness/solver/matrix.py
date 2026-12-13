@@ -135,7 +135,7 @@ def compute_compat_matrix(
                             required=is_req,
                             before_compatible=before_h.compatible,
                             after_compatible=before_h.compatible,
-                            verdict="PASS" if before_h.compatible else "UNSAT",
+                            verdict=before_h.direct_verdict,
                             moved_terminals=0 if before_h.compatible else None,
                             total_cost=0 if before_h.compatible else None,
                             before_hazard=before_h,

@@ -12,7 +12,9 @@ from cases.benchmarks import list_scenarios, load_scenario
 from cases.benchmarks.verified_eda import load_eda_case, load_eda_workspace
 
 from ..contracts import FleetCoverResultV2, WorkOrderV2, WorkspaceEvidenceV2
-from ..evidence import validate_safe_output_dir, workspace_continuity_status
+from ..evidence import validate_safe_output_dir
+from ..reporting.viewer_payload import continuity_summary
+from ..evidence.continuity import replay_continuity_record
 from ..order_flow import render_engineering_summary
 from ..recheck import recheck_v2, write_candidate_v2
 from ..reporting import export_review_bundle
@@ -65,16 +67,9 @@ def _cmd_review(args: argparse.Namespace) -> int:
     solve_result, recheck_proof = solve_and_recheck(
         workspace,
         order,
-        cand_dir,
         backend=getattr(args, "backend", "stdlib_exact"),
         l3_node_budget=getattr(args, "l3_node_budget", None),
     )
-    if getattr(args, "candidate_out", None) and solve_result.primary_solution is not None:
-        # Also ensure exact requested filename if different from candidate.json
-        req_path = Path(args.candidate_out)
-        if req_path.name != "candidate.json":
-            write_candidate_v2(req_path, solve_result.primary_solution.candidate)
-
     if not recheck_proof.passed:
         return _emit_error(
             f"独立复核失败: {recheck_proof.detail}",
@@ -82,6 +77,12 @@ def _cmd_review(args: argparse.Namespace) -> int:
             code="RECHECK_FAILED",
         )
 
+    workspace = replay_continuity_record(workspace, solve_result, getattr(args, "continuity_record", None))
+    custom_path = cand_dir / Path(args.candidate_out).name if cand_dir else None
+    if report_dir and custom_path == report_dir / "candidate.json":
+        custom_path = None
+    if custom_path and (custom_path.exists() or (report_dir and custom_path.is_relative_to(report_dir))):
+        raise ValueError("自定义候选须指定报告包外的新文件，包内已含 candidate.json")
     bundle_summary: dict[str, Any] | None = None
     if report_dir is not None:
         matrix_cells = _compute_order_matrix_cells(workspace, order, solve_result)
@@ -94,6 +95,8 @@ def _cmd_review(args: argparse.Namespace) -> int:
             matrix_cells=matrix_cells,
         )
 
+    if custom_path and solve_result.primary_solution:
+        write_candidate_v2(custom_path, solve_result.primary_solution.candidate)
     summary_md = render_engineering_summary(workspace, order, solve_result, recheck_proof)
     if args.json:
         _emit_json(
@@ -101,7 +104,7 @@ def _cmd_review(args: argparse.Namespace) -> int:
                 "verdict": solve_result.verdict,
                 "snapshot_id": workspace.snapshot_id,
                 "evidence_tier": workspace.evidence_tier,
-                "continuity_status": workspace_continuity_status(workspace),
+                **continuity_summary(workspace, order, solve_result),
                 "order": order.to_dict(),
                 "solve_result": solve_result.to_dict(),
                 "recheck_proof": recheck_proof.to_dict(),
@@ -131,13 +134,13 @@ def _cmd_report(args: argparse.Namespace) -> int:
     solve_result, recheck_proof = solve_and_recheck(
         workspace,
         order,
-        out_dir,
         backend=getattr(args, "backend", "stdlib_exact"),
         l3_node_budget=getattr(args, "l3_node_budget", None),
     )
     if not recheck_proof.passed:
         return _emit_error(f"独立复核失败: {recheck_proof.detail}", as_json=args.json, code="RECHECK_FAILED")
 
+    workspace = replay_continuity_record(workspace, solve_result, getattr(args, "continuity_record", None))
     matrix_cells = _compute_order_matrix_cells(workspace, order, solve_result)
     fleet_cover: FleetCoverResultV2 | None = None
     h_conn, t_conn, h_end, t_end = _default_connector_refs(workspace, order)
@@ -152,6 +155,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
             fleet_cover = solve_fleet_cover(
                 workspace,
                 pairs,
+                candidate_harnesses=order.candidate_harnesses or None,
                 avoid_s0_mismating=bool(args.avoid_s0_mismating),
                 host_connector_ref=h_conn,
                 target_connector_ref=t_conn,

@@ -66,6 +66,7 @@ def _make_connector_spec(part: str, series: str, gender: str, circuits: int, mat
         cavities=cavs,
         keying=KeyingSpec(keying_code=f"{series}-{circuits}", key_feature="slot_top", mating_series=(series,)),
         mating_parts=(mating_part,),
+        rated_voltage_mv=250000,
         rated_current_ma=3000,
     )
 
@@ -149,6 +150,7 @@ def _build_l3_twisted_pair_fixture(
     conductors = tuple(
         ConductorV2(
             conductor_id=f"H8-W{i:02d}",
+            rated_current_ma=3000,
             terminals=(TerminalRef("A", str(i), "J1"), TerminalRef("B", str(i), "J1")),
             twisted_pair_group=tp_map.get(i),
             repin_cost_weight=weights.get(i, 100),

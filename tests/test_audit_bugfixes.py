@@ -11,7 +11,6 @@ import io
 import json
 import tempfile
 import unittest
-import warnings
 from pathlib import Path
 from unittest.mock import patch
 
@@ -32,6 +31,7 @@ from harness.contracts import (
     WorkOrderV2,
 )
 from harness.evidence.role_inference import infer_power_rail, parse_power_rail_mv
+from harness.io_utils import ConfirmationRequiredV2
 from harness.recheck import RecheckErrorV2, recheck_v2
 from harness.solver import solve_v2
 from tests._fuzz_helpers import (
@@ -220,6 +220,7 @@ class DiffEpro2ConfirmationBeforeInheritanceTests(unittest.TestCase):
             confirmations = tmp_dir / "confirmations.json"
             confirmations.write_text(json.dumps({
                 "schema": "role-confirmations/1",
+                "workspace_id": json.loads((ws_dir / "workspace.json").read_bytes())["workspace_id"],
                 "confirmations": [
                     {"board_id": "subB0", "connector_ref": "J1", "pin": "1", "role": "sink", "current_ma": 200},
                     {"board_id": "subB0", "connector_ref": "J1", "pin": "2", "role": "rx",
@@ -384,9 +385,9 @@ class L1ParkExtraSignalSymmetryTests(unittest.TestCase):
 
 
 class JlcedaMultiPadNetConflictTests(unittest.TestCase):
-    """Bug 6: duplicate (designator, padNumber) pads with conflicting nets must warn, not stay silent."""
+    """Bug 6: duplicate (designator, padNumber) pads with conflicting nets block verification."""
 
-    def test_conflicting_duplicate_pad_net_emits_warning_but_same_net_pads_do_not(self) -> None:
+    def test_conflicting_duplicate_pad_net_blocks_but_same_net_pads_do_not(self) -> None:
         export = {
             "schema": "board-export/1",
             "errors": [],
@@ -428,18 +429,19 @@ class JlcedaMultiPadNetConflictTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             export_path = Path(tmp) / "export.json"
             export_path.write_text(json.dumps(export, ensure_ascii=False), encoding="utf-8")
-            with warnings.catch_warnings(record=True) as caught:
-                warnings.simplefilter("always")
-                graph = JlcedaV2Adapter().parse_graph(export_path, board_id="pad_conflict_board")
+            with self.assertRaises(ConfirmationRequiredV2) as ctx:
+                JlcedaV2Adapter().parse_graph(export_path, board_id="pad_conflict_board")
+            self.assertEqual(ctx.exception.issue.code, "PAD_NET_CONFLICT")
+            export["pcbComponents"][0]["pads"][1]["net"] = "NET_A"
+            export_path.write_text(json.dumps(export, ensure_ascii=False), encoding="utf-8")
+            graph = JlcedaV2Adapter().parse_graph(export_path, board_id="pad_conflict_board")
 
-        conflict_warnings = [w for w in caught if "PAD_NET_CONFLICT" in str(w.message)]
-        self.assertEqual(len(conflict_warnings), 1, [str(w.message) for w in caught])
-        message = str(conflict_warnings[0].message)
+        message = ctx.exception.issue.detail
         self.assertIn("J1", message)
         self.assertIn("1", message)
         self.assertIn("NET_A", message)
         self.assertIn("NET_B", message)
-        self.assertNotIn("J2", "".join(str(w.message) for w in conflict_warnings))
+        self.assertNotIn("J2", message)
         self.assertEqual(graph.net_by_pin[("J1", "2")], "GND")
         self.assertEqual(graph.net_by_pin[("J2", "SHIELD")], "GND")
 

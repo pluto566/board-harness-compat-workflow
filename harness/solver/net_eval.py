@@ -167,7 +167,7 @@ def evaluate_net_compatibility(
     ]
     overvoltage_hit = False
     if driver_maxes and tol_limits:
-        max_drv = min(driver_maxes) if all(v < 0 for v in driver_maxes) else max(driver_maxes)
+        max_drv = max(driver_maxes, key=abs)
         violated = [(p, tol) for p, tol in tol_limits if _ov_exceeds(max_drv, tol)]
         if violated:
             overvoltage_hit = True
@@ -270,6 +270,16 @@ def evaluate_net_compatibility(
     if len(protocols) == 1 and not (has_pwr or has_gnd or has_shield):
         drv_noms = [p.electrical.voltage_nom_mv for p in active_pins if _is_driver(p) and p.electrical.voltage_nom_mv is not None]
         rcv_noms = [p.electrical.voltage_nom_mv for p in active_pins if not _is_driver(p) and p.electrical.voltage_nom_mv is not None]
+        for pin in active_pins:
+            spec = pin.electrical
+            if (_is_driver(pin) or spec.max_tolerant_mv is not None or spec.voltage_nom_mv is None
+                    or not driver_maxes or max(map(abs, driver_maxes)) <= abs(spec.voltage_nom_mv)):
+                continue
+            findings.append(CompatibilityFinding(
+                "S1", "LOGIC_TOLERANCE_UNKNOWN", f"{pin.net_name} 的驱动电压超过接收端标称值，耐压尚未核实",
+                board_id=board_id, cavity_ids=cavs, conductor_ids=cids, net_names=nets,
+            ))
+            break
         under_voltage_hit = bool(drv_noms and rcv_noms and min(drv_noms) < max(rcv_noms))
         if under_voltage_hit:
             findings.append(

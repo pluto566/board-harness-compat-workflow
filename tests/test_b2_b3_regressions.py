@@ -218,7 +218,8 @@ def _b3_workspace() -> tuple[WorkspaceEvidenceV2, HarnessTopologyV2, WorkOrderV2
     overrides_tgt = {"1": (500, 20, 26, 1), "2": (3000, 18, 26, 1)}
     hdr = make_spec("B3H11", "B3S", "header", circuits, "B3P11", cav_overrides=overrides_hdr)
     tgt_spec = make_spec("B3T11", "B3S", "header", circuits, "B3P11", cav_overrides=overrides_tgt)
-    hsg = make_spec("B3P11", "B3S", "housing", circuits, "B3H11", cav_overrides=overrides_tgt)
+    # Both ends use this housing. Only the target header limits pin 1 to 500 mA.
+    hsg = make_spec("B3P11", "B3S", "housing", circuits, "B3H11", cav_overrides=overrides_hdr)
 
     host_defs = [("1", "5V", attr_pwr("source", 5000, 3000))]
     target_defs = [("1", "5V", attr_pwr("sink", 5000, 2000)), ("2", "5V", attr_pwr("sink", 5000, 500))]
@@ -247,6 +248,15 @@ def _b3_workspace() -> tuple[WorkspaceEvidenceV2, HarnessTopologyV2, WorkOrderV2
 
 class L1BulkRedlineEscalationTests(unittest.TestCase):
     """B3: L1 single-end capacity redline must escalate to L3 instead of false UNSAT."""
+
+    def test_moving_target_cannot_bypass_a_limited_shared_housing(self) -> None:
+        ws, _, order = _b3_workspace()
+        header, target, housing = ws.connectors
+        weak = replace(housing, cavities=target.cavities)
+        ws = replace(ws, connectors=(header, target, weak))
+        result = solve_v2(ws, order)
+        self.assertEqual(result.verdict, "UNSAT")
+        self.assertTrue(recheck_v2(ws, order, None, result).passed)
 
     def test_ten_pin_mixed_gauge_capacity_redline_escalates_and_solves(self) -> None:
         ws, stock, order = _b3_workspace()

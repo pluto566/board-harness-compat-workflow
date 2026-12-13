@@ -6,12 +6,11 @@ import copy
 from pathlib import Path
 from typing import Any, Callable
 
-from ..contracts import RecheckProofV2, SolveResultV2, WorkOrderV2, WorkspaceEvidenceV2
+from ..contracts import WorkOrderV2, WorkspaceEvidenceV2
 from ..io_utils import (
     directory_lock,
     json_bytes,
     manifest_id,
-    sha256_bytes,
     utc_now_iso,
     write_new_bytes,
 )
@@ -29,10 +28,12 @@ from .dialog_store import (
     WhatIfComparison,
     WhatIfScenario,
     _build_revision_record,
+    _checked_solve,
     _empty_state,
     _inject_op_issue_questions,
     _load_all_revisions,
     _next_linear_rev_id,
+    _require_current_revision,
     _summarize_solve_outcome,
     _verify_revision_replay,
     compute_build_digest,
@@ -42,7 +43,7 @@ from .dialog_store import (
 from .extractor_llm import extract_with_provider
 from .extractor_rule import extract_rules_v2
 from .order_builder import build_work_order_v2
-from .state import apply_operations_to_state, draft_to_state
+from .state import apply_operations_to_state, draft_to_state, remember_blockers
 
 
 class DialogSessionV2:
@@ -146,6 +147,8 @@ class DialogSessionV2:
         if patch_dicts:
             state, patch_issues = apply_operations_to_state(state, patch_dicts)
             op_issues = [*op_issues, *patch_issues]
+        if op_issues:
+            state = copy.deepcopy(base_state)
 
         combined_turns = [*prior_turns, text.strip()] if has_text else list(prior_turns)
         order, checklist, final_state = build_clarification_checklist(
@@ -156,6 +159,7 @@ class DialogSessionV2:
             raw_text="\n".join(combined_turns),
         )
         order, checklist = _inject_op_issue_questions(order_id, workspace.snapshot_id, order, checklist, op_issues)
+        remember_blockers(final_state, audit_report, op_issues)
         return final_state, order, checklist, audit_report, provider_receipt, input_mode
 
     def _publish_draft_turn(
@@ -261,6 +265,7 @@ class DialogSessionV2:
             if from_revision not in revs:
                 raise DialogV2Error(f"起点修订 {from_revision!r} 不存在")
             previous = revs[from_revision]
+            _require_current_revision(previous, workspace, revs)
             if branch_name is not None:
                 if not BRANCH_RE.fullmatch(branch_name):
                     raise DialogV2Error("branch_name 须为 1–32 位字母/数字/下划线")
@@ -298,8 +303,7 @@ class DialogSessionV2:
             wanted = previous.get("confirmation_digest")
             if wanted is None or previous.get("confirmed_digest") is not None:
                 raise DialogV2Error("当前修订尚未完备或已确认，无法重复确认")
-            if previous["snapshot_id"] != workspace.snapshot_id:
-                raise DialogV2Error("当前工作区快照与修订快照不一致，请重新核对")
+            _require_current_revision(previous, workspace, revs)
             order, issues = build_work_order_v2(
                 previous["constraints_state"], workspace,
                 order_id=order_id, raw_text="\n".join(previous["turns"]),
@@ -324,15 +328,8 @@ class DialogSessionV2:
                 raise DialogV2Error("确认需要提供 approve_fn 或 approve_digest")
 
             rev_id = _next_linear_rev_id(revs)
-            solve_res: SolveResultV2 | None = None
-            proof: RecheckProofV2 | None = None
-            candidate_raw: bytes | None = None
-            verdict = "PASS"
-            if solve_fn is not None:
-                solve_res, proof = solve_fn(workspace, order, None)
-                verdict = solve_res.verdict
-                if solve_res.primary_solution is not None:
-                    candidate_raw = json_bytes(solve_res.primary_solution.candidate.to_dict())
+            solve_res, proof, candidate_raw = _checked_solve(workspace, order, solve_fn)
+            verdict = solve_res.verdict
 
             record = _build_revision_record(
                 order_id=order_id, revision_id=rev_id,
@@ -345,10 +342,9 @@ class DialogSessionV2:
                 deduplicated_uncertainties=list(previous.get("deduplicated_uncertainties", ())),
                 checklist=previous["checklist"], work_order=wo_dict,
                 confirmation_digest=wanted, confirmed_digest=wanted,
-                solve_result=solve_res.to_dict() if solve_res is not None else None,
-                recheck_proof=proof.to_dict() if proof is not None else None,
+                solve_result=solve_res.to_dict(), recheck_proof=proof.to_dict(),
                 include_candidate_sha=True,
-                candidate_sha256=sha256_bytes(candidate_raw) if candidate_raw is not None else None,
+                candidate_sha256=proof.candidate_sha256,
                 verdict=verdict, exit_code=STATUS_EXIT_CODES.get(verdict, 1),
             )
             return self._publish_revision(order_root, record, candidate_bytes=candidate_raw)
@@ -369,6 +365,7 @@ class DialogSessionV2:
         if from_revision not in revs:
             raise DialogV2Error(f"起点修订 {from_revision!r} 不存在")
         base_rec = revs[from_revision]
+        _require_current_revision(base_rec, workspace, revs)
         base_order, base_checklist, _ = build_clarification_checklist(
             base_rec["constraints_state"],
             workspace,
@@ -416,8 +413,7 @@ class DialogSessionV2:
             })
 
         return WhatIfComparison(
-            order_id=order_id,
-            base_revision=from_revision,
+            order_id=order_id, base_revision=from_revision,
             snapshot_id=workspace.snapshot_id,
             base_outcome=base_outcome,
             scenarios=tuple(rows),

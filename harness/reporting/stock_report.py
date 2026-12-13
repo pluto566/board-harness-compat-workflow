@@ -21,6 +21,8 @@ from ..contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
+from ..evidence.continuity import topology_continuity_status
+from ..io_utils import json_bytes, sha256_bytes
 from .matrix_report import SEVERITY_ORDER, collect_matrix_cells
 
 ACTION_TIER_LABELS: dict[int, str] = {
@@ -57,6 +59,17 @@ def _worst_cross_plug_severity(cells: Sequence[MatrixCellV2], harness_id: str) -
     return worst
 
 
+def _primary_note(result: SolveResultV2, proof: RecheckProofV2 | None) -> str:
+    if not result.optimality_proven or result.budget_exhausted:
+        return "当前可行方案，未证明最优"
+    sol = result.primary_solution
+    if (sol and sol.dual_certificate and proof and proof.passed is True and proof.dual_verified is True
+            and proof.snapshot_id == result.snapshot_id and proof.verdict == result.verdict
+            and proof.candidate_sha256 == sha256_bytes(json_bytes(sol.candidate.to_dict()))):
+        return "当前线束的匹配对偶证书已核验"
+    return "求解器标记为最优，未独立验证全局最优性"
+
+
 def build_stock_ranking(
     workspace: WorkspaceEvidenceV2,
     order: WorkOrderV2,
@@ -89,12 +102,12 @@ def build_stock_ranking(
                 "cycle_complexity": sol.cycle_complexity,
                 "stock_qty": inv.stock_qty if inv else None,
                 "unit_cost_cents": inv.unit_cost_cents if inv else None,
-                "continuity_tier": inv.continuity_tier if inv else "unmeasured",
+                "continuity_tier": topology_continuity_status(workspace, sol.candidate.topology),
                 "compatible_boards": list(sol.compatible_boards),
                 "incompatible_boards": list(sol.incompatible_boards),
                 "cross_plug_severity": worst_sev,
                 "note": (
-                    "首选最优方案"
+                    _primary_note(solve_result, recheck_proof)
                     if sol.rank == 1
                     else f"Top-{sol.rank} 备选方案（代价 +{sol.total_cost - solve_result.solutions[0].total_cost}）"
                 ),
@@ -119,7 +132,7 @@ def build_stock_ranking(
         elif all_req_after:
             tier, verdict, note = ACTION_TIER_REPIN_SINGLE_END, "REPIN", "矩阵显示改针后可适配必选目标"
         else:
-            tier, verdict, note = ACTION_TIER_NEW_HARNESS, "UNSAT", "未入选当前工单可行解（存在冲突、约束限制或未参与求解）"
+            tier, verdict, note = ACTION_TIER_NEW_HARNESS, "NOT_SELECTED", "未入选当前工单可行解（存在冲突、约束限制或未参与求解）"
         extra_items.append(
             {
                 "rank": 0,
@@ -154,6 +167,15 @@ def build_stock_ranking(
         next_rank += 1
         ranked.append(item)
 
+    for item in ranked:
+        quantity = item["stock_qty"]
+        item["stock_available"] = None if quantity is None else quantity > 0
+        if quantity == 0:
+            item["note"] = "缺货，仅供设计评估"
+        elif order.candidate_harnesses and item["harness_id"] not in order.candidate_harnesses:
+            item["note"] = "工单范围外，需另行确认"
+        elif not recheck_proof or not recheck_proof.passed:
+            item["note"] = "尚未独立复核"
     return ranked
 
 
@@ -169,12 +191,15 @@ def render_stock_recommendation_md(
     ranked = build_stock_ranking(workspace, order, solve_result, recheck_proof, matrix_cells)
     inv_map = workspace.inventory_map()
 
+    heading = "主判定" if order.targets else "库存覆盖"
     lines: list[str] = [
         f"# 库存线束推荐排行与最小线束族覆盖报告（{order.order_id}）",
         "",
         f"- **工单**: `{order.order_id}`" + (f" — {order.title}" if order.title else ""),
-        f"- **库存模式**: `{order.inventory_mode}` | **优化目标**: `{order.cost_model.objective}` | **主判定**: `{solve_result.verdict}`",
+        f"- **库存模式**: `{order.inventory_mode}` | **优化目标**: `{order.cost_model.objective}` | **{heading}**: `{solve_result.verdict}`",
         f"- **证据等级**: `{workspace.evidence_tier}` | **快照 ID**: `{workspace.snapshot_id}`",
+        "",
+        f"- 求解器最优性标记 {solve_result.optimality_proven} ｜ 搜索预算耗尽 {solve_result.budget_exhausted} ｜ {_md_esc(solve_result.reason)}",
         "",
         "## 1. 库存线束推荐排行表",
         "",
@@ -236,7 +261,7 @@ def render_stock_recommendation_md(
         [
             f"- **覆盖可行性**: `{'FEASIBLE' if fleet_cover.feasible else 'INFEASIBLE'}`"
             + (f" — {fleet_cover.reason}" if fleet_cover.reason else ""),
-            f"- **最小 SKU 数量**: `{fleet_cover.total_sku_count}` 条（精选线束族：{', '.join(f'`{h}`' for h in fleet_cover.selected_harnesses) or '无'}）",
+            f"- **本方案 SKU 数量** `{fleet_cover.total_sku_count}` 种（{', '.join(f'`{h}`' for h in fleet_cover.selected_harnesses) or '无'}）",
             f"- **线束族综合代价**: `{fleet_cover.total_cost}`",
             f"- **板卡配对覆盖度**: 已覆盖 `{len(fleet_cover.covered_pairs)}` 组 / 未覆盖 `{len(fleet_cover.uncovered_pairs)}` 组",
             f"- **跨版本 S0 误插风险配对**: `{len(fleet_cover.s0_mismating_pairs)}` 组",
@@ -244,6 +269,7 @@ def render_stock_recommendation_md(
         ]
     )
 
+    lines.append("覆盖分析按列出的全部配对计算，含可选版本。它不改变当前工单的必选目标和判定。")
     if fleet_cover.selected_harnesses:
         lines.append("### 精选线束族 SKU 清单")
         lines.append("")

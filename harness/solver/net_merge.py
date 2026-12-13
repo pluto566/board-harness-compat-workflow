@@ -10,7 +10,6 @@ from typing import Any
 from ..contracts import (
     BoardConnectorV2,
     BoardPinV2,
-    CavitySpec,
     ConductorV2,
     HarnessTopologyV2,
 )
@@ -53,7 +52,7 @@ class _SolverDisjointSet:
 
 @dataclass(frozen=True)
 class MergedNetComponent:
-    """One inter-connector merged electrical net containing >= 1 bridging conductor."""
+    """An electrical net including any harness connection between physical pins."""
 
     root: Any
     pins: tuple[BoardPinV2, ...]
@@ -86,14 +85,16 @@ def _dedup_identical_board_pins(pins: Sequence[BoardPinV2]) -> tuple[BoardPinV2,
 
 def _conductor_carry_ma(
     cond: ConductorV2,
-    cav_specs_by_end: Mapping[str, Mapping[str, CavitySpec]],
+    current_limits: Mapping[str, Mapping[str, int]],
 ) -> int:
-    caps = [cond.rated_current_ma]
+    # Unknown wire capacity contributes no verified current. The caller
+    # distinguishes this from a known zero rating on a loaded circuit.
+    caps = [cond.rated_current_ma or 0]
     for term in cond.terminals:
-        if not term.parked and term.end_id in cav_specs_by_end:
-            cs = cav_specs_by_end[term.end_id].get(term.cavity_id)
-            if cs is not None:
-                caps.append(cs.rated_current_ma)
+        if not term.parked and term.end_id in current_limits:
+            cap = current_limits[term.end_id].get(term.cavity_id)
+            if cap is not None:
+                caps.append(cap)
     return min(caps)
 
 
@@ -128,6 +129,7 @@ def merge_assembly_nets(
                     net_rep[nkey] = pnode
 
     bridging_ids: set[str] = set()
+    local_links: set[str] = set()
     diff_pair_wires: dict[tuple[str, str, str], list[tuple[str, str | None]]] = defaultdict(list)
 
     for cond in harness.conductors:
@@ -144,6 +146,8 @@ def merge_assembly_nets(
                 pnode = ("PIN", pin.board_id, pin.connector_ref, pin.cavity_id)
                 uf.union(cnode, pnode)
                 mated.append((term.end_id, pin))
+        if len(mated) >= 2:
+            local_links.add(cond.conductor_id)
         if len({eid for eid, _ in mated}) >= 2:
             bridging_ids.add(cond.conductor_id)
             for _, pin in mated:
@@ -159,12 +163,11 @@ def merge_assembly_nets(
         if not comp_conds:
             continue
         bridging = tuple(c for c in comp_conds if c.conductor_id in bridging_ids)
-        if not bridging:
+        if not any(c.conductor_id in local_links for c in comp_conds):
             continue
         comp_pins = tuple(pin_by_node[m] for m in members if m in pin_by_node)
-        if len({(p.board_id, p.connector_ref) for p in comp_pins}) < 2:
-            continue
-        wired_roots.add(root)
+        if bridging and len({(p.board_id, p.connector_ref) for p in comp_pins}) >= 2:
+            wired_roots.add(root)
         components.append(
             MergedNetComponent(
                 root=root,

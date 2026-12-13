@@ -10,7 +10,7 @@ from typing import Any
 
 from ..catalog.registry import ConnectorCatalog
 from ..contracts import BoardArtifactV2
-from ..io_utils import require, sha256_bytes
+from ..io_utils import ReadOnceStore, sha256_bytes
 from .base import (
     ParsedBoardGraph,
     ParsedComponent,
@@ -18,10 +18,11 @@ from .base import (
     build_board_artifact,
     parse_protel2_netlist,
 )
+from .inputs import input_bytes
 
 
-def _parse_bom_csv(bom_path: Path) -> tuple[dict[str, dict[str, Any]], str]:
-    raw = bom_path.read_bytes()
+def _parse_bom_csv(bom_path: Path, store: ReadOnceStore | None = None) -> tuple[dict[str, dict[str, Any]], str]:
+    raw = input_bytes(bom_path, store, "BOM CSV 文件")
     digest = sha256_bytes(raw)
     text = raw.decode("utf-8-sig")
     reader = csv.DictReader(io.StringIO(text, newline=""))
@@ -68,19 +69,18 @@ class ProtelBomAdapter:
         *,
         board_id: str,
         bom_path: Path | None = None,
+        store: ReadOnceStore | None = None,
         **_: Any,
     ) -> ParsedBoardGraph:
         net_path = Path(source_path)
-        require(net_path.is_file(), "MISSING_EVIDENCE", str(net_path), "缺少 Protel2 网表文件")
-        net_bytes = net_path.read_bytes()
+        net_bytes = input_bytes(net_path, store, "Protel2 网表文件")
         comp_props, net_by_pin, nets = parse_protel2_netlist(net_bytes, str(net_path))
         digests: dict[str, str] = {"netlist": sha256_bytes(net_bytes)}
 
         bom_meta: dict[str, dict[str, Any]] = {}
         if bom_path is not None:
             bp = Path(bom_path)
-            require(bp.is_file(), "MISSING_EVIDENCE", str(bp), "缺少 BOM CSV 文件")
-            bom_meta, bom_digest = _parse_bom_csv(bp)
+            bom_meta, bom_digest = _parse_bom_csv(bp, store)
             digests["bom.csv"] = bom_digest
 
         pins_by_comp: dict[str, list[ParsedPin]] = {des: [] for des in comp_props}

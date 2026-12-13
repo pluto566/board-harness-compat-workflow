@@ -25,7 +25,7 @@ def _apply_dual_end_assignment(
     host_connector_ref: str,
     target_connector_ref: str,
     wire_assignments: dict[str, tuple[str | None, str | None] | None],
-    added_wires: list[tuple[str, str, int, int]],
+    added_wires: list[tuple[str, str, int, int | None]],
 ) -> HarnessTopologyV2:
     """Build updated HarnessTopologyV2 for dual-end moves, parked wires and added wires."""
     new_conductors: list[ConductorV2] = []
@@ -203,7 +203,7 @@ def _reconstruct_l2_block_assignments(
     assigned_conds: Sequence[ConductorV2],
     n_add: int,
     rep_cond: ConductorV2,
-) -> tuple[dict[str, tuple[str, str]], list[tuple[str, str, int, int]]] | None:
+) -> tuple[dict[str, tuple[str, str]], list[tuple[str, str, int, int | None]]] | None:
     """Assign concrete (a_cav, b_cav) inside one L2 block respecting locks and max_crimps.
 
     Returns None when L2 cannot place all conductors legally inside the block (caller escalates to L3).
@@ -285,7 +285,7 @@ def _reconstruct_l2_block_assignments(
         block_assign[cid] = (chosen_a[cid], chosen_b[cid])
 
     # Phase 4: Assign added wires to remaining non-add-forbidden slots respecting max_crimps.
-    added_here: list[tuple[str, str, int, int]] = []
+    added_here: list[tuple[str, str, int, int | None]] = []
     if n_add > 0:
         free_add_a: list[str] = []
         for a in a_grp:

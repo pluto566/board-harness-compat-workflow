@@ -50,13 +50,11 @@ def _footprint_name(raw_fp: Any) -> str:
 def _resolve_export_files(source_path: Path, netlist_path: Path | None) -> tuple[Path, Path | None]:
     path = Path(source_path)
     if path.is_dir():
-        export_file = path / "export.json"
-        if netlist_path is None:
-            nets = sorted(path.glob("*.net"))
-            netlist_path = nets[0] if len(nets) == 1 else None
-        return export_file, netlist_path
+        path = path / "export.json"
     if netlist_path is None:
-        sibling_nets = sorted(path.parent.glob("*.net"))
+        sibling_nets = sorted(p for p in path.parent.glob("*.net") if p.is_file())
+        require(len(sibling_nets) <= 1, "AMBIGUOUS_NETLIST", str(path),
+                "同目录有多个 .net 文件，请在工作区显式指定 netlist 或使用仅含目标网表的导出目录。")
         if len(sibling_nets) == 1:
             netlist_path = sibling_nets[0]
     return path, netlist_path

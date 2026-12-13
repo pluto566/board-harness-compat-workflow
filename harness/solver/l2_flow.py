@@ -60,12 +60,17 @@ def _solve_l2_dual_or_flow(
     host_end = order.host_end_id
     move_a = host_end in order.movable_ends
     move_b = target_end in order.movable_ends
+    # L2 can leave a spare in place only if the final assembly still fits.
+    # Forced evacuation requires a one-sided assignment, which L3 can represent.
+    spares = [c.terminals[0] for c in stock.conductors if c.is_floating and not c.terminals[0].parked]
+    if any(t.cavity_id in order.empty_locks_for_end(t.end_id) for t in spares):
+        return [], True
 
     locked_a, forbidden_a = _compute_end_locks(
-        order, stock, host_conn, target_conns, host_end, is_host_end=True, catalog=catalog
+        workspace, order, stock, host_conn, target_conns, host_end, is_host_end=True, catalog=catalog
     )
     locked_b, forbidden_b = _compute_end_locks(
-        order, stock, host_conn, target_conns, target_end, is_host_end=False, catalog=catalog
+        workspace, order, stock, host_conn, target_conns, target_end, is_host_end=False, catalog=catalog
     )
 
     conductors = [
@@ -126,7 +131,7 @@ def _solve_l2_dual_or_flow(
         conductor_id="REP",
         terminals=(TerminalRef(host_end, all_a[0]), TerminalRef(target_end, all_b[0])),
         awg=22,
-        rated_current_ma=3000,
+        rated_current_ma=None,
     )
     blocks, all_complete = _decompose_compat_blocks(workspace, host_conn, target_conns, all_a, all_b, rep_cond)
     if not all_complete:
@@ -165,27 +170,30 @@ def _solve_l2_dual_or_flow(
         hp0 = host_conn.pin_by_cavity(a_grp[0])
         if hp0 is None or _is_nc(hp0):
             lb_g = 0
-        elif _norm_protocol(hp0) == "PWR":
+        elif _norm_protocol(hp0) in ("PWR", "GND"):
+            is_return = _norm_protocol(hp0) == "GND"
+            dom = hp0.electrical.isolation_domain
             max_sink_ma = 0
             for tc in target_conns:
                 s_ma = sum(
                     tp.electrical.current_ma or 0
                     for tp in tc.pins
-                    if tp.cavity_id in set(b_grp) and _norm_role(tp) == "sink"
+                    if _norm_protocol(tp) == "PWR" and _norm_role(tp) == "sink"
+                    and (tp.electrical.isolation_domain == dom if is_return else tp.cavity_id in b_grp)
                 )
                 if s_ma > max_sink_ma:
                     max_sink_ma = s_ma
             if max_sink_ma > 0:
+                if default_wire_ma is None:
+                    return [], True
                 a_rates = {host_cav_specs[a].rated_current_ma for a in a_grp if a in host_cav_specs}
                 b_rates = {tmap[b].rated_current_ma for tmap in target_cav_specs_list for b in b_grp if b in tmap}
-                if len(a_rates) > 1 or len(b_rates) > 1:
+                if None in a_rates or None in b_rates or len(a_rates) > 1 or len(b_rates) > 1:
                     return [], True
                 per_wire_ma = min((default_wire_ma, *a_rates, *b_rates))
                 lb_g = math.ceil(max_sink_ma / max(1, per_wire_ma))
             else:
-                lb_g = 1
-        elif _norm_protocol(hp0) == "GND":
-            lb_g = 1 if hp0.electrical.isolation_domain in active_sig_domains else 0
+                lb_g = int(not is_return or dom in active_sig_domains)
         elif _norm_protocol(hp0) == "SHIELD":
             lb_g = 0
         else:
@@ -304,7 +312,7 @@ def _solve_l2_dual_or_flow(
                 wires_in_g[g].append(cond)
                 break
 
-    added_wires: list[tuple[str, str, int, int]] = []
+    added_wires: list[tuple[str, str, int, int | None]] = []
     for g, (a_grp, b_grp) in enumerate(blocks):
         assigned_conds = wires_in_g.get(g, [])
         n_add = fres.edge_flows[add_to_g_idx[g]] if g in add_to_g_idx else 0
@@ -347,7 +355,7 @@ def _solve_l2_dual_or_flow(
         return [], True
     asm_findings = _assembly_findings_for_targets(workspace, order, new_topo, required_targets)
     if asm_findings:
-        if any_same_net_multi_pin or any(f.code in _L2_ESCALATE_FINDING_CODES for f in asm_findings):
+        if spares or any_same_net_multi_pin or any(f.code in _L2_ESCALATE_FINDING_CODES for f in asm_findings):
             return [], True
         return [], False
 

@@ -12,6 +12,7 @@
   }
 
   var PROTO_ROLES = PAYLOAD.protocol_valid_roles || {};
+  var EXTRA_FIELDS = PAYLOAD.extra_role_fields || {};
   var VALID_PROTOCOLS = PAYLOAD.valid_protocols || Object.keys(PROTO_ROLES);
   var boards = Array.isArray(PAYLOAD.boards) ? PAYLOAD.boards : [];
   if (!boards.length) return;
@@ -48,6 +49,9 @@
         signal: String(r.signal || ""),
         notes: String(r.notes || "")
       };
+      Object.keys(EXTRA_FIELDS).forEach(function(key) {
+        r._edit[key] = r[key] == null ? "" : String(r[key]);
+      });
     });
   });
 
@@ -181,6 +185,14 @@
       var adoptBtn = inf ? '<button type="button" class="btn-mini btn-adopt" data-row-idx="' + origIdx + '">采纳推断建议</button>' : '';
 
       var chkDisabled = r._isAutoSafe ? " disabled" : "";
+      var extras = Object.keys(EXTRA_FIELDS);
+      var declared = extras.filter(function(k) { return r._edit[k] !== ""; }).length;
+      var extended = '<details><summary>电气参数（已填 ' + declared + ' 项）</summary>' +
+        extras.map(function(key) {
+          return '<div><label>' + esc(EXTRA_FIELDS[key]) +
+            '<input type="text" class="cell-input inp-extra" data-extra="' + esc(key) +
+            '" data-row-idx="' + origIdx + '" value="' + esc(r._edit[key]) + '"' + chkDisabled + '></label></div>';
+        }).join("") + '</details>';
       var batchChecked = r._batchSelected ? " checked" : "";
       var confChecked = r._confirmedChecked ? " checked" : "";
 
@@ -190,7 +202,7 @@
         '<td><strong><code>' + esc(r.connector_ref) + '.' + esc(r.cavity) + '</code></strong><div><span class="' + stBadgeCls + '">' + esc(stBadgeText) + '</span></div></td>' +
         '<td><code>' + esc(r.net_name) + '</code></td>' +
         '<td class="prov-block">' + (provParts.join("") || '<span class="sub">\u65e0\u5916\u90e8\u5668\u4ef6\u8fde\u63a5</span>') +
-          (r._isAutoSafe ? '' : '<div class="prov-actions">' + adoptBtn + presetSelect + '</div>') + '</td>' +
+          (r._isAutoSafe ? '' : '<div class="prov-actions">' + adoptBtn + presetSelect + '</div>') + extended + '</td>' +
         '<td><select class="cell-select inp-protocol" data-row-idx="' + origIdx + '"' + chkDisabled + '>' + protoOptionsHtml(r._edit.protocol) + '</select></td>' +
         '<td><select class="cell-select inp-role" data-row-idx="' + origIdx + '"' + chkDisabled + '>' + roleOptionsHtml(r._edit.protocol, r._edit.role) + '</select></td>' +
         '<td><input type="text" class="cell-input num inp-vnom" data-row-idx="' + origIdx + '" value="' + esc(r._edit.voltage_nom_mv) + '"' + chkDisabled + ' placeholder="mV"></td>' +
@@ -295,6 +307,27 @@
         if (vn.value !== null) entry.voltage_nom_mv = vn.value;
         if (vt.value !== null) entry.max_tolerant_mv = vt.value;
         if (cm.value !== null) entry.current_ma = cm.value;
+        Object.keys(EXTRA_FIELDS).forEach(function(key) {
+          var value = ed[key].trim();
+          if (!value) {
+            if (r[key] != null && String(r[key]).trim()) errors.push(loc + " 请核对原有参数 " + EXTRA_FIELDS[key] + "，不可留空");
+            return;
+          }
+          if (key === "active_low") {
+            if (!/^(true|false)$/i.test(value)) errors.push(loc + " 低有效请填 true 或 false");
+            entry[key] = value.toLowerCase() === "true";
+          } else if (key === "voltage_min_mv" || key === "voltage_max_mv") {
+            var mv = parseOptInt(value, true);
+            if (!mv.ok) errors.push(loc + " 电压范围请填整数 mV");
+            entry[key] = mv.value;
+          } else {
+            entry[key] = value;
+          }
+        });
+        if ((entry.voltage_min_mv != null && entry.voltage_min_mv > (vn.value == null ? entry.voltage_max_mv : vn.value)) ||
+            (entry.voltage_max_mv != null && vn.value != null && entry.voltage_max_mv < vn.value)) {
+          errors.push(loc + " 电压上下限与标称值不一致");
+        }
         if (String(ed.signal || "").trim()) entry.signal = String(ed.signal).trim();
         if (String(ed.notes || "").trim()) entry.notes = String(ed.notes).trim();
         items.push(entry);
@@ -506,6 +539,7 @@
         else if (target.classList.contains("inp-curr")) r._edit.current_ma = target.value;
         else if (target.classList.contains("inp-signal")) r._edit.signal = target.value;
         else if (target.classList.contains("inp-notes")) r._edit.notes = target.value;
+        else if (target.classList.contains("inp-extra")) r._edit[target.getAttribute("data-extra")] = target.value;
       });
     }
 

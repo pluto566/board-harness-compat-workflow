@@ -8,17 +8,14 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..contracts import RecheckProofV2, SolveResultV2, WorkOrderV2, WorkspaceEvidenceV2
-from ..io_utils import (
-    IssueV2,
-    manifest_id,
-    sha256_bytes,
-    strict_json_object,
-)
+from ..contracts.signal_locks import signal_lock_hits
+from ..io_utils import IssueV2, json_bytes, manifest_id, sha256_bytes, strict_json_object
 from .clarify import ClarificationChecklist, ClarificationQuestion
 from .order_builder import build_work_order_v2
+from .state import lock_revision_valid
 from .vocabulary import SCHEMA_DIALOG_REVISION_V2, VALID_PATCH_OPS
 
-SEMANTICS_VERSION = "order-flow-semantics/2.0"
+SEMANTICS_VERSION = "order-flow-semantics/2.1"
 ORDER_ID_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 REV_ID_RE = re.compile(r"r[0-9]{3,}(?:-[A-Za-z0-9_]{1,32})?")
 BRANCH_RE = re.compile(r"[A-Za-z0-9_]{1,32}")
@@ -32,6 +29,40 @@ SolveCallback = Callable[
 
 class DialogV2Error(ValueError):
     """Raised when a V2 dialog revision cannot be created, confirmed, or replayed."""
+
+
+class DialogProofError(DialogV2Error):
+    """Confirmation requires a successful proof bound to the same result and candidate."""
+
+
+def _checked_solve(
+    workspace: WorkspaceEvidenceV2, order: WorkOrderV2, solve_fn: SolveCallback | None,
+) -> tuple[SolveResultV2, RecheckProofV2, bytes | None]:
+    if solve_fn is None:
+        raise DialogProofError("确认与回放已确认修订必须执行独立复核")
+    result, proof = solve_fn(workspace, order, None)
+    if not isinstance(proof, RecheckProofV2) or proof.passed is not True:
+        raise DialogProofError("缺少通过的独立复核证明，拒绝确认放行")
+    if (result.order_id != order.order_id or result.snapshot_id != workspace.snapshot_id
+            or proof.snapshot_id != workspace.snapshot_id or proof.verdict != result.verdict):
+        raise DialogProofError("工单、快照或求解结论与复核证明不一致")
+    primary = result.primary_solution
+    if primary is None:
+        if result.verdict == "UNSAT" and (result.unsat_certificate is None or result.budget_exhausted):
+            raise DialogProofError("无解结论缺乏证书或搜索预算耗尽")
+        if (result.verdict in ("PASS", "REPIN") or proof.candidate_sha256 is not None
+                or proof.candidate_bytes is not None):
+            raise DialogProofError("求解结果缺少可供核对的候选线序")
+        return result, proof, None
+    candidate = primary.candidate
+    raw = json_bytes(candidate.to_dict())
+    if (primary.verdict != result.verdict or candidate.snapshot_id != workspace.snapshot_id
+            or candidate.source_order_id != order.order_id or candidate.harness_id != primary.harness_id
+            or candidate.moves != primary.moves or proof.matrix_verified is not True
+            or proof.moves_verified != primary.moved_terminals or proof.cost_verified != primary.total_cost
+            or proof.candidate_sha256 != sha256_bytes(raw) or proof.candidate_bytes != len(raw)):
+        raise DialogProofError("候选线序身份、动作、代价或文件摘要与复核证明不一致")
+    return result, proof, raw
 
 
 @dataclass(frozen=True)
@@ -154,6 +185,13 @@ def _load_all_revisions(order_root: Path) -> dict[str, dict[str, Any]]:
     return revs
 
 
+def _require_current_revision(record: dict, workspace: WorkspaceEvidenceV2, revs: dict[str, dict]) -> None:
+    if record.get("semantics_version") != SEMANTICS_VERSION or record.get("snapshot_id") != workspace.snapshot_id:
+        raise DialogV2Error("当前工作区快照或工单语义版本与修订不一致，请重新核对原始工单")
+    if not lock_revision_valid(record, revs, workspace):
+        raise DialogV2Error("历史撤锁操作不能唯一核验，请从此前可信修订重新提交")
+
+
 def _next_linear_rev_id(revs: dict[str, dict[str, Any]]) -> str:
     nums = [0]
     for rev_id in revs:
@@ -182,6 +220,7 @@ def render_confirmation_table(record: dict[str, Any], workspace: WorkspaceEviden
         f"| 移动端子上限 | `{wo['max_moved']}` (分端: `{wo['max_moved_by_end']}`) | — |",
         f"| 受保护信号(只增不减) | `{wo['protected_signals']}` | 工作区安全红线 |",
     ]
+    order, _ = build_work_order_v2(wo, workspace, order_id=record["order_id"])
     for idx, lk in enumerate(wo.get("locks", ()), 1):
         if lk["kind"] == "visual":
             lines.append(
@@ -194,8 +233,14 @@ def render_confirmation_table(record: dict[str, Any], workspace: WorkspaceEviden
                 f"| 锁孔 #{idx} ({label}) | 端 `{lk['end_id']}` 孔 `{lk['cavities']}` | 原话: {lk.get('quote')!r} |"
             )
         else:
+            hits = []
+            if order:
+                for hid in order.candidate_harnesses:
+                    bound = signal_lock_hits(workspace, order, workspace.get_harness(hid), order.locks[idx - 1])
+                    hits.extend(f"{hid}/{wire}（{'、'.join(ends)} 端）" for wire, ends in bound.items())
             lines.append(
-                f"| 锁孔 #{idx} (信号锁) | signals=`{lk['signals']}` nets=`{lk['nets']}` | 原话: {lk.get('quote')!r} |"
+                f"| 锁孔 #{idx} (整根导线锁) | signals=`{lk['signals']}` nets=`{lk['nets']}` | "
+                f"命中 {'，'.join(hits) or '待核对'}，原话 {lk.get('quote')!r} |"
             )
     return "\n".join(lines)
 
@@ -365,18 +410,11 @@ def _verify_revision_replay(
     """Deterministically verify revision integrity, semantics_version, constraints, and optional candidate."""
     rev_path = Path(revision_dir)
     record = _load_revision_file(rev_path)
-    _load_all_revisions(rev_path.parent)
-    if record.get("semantics_version") != SEMANTICS_VERSION:
-        raise DialogV2Error(
-            f"回放语义版本不兼容: 存档={record.get('semantics_version')!r}, 当前={SEMANTICS_VERSION!r}"
-        )
-    if record["snapshot_id"] != workspace.snapshot_id:
-        raise DialogV2Error("回放工作区快照与原修订不一致")
+    revs = _load_all_revisions(rev_path.parent)
+    _require_current_revision(record, workspace, revs)
 
     order, _ = build_work_order_v2(
-        record["constraints_state"],
-        workspace,
-        order_id=record["order_id"],
+        record["constraints_state"], workspace, order_id=record["order_id"],
         raw_text="\n".join(record.get("turns", ())),
     )
     expected_wo = record.get("work_order")
@@ -384,19 +422,27 @@ def _verify_revision_replay(
         if order is None or manifest_id(order.to_dict()) != manifest_id(expected_wo):
             raise DialogV2Error("回放重算的规范化 WorkOrderV2 与原修订不一致")
         recomputed_conf = compute_confirmation_digest(
-            order_id=record["order_id"],
-            snapshot_id=workspace.snapshot_id,
-            semantics_version=SEMANTICS_VERSION,
-            work_order_dict=order.to_dict(),
+            order_id=record["order_id"], snapshot_id=workspace.snapshot_id,
+            semantics_version=SEMANTICS_VERSION, work_order_dict=order.to_dict(),
         )
         if recomputed_conf != record.get("confirmation_digest"):
             raise DialogV2Error("回放重算的确认摘要与原修订不一致")
-    if record.get("candidate_sha256") is not None:
-        cand_file = rev_path / "candidate.json"
-        if not cand_file.is_file() or sha256_bytes(cand_file.read_bytes()) != record["candidate_sha256"]:
-            raise DialogV2Error("候选线序文件 candidate.json 缺失或摘要不符")
-    if record.get("confirmed_digest") is not None and solve_fn is not None and order is not None:
-        re_solve, _ = solve_fn(workspace, order, None)
-        if record.get("solve_result") is not None and manifest_id(re_solve.to_dict()) != manifest_id(record["solve_result"]):
-            raise DialogV2Error("回放求解结果与原确认修订不一致")
+    cand_file = rev_path / "candidate.json"
+    if record.get("input_mode") != "confirmation":
+        if cand_file.exists() or any(record.get(k) is not None for k in (
+                "confirmed_digest", "candidate_sha256", "solve_result", "recheck_proof")):
+            raise DialogV2Error("草稿修订不得包含已确认结果或候选文件")
+        return record
+    parent = revs.get(record.get("parent_revision"), {})
+    if (order is None or expected_wo is None or record.get("confirmed_digest") != record.get("confirmation_digest")
+            or parent.get("confirmation_digest") != record.get("confirmed_digest")):
+        raise DialogV2Error("回放批准摘要与规范工单不一致")
+    result, proof, raw = _checked_solve(workspace, order, solve_fn)
+    if (record.get("verdict") != result.verdict or record.get("exit_code") != STATUS_EXIT_CODES[result.verdict]
+            or manifest_id(record.get("solve_result")) != manifest_id(result.to_dict())
+            or manifest_id(record.get("recheck_proof")) != manifest_id(proof.to_dict())):
+        raise DialogV2Error("回放求解结果或独立复核证明与原确认修订不一致")
+    if (record.get("candidate_sha256") != proof.candidate_sha256 or (raw is None and cand_file.exists())
+            or (raw is not None and (not cand_file.is_file() or cand_file.read_bytes() != raw))):
+        raise DialogV2Error("候选线序文件 candidate.json 缺失或摘要不符")
     return record

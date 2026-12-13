@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -12,6 +11,7 @@ from ..catalog.registry import ConnectorCatalog
 from ..contracts import SCHEMA_BOARD_EXPORT_V2, BoardArtifactV2
 from ..io_utils import (
     ConfirmationRequiredV2,
+    ReadOnceStore,
     is_exact_int,
     require,
     sha256_bytes,
@@ -24,6 +24,7 @@ from .base import (
     build_board_artifact,
     parse_protel2_netlist,
 )
+from .inputs import input_bytes
 from .jlceda_v2_helpers import (
     _footprint_name,
     _layer_name,
@@ -47,11 +48,15 @@ class JlcedaV2Adapter:
         netlist_path: Path | None = None,
         pcb_name: str | None = None,
         pcb_uuid: str | None = None,
+        store: ReadOnceStore | None = None,
+        discovered_netlist: Path | None = None,
         **_: Any,
     ) -> ParsedBoardGraph:
-        export_file, net_file = _resolve_export_files(source_path, netlist_path)
-        require(export_file.is_file(), "MISSING_EVIDENCE", str(export_file), "缺少 export.json")
-        export_bytes = export_file.read_bytes()
+        if store is None:
+            export_file, net_file = _resolve_export_files(source_path, netlist_path)
+        else:
+            export_file, net_file = source_path, netlist_path or discovered_netlist
+        export_bytes = input_bytes(export_file, store, "export.json")
         data = strict_json_object(export_bytes, str(export_file))
 
         schema = data.get("schema")
@@ -94,8 +99,8 @@ class JlcedaV2Adapter:
             and isinstance(protel_meta, dict)
             and protel_meta.get("schematicUuid") not in (None, selected_sch_uuid)
         )
-        if net_file is not None and net_file.is_file() and protel_matches_board:
-            net_bytes = net_file.read_bytes()
+        if net_file is not None and protel_matches_board:
+            net_bytes = input_bytes(net_file, store, "Protel2 网表")
             net_sha = sha256_bytes(net_bytes)
             digests["netlist"] = net_sha
             if isinstance(protel_meta, dict):
@@ -203,12 +208,15 @@ class JlcedaV2Adapter:
                         previous_net = str(previous_pad.get("net") or "")
                         current_net = str(pad.get("net") or "")
                         if previous_net and current_net and previous_net != current_net:
-                            warnings.warn(
-                                f"PAD_NET_CONFLICT: {des}.{pnum} 同号焊盘网络冲突 "
-                                f"{previous_net!r} != {current_net!r}，保留后一个焊盘",
-                                UserWarning,
-                                stacklevel=2,
+                            raise ConfirmationRequiredV2(
+                                "PAD_NET_CONFLICT", f"{export_file}#pcb[{des}].pads[{pnum}]",
+                                f"{des}.{pnum} 同号焊盘网络冲突 {sorted([previous_net, current_net])!r}",
                             )
+                        # Mounting tabs may repeat a pad number with no net. Keep the
+                        # sole known net, but never certify a made-up pad position.
+                        pad = {**pad, "net": current_net or previous_net}
+                        if any(previous_pad.get(k) != pad.get(k) for k in ("x", "y")):
+                            pad.update(x=None, y=None)
                     pcb_pads_by_key[(des, pnum)] = pad
                     pnet = str(pad.get("net") or "")
                     if pnet:
@@ -256,6 +264,12 @@ class JlcedaV2Adapter:
                 sch_json_entry = sch_net_map.get((des, pnum))
                 sch_json_net = sch_json_entry[1] if sch_json_entry else ""
                 pcb_net = str(pcb_pad.get("net") or "")
+
+                if no_conn and not dnp and any((protel_net, sch_json_net, pcb_net)):
+                    raise ConfirmationRequiredV2(
+                        "NET_MISMATCH", f"{export_file}#{des}.{pnum}",
+                        "原理图标记 noConnected，但网表或 PCB 仍有网络记录，请核对。",
+                    )
 
                 # Triple net cross-check for populated connected pins
                 if not dnp and not no_conn:

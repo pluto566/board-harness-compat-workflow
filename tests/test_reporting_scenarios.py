@@ -125,6 +125,8 @@ class ReportingScenarioTests(unittest.TestCase):
             self.assertEqual(summary["fleet_cover"]["s0_mismating_count"], 2)
             fl_stock_md = (Path(tmp) / "stock_recommendation.md").read_text(encoding="utf-8")
             self.assertIn("最小线束族覆盖方案", fl_stock_md)
+            self.assertNotIn("最小 SKU 数量", fl_stock_md)
+            self.assertIn("本方案 SKU 数量", fl_stock_md)
             self.assertIn("S0 烧板误插防控清单", fl_stock_md)
             fl_mat_md = (Path(tmp) / "compat_matrix.md").read_text(encoding="utf-8")
             self.assertIn("S0", fl_mat_md)

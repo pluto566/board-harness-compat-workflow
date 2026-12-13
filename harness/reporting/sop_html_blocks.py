@@ -76,7 +76,8 @@ def render_csv_paste_panel() -> str:
     return (
         '<div class="csv-paste-panel no-print">'
         '<label class="rc-field">'
-        "<span>粘贴 CSV/制表符阻值表（支持 <code>W1,85</code>、<code>A:1\\tB:2\\t120</code> 或 <code>1,95</code>，自动填值并判定 PASS/FAIL）</span>"
+        "<span>粘贴 CSV 或制表符数据。默认单位为 mΩ，支持 <code>W1,85</code>、<code>1,95mΩ</code> 和 <code>A:1,B:2,2Ω</code>（2000 mΩ）。"
+        "分支线须逐对填写两端孔位，同一测点只填一行。</span>"
         '<div class="csv-paste-row">'
         '<textarea id="rc-paste-csv" class="rc-textarea" rows="3" '
         'placeholder="粘贴万用表导出的多行阻值，如：\nW1,85\nA:2&#9;B:3&#9;120"></textarea>'

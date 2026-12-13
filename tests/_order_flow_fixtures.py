@@ -32,6 +32,7 @@ from harness.contracts import (
 )
 
 from cases.benchmarks.verified_eda import load_eda_workspace
+from harness.io_utils import json_bytes, sha256_bytes
 
 
 def _mock_m1_solver(
@@ -137,10 +138,13 @@ def _mock_m1_solver(
         compatible_boards=target_ids,
     )
     res = SolveResultV2(verdict=verdict, snapshot_id=workspace.snapshot_id, order_id=order.order_id, solutions=(sol,))
+    raw = json_bytes(cand.to_dict())
     proof = RecheckProofV2(
         passed=True,
         snapshot_id=workspace.snapshot_id,
         verdict=verdict,
+        candidate_sha256=sha256_bytes(raw),
+        candidate_bytes=len(raw),
         moves_verified=len(moves),
         cost_verified=len(moves) * 100,
         matrix_verified=True,

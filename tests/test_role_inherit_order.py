@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from harness.cli import EXIT_NEEDS_CONFIRMATION, EXIT_OK
+from tests.test_u2_diff_epro2 import _rate_test_inventory
 from tests.test_role_inherit import (
     MAIN_A_EXPORT,
     ROOT,
@@ -37,6 +38,7 @@ class DiffEpro2InheritanceOrderTests(unittest.TestCase):
                                 encoding="utf-8", timeout=60, check=False)
             self.assertEqual(p1.returncode, EXIT_NEEDS_CONFIRMATION, p1.stderr)
             ws_dir = out_dir / "workspace"
+            _rate_test_inventory(ws_dir)
             _confirm_generated_csv(ws_dir / "roles_mainA.csv", _m1_main_a_updates())
 
             confirmed_csv = tmp_dir / "confirmed_roles_subB0.csv"
@@ -50,7 +52,7 @@ class DiffEpro2InheritanceOrderTests(unittest.TestCase):
             conf_file = tmp_dir / "changed_pins.json"
             conf_file.write_text(json.dumps({
                 "schema": "role-confirmations/1",
-                "workspace_id": "diff_inherit",
+                "workspace_id": json.loads((ws_dir / "workspace.json").read_bytes())["workspace_id"],
                 "confirmations": [
                     {"board_id": "subB1", "connector_ref": "J1", "pin": "2", "role": "tx",
                      "voltage_nom_mv": 3300, "max_tolerant_mv": 3600, "current_ma": 20},

@@ -27,7 +27,8 @@ def _build_order_matrix(
 ) -> tuple[MatrixCellV2, ...]:
     """Build before/after compatibility matrix across all target connectors and sibling boards."""
     req_slots = {
-        (t.board_id, t.connector_ref, t.end_id)
+        (t.host_board_id or order.host_board_id, t.host_connector_ref or order.host_connector_ref,
+         t.board_id, t.connector_ref, t.end_id)
         for t in order.targets
         if t.requirement == "required"
     }
@@ -54,7 +55,7 @@ def _build_order_matrix(
                 if key in seen_slots:
                     continue
                 seen_slots.add(key)
-                is_req = (board.board_id, t.connector_ref, t.end_id) in req_slots
+                is_req = (host_b, host_c, board.board_id, t.connector_ref, t.end_id) in req_slots
                 slots.append((host_b, host_c, t.connector_ref, t.end_id, is_req))
         else:
             if board.board_id == order.host_board_id:
@@ -65,7 +66,7 @@ def _build_order_matrix(
             slots = [(order.host_board_id, order.host_connector_ref, conn_ref, default_end, False)]
 
         for host_b, host_c, conn_ref, end_id, is_req in slots:
-            if conn_ref not in b_conns or end_id not in stock_ends:
+            if conn_ref not in b_conns or (end_id not in stock_ends and not is_req):
                 continue
             before_h = evaluate_board_pair_hazard(
                 workspace,
@@ -108,6 +109,9 @@ def _build_order_matrix(
                     before_hazard=before_h,
                     after_hazard=after_h,
                     regression_risk=regression,
+                    host_connector_ref=host_c,
+                    target_connector_ref=conn_ref,
+                    target_end_id=end_id,
                 )
             )
     return tuple(cells)

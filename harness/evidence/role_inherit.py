@@ -17,20 +17,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..adapters.parsers import is_anonymous_eda_net
+from ..adapters.parsers import EXTRA_ROLE_FIELDS, infer_electrical_attr, is_anonymous_eda_net
+from ..io_utils import require
 
-ROLE_CSV_COLUMNS: tuple[str, ...] = (
+_BASE_COLUMNS = (
     "connector_ref", "cavity", "net_name", "device_pins", "series_components",
     "protocol", "role", "voltage_nom_mv", "max_tolerant_mv", "current_ma", "signal", "notes", "confirm_status",
 )
+_OPTIONAL_COLUMNS = (*EXTRA_ROLE_FIELDS, "expected_net", "expected_device_pin", "source")
+ROLE_CSV_COLUMNS = (*_BASE_COLUMNS, *_OPTIONAL_COLUMNS)
 _REQUIRED_PREV_COLUMNS: tuple[str, ...] = (
     "connector_ref", "cavity", "net_name", "device_pins", "confirm_status",
     "protocol", "role", "voltage_nom_mv", "max_tolerant_mv", "current_ma",
 )
 _INHERITED_FIELDS: tuple[str, ...] = (
     "protocol", "role", "signal", "voltage_nom_mv", "max_tolerant_mv", "current_ma",
+    *_OPTIONAL_COLUMNS,
 )
-_SETTLED_STATUSES: frozenset[str] = frozenset({"CONFIRMED", "AUTO_SAFE"})
 _INHERITED_MARK = "inherited_from="
 _MIGRATED_NOTE = "网络自旧版孔位迁移，请人工核对"
 _PIN_SPLIT_RE = re.compile(r"[;,\s]+")
@@ -90,6 +93,7 @@ def _load_previous_confirmed(path: Path) -> list[dict[str, str]]:
         raise ValueError(f"上一版角色表需要 UTF-8/UTF-8-SIG 编码: {path}: {exc}") from exc
     reader = csv.DictReader(io.StringIO(text, newline=""))
     fieldnames = {str(name).strip() for name in (reader.fieldnames or []) if name}
+    require(len(fieldnames) == len(reader.fieldnames or ()), "ROLE_TABLE_SCHEMA", str(path), "上一版角色表含重复列")
     missing = [col for col in _REQUIRED_PREV_COLUMNS if col not in fieldnames]
     if missing:
         raise ValueError(f"上一版角色表缺少必需列 {missing}: {path}")
@@ -103,6 +107,8 @@ def _load_previous_confirmed(path: Path) -> list[dict[str, str]]:
             continue
         if not row.get("protocol") or not row.get("role"):
             continue
+        row["signal"] = row.get("signal") or row.get("signal_name", "")
+        row["expected_net"] = row.get("expected_net") or row.get("net", "")
         previous.append(row)
     return previous
 
@@ -146,6 +152,8 @@ def apply_role_inheritance(
     for old_row in previous:
         old_conn = old_row["connector_ref"]
         old_cavity = old_row["cavity"]
+        require((old_conn, old_cavity) not in previous_by_pin, "DUPLICATE_ENDPOINT", str(prev_path),
+                f"上一版角色表重复引脚 {old_conn}.{old_cavity}")
         previous_by_pin[(old_conn, old_cavity)] = old_row
         old_net = old_row.get("net_name", "")
         if old_net:
@@ -157,7 +165,7 @@ def apply_role_inheritance(
     for raw in rows:
         row = dict(raw)
         status = _status(row)
-        if status in _SETTLED_STATUSES:
+        if status == "CONFIRMED":
             out_rows.append(row)
             continue
 
@@ -168,6 +176,11 @@ def apply_role_inheritance(
         device_pins = _normalize_device_pins(row.get("device_pins"))
         series_components = _normalize_device_pins(row.get("series_components"))
         candidate = previous_by_pin.get((old_conn, cavity))
+        if status == "AUTO_SAFE":
+            if candidate is None or not any(candidate.get(col) for col in _OPTIONAL_COLUMNS):
+                out_rows.append(row)
+                continue
+            row["confirm_status"] = "TODO"
         counted_change = False
 
         if candidate is not None:
@@ -185,6 +198,8 @@ def apply_role_inheritance(
             if strict_match:
                 for column in _INHERITED_FIELDS:
                     row[column] = candidate.get(column, "")
+                require(infer_electrical_attr(net_name, override=candidate) == infer_electrical_attr(net_name, override=row),
+                        "ROLE_INHERITANCE", str(prev_path), f"{old_conn}.{cavity} 继承后电气属性不一致，请人工核对")
                 row["confirm_status"] = "CONFIRMED"
                 row["notes"] = _append_note(row.get("notes"), f"{_INHERITED_MARK}{label}:{old_conn}.{cavity}")
                 inherited_count += 1
@@ -222,9 +237,12 @@ def roles_csv_text(rows: Iterable[Mapping[str, Any]]) -> str:
     """Serialize role rows back to the canonical `roles_<board_id>.csv` layout."""
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(ROLE_CSV_COLUMNS)
-    for row in rows:
-        writer.writerow(["" if row.get(column) is None else str(row.get(column)) for column in ROLE_CSV_COLUMNS])
+    records = list(rows)
+    extras = [key for key in _OPTIONAL_COLUMNS if any(row.get(key) not in ("", None) for row in records)]
+    columns = (*_BASE_COLUMNS, *extras)
+    writer.writerow(columns)
+    for row in records:
+        writer.writerow(["" if row.get(column) is None else str(row.get(column)) for column in columns])
     return buffer.getvalue()
 
 

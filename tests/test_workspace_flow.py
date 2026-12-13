@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from harness.adapters import parse_role_table
+from harness.adapters import get_adapter, parse_role_table
 from harness.cli import EXIT_NEEDS_CONFIRMATION, EXIT_OK, build_parser, main
 from harness.evidence import (
     apply_candidate_to_workspace,
@@ -273,11 +273,14 @@ class WorkspaceInitScaffoldTests(unittest.TestCase):
                 load_workspace_manifest(unconf_ws)
             self.assertEqual(ws_role_ctx.exception.issue.code, "UNCONFIRMED_ROLE_TABLE")
 
-            # Generated workspace.json loads cleanly with load_workspace_manifest
-            loaded = load_workspace_manifest(ws_manifest)
-            self.assertEqual(loaded.workspace.evidence_tier, "eda_verified")
-            self.assertEqual(workspace_continuity_status(loaded.workspace), "unmeasured")
-            self.assertEqual(len(loaded.workspace.boards), 3)
+            # The onboarded evidence can be inspected, but the workspace is not ready to solve.
+            with self.assertRaises(ConfirmationRequiredV2) as unbound_ctx:
+                load_workspace_manifest(ws_manifest)
+            self.assertEqual(unbound_ctx.exception.issue.code, "UNCONFIRMED_ROLE_TABLE")
+            self.assertEqual(len(ws_obj["boards"]), 3)
+            for entry in ws_obj["boards"]:
+                graph = get_adapter(entry["adapter"]).parse_graph(out_dir / entry["source"], board_id=entry["board_id"])
+                self.assertEqual(graph.evidence_tier, "eda_verified")
 
             # Without overwrite=True, re-initializing the same directory fails safely
             with self.assertRaises(FileExistsError):
@@ -301,8 +304,11 @@ class WorkspaceInitScaffoldTests(unittest.TestCase):
                 harness_id="H_KICAD",
             )
             self.assertEqual(summary["boards"][1]["adapter"], "kicad")
-            loaded = load_workspace_manifest(Path(summary["workspace_manifest"]))
-            self.assertEqual(loaded.workspace.get_board("sensor").source_adapter, "kicad")
+            with self.assertRaises(ConfirmationRequiredV2) as unbound_ctx:
+                load_workspace_manifest(Path(summary["workspace_manifest"]))
+            self.assertEqual(unbound_ctx.exception.issue.code, "UNCONFIRMED_ROLE_TABLE")
+            graph = get_adapter("kicad").parse_graph(out_dir / summary["boards"][1]["source"], board_id="sensor")
+            self.assertEqual(graph.source_adapter, "kicad")
 
             # Verify peer IC pin name inference on anonymous nets and CONFIRMED/SUGGESTED_CONFIRM gate
             anon_net = """(export (version "E")

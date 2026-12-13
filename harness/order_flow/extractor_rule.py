@@ -153,7 +153,7 @@ def extract_rules_v2(turns: list[str], workspace: WorkspaceEvidenceV2) -> dict[s
         ("stock_single", re.compile(rf"(?:(?:这次|本次|这里|这边|目前|最终|最后|仍然|依然)?\s*还是\s*|请)?(?:使用|采用|选择|用|库存线束|线束[：:]?)\s*(?:库存线束\s*|线束\s*)?({harness_pat})", re.IGNORECASE)),
         ("targets_dual", re.compile(r"(?:同一根线束\s*)?(?:要求|必须|须)?\s*同时\s*(?:连接|接|兼容|适配|支持|用于)\s*(" + board_pat + r")\s*(?:以及|和|与|及|[/、，,])\s*(" + board_pat + r")", re.IGNORECASE)),
         ("targets_opt", re.compile(r"(?:可选|尽力)\s*(?:连接|接|兼容|适配)\s*(" + board_pat + r")", re.IGNORECASE)),
-        ("targets_single", re.compile(r"(?:(?:只需|仅需|只能|只|仅)\s*)?(?:连接|接|兼容|适配)\s*(" + board_pat + r")", re.IGNORECASE)),
+        ("targets_single", re.compile(r"(?:(?:只需|仅需|只能|只|仅|我要)\s*)?(?:连接|接|兼容|适配)\s*(" + board_pat + r")", re.IGNORECASE)),
         ("move_excl_pos", re.compile(rf"(?P<excl>{excl_clause})\s*[，,；;]\s*{_ONLY_PAT}\s*(?:(?:移动|动|改)\s*(?P<e1>{end_id_token})(?:改针|退针(?:重插)?)?|(?P<e2>{end_id_token})\s*(?:改针|退针(?:重插)?|移动端子))", re.IGNORECASE)),
         ("move_fixed", re.compile(r"(?:禁止|不允许|不准|不得|不许|不能|不)\s*(?:任何\s*)?(?:改针|换针|改线|退针(?:重插)?|移动(?:任意)?端子)|禁改")),
         ("move_both", re.compile(rf"(?:(?:({end_id_token}|(?:{ws_end_alts}))\s*[和与及]\s*({end_id_token}|(?:{ws_end_alts})))|双端|两端)\s*(?:都|均)?(?:可|允许)(?:以)?(?:改针|移动|动|改|退针(?:重插)?)", re.IGNORECASE)),
@@ -192,6 +192,16 @@ def extract_rules_v2(turns: list[str], workspace: WorkspaceEvidenceV2) -> dict[s
         if re.fullmatch(r"B[0-9]+", cleaned, re.IGNORECASE):
             return "sub" + cleaned.upper()
         return cleaned
+
+    def _set_claim(field: str, value: Any, quote: str, turn: int) -> None:
+        previous = draft[field]
+        if previous is not None and previous["value"] != value:
+            draft["uncertainties"].append({
+                "field": field, "reason_code": "CONFLICT", "quote": quote, "turn": turn,
+                "detail": f"与第 {previous['turn']} 轮“{previous['quote']}”冲突，请明确采用哪一项。",
+            })
+            return
+        draft[field] = {"value": value, "quote": quote, "turn": turn}
 
     for turn_idx, text in enumerate(turns, 1):
         cursor = 0
@@ -232,15 +242,15 @@ def extract_rules_v2(turns: list[str], workspace: WorkspaceEvidenceV2) -> dict[s
                 cursor = m.end()
                 matched = True
                 if kind == "stock_single" or kind == "stock_spoken":
-                    draft["inventory_mode"] = {"value": "specific", "quote": quote, "turn": turn_idx}
-                    draft["candidate_harnesses"] = {"value": [m.group(1).upper()], "quote": quote, "turn": turn_idx}
+                    _set_claim("inventory_mode", "specific", quote, turn_idx)
+                    _set_claim("candidate_harnesses", [m.group(1).upper()], quote, turn_idx)
                 elif kind == "pool_inventory":
-                    draft["inventory_mode"] = {"value": "candidate_pool", "quote": quote, "turn": turn_idx}
-                    draft["candidate_harnesses"] = {"value": [m.group(1).upper(), m.group(2).upper()], "quote": quote, "turn": turn_idx}
+                    _set_claim("inventory_mode", "candidate_pool", quote, turn_idx)
+                    _set_claim("candidate_harnesses", [m.group(1).upper(), m.group(2).upper()], quote, turn_idx)
                 elif kind == "auto_inventory":
                     mode = "new_build_allowed" if "新做" in quote else "auto_select"
-                    draft["inventory_mode"] = {"value": mode, "quote": quote, "turn": turn_idx}
-                    draft["candidate_harnesses"] = {"value": list(vocab.harnesses), "quote": quote, "turn": turn_idx}
+                    _set_claim("inventory_mode", mode, quote, turn_idx)
+                    _set_claim("candidate_harnesses", list(vocab.harnesses), quote, turn_idx)
                 elif kind == "targets_dual":
                     boards = sorted({_norm_board_token(m.group(1)), _norm_board_token(m.group(2))})
                     draft["targets"] = {
@@ -260,16 +270,16 @@ def extract_rules_v2(turns: list[str], workspace: WorkspaceEvidenceV2) -> dict[s
                     else:
                         draft["targets"]["value"].append(item)
                 elif kind == "move_fixed":
-                    draft["movable_ends"] = {"value": [], "quote": quote, "turn": turn_idx}
+                    _set_claim("movable_ends", [], quote, turn_idx)
                 elif kind == "move_both":
                     e1, e2 = _norm_end_token(m.group(1)), _norm_end_token(m.group(2))
                     both_ends = list(dict.fromkeys([e1, e2])) if (e1 and e2) else list(dict.fromkeys([default_host_end, *default_target_ends]))
-                    draft["movable_ends"] = {"value": both_ends, "quote": quote, "turn": turn_idx}
+                    _set_claim("movable_ends", both_ends, quote, turn_idx)
                 elif kind in ("move_single_1", "move_single_2", "move_excl_pos"):
                     assert resolved_end is not None
-                    draft["movable_ends"] = {"value": [resolved_end], "quote": quote, "turn": turn_idx}
+                    _set_claim("movable_ends", [resolved_end], quote, turn_idx)
                 elif kind == "max_moved":
-                    draft["max_moved"] = {"value": _parse_int_token(m.group(1)), "quote": quote, "turn": turn_idx}
+                    _set_claim("max_moved", _parse_int_token(m.group(1)), quote, turn_idx)
                 elif kind == "max_moved_end":
                     assert resolved_end is not None
                     draft["max_moved_by_end"].append({"value": {"end_id": resolved_end, "limit": _parse_int_token(m.group(2))}, "quote": quote, "turn": turn_idx})
@@ -346,7 +356,7 @@ def extract_rules_v2(turns: list[str], workspace: WorkspaceEvidenceV2) -> dict[s
                 seg = text[cursor:end].strip()
                 if seg and not _FILLER_PAT.fullmatch(seg):
                     draft["uncertainties"].append({
-                        "field": "order",
+                        "field": "locks" if re.search(r"锁|[孔脚]|保持原位|固定", seg) else "order",
                         "reason_code": "UNRECOGNIZED",
                         "quote": _unique_quote(text, cursor, end),
                         "turn": turn_idx,

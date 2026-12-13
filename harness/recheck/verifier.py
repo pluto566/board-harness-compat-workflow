@@ -30,16 +30,15 @@ from ..io_utils import (
     strict_json_object,
     write_new_bytes,
 )
-from .certificates import (
-    _rc_verify_dual_certificate,
-    _rc_verify_hall_witness,
-    _rc_verify_moves_locks_cost,
-)
+from .actions import _rc_verify_action_list, _rc_verify_moves_locks_cost
+from .certificates import _rc_verify_dual_certificate
+from .infeasibility import verify_infeasibility
 from .circuit import _rc_simulate_assembly
 from .joint_hazards import _rc_joint_y_hazard_findings, _rc_merge_joint_hazards
 from .matrix_check import (
     DEFAULT_MAX_Y_BRANCH_COMBOS,
-    _rc_resolve_matrix_slot,
+    _check_hazard,
+    _rc_verify_matrix,
     _rc_verify_y_branch_combos,
 )
 from .rules import RecheckErrorV2, _rc_hazard_class, _rc_max_sev
@@ -80,12 +79,12 @@ def _parse_candidate_dict(data: dict[str, Any], source: str) -> CandidateWiringV
                         cavity_id=t["cavity_id"],
                         connector_ref=t.get("connector_ref", ""),
                         crimp_part=t.get("crimp_part", ""),
-                        parked=bool(t.get("parked", False)),
+                        parked=t.get("parked", False),
                     )
                     for t in c["terminals"]
                 ),
                 awg=c.get("awg", 22),
-                rated_current_ma=c.get("rated_current_ma", 3000),
+                rated_current_ma=c.get("rated_current_ma"),
                 length_mm=c.get("length_mm", 200),
                 twisted_pair_group=c.get("twisted_pair_group"),
                 shield_of=c.get("shield_of"),
@@ -158,6 +157,21 @@ def _load_candidate(
     return _parse_candidate_dict(parsed, str(path)), digest, len(raw)
 
 
+def _verify_hazard_summaries(
+    result: SolveResultV2, stock: HarnessTopologyV2,
+    before: Sequence[HazardAssessment], after: Sequence[HazardAssessment] = (),
+) -> None:
+    """Check ordered top-level claims separately from the pairwise matrix (joint hazards matter)."""
+    for claimed, computed in ((result.before_hazards, before), (result.after_hazards, after)):
+        if len(claimed) != len(computed):
+            raise RecheckErrorV2("顶层风险记录未完整覆盖目标和改针阶段")
+        for submitted, expected in zip(claimed, computed):
+            if submitted is None:
+                raise RecheckErrorV2("顶层风险记录缺失")
+            _check_hazard(submitted, expected.board_id, expected.connector_ref, stock,
+                          expected.state, expected.findings)
+
+
 def recheck_v2(
     workspace: WorkspaceEvidenceV2,
     order: WorkOrderV2,
@@ -185,6 +199,10 @@ def recheck_v2(
         if solve_result.snapshot_id != workspace.snapshot_id:
             raise RecheckErrorV2("求解结果 snapshot_id 与当前工作区快照不符")
 
+        if solve_result.order_id != order.order_id:
+            raise RecheckErrorV2("求解结果 order_id 与输入工单不符")
+        if solve_result.budget_exhausted and (solve_result.optimality_proven or solve_result.solver_level != "L3"):
+            raise RecheckErrorV2("预算耗尽与求解层级或最优性声明冲突")
         required_targets = tuple(t for t in order.targets if t.requirement == "required")
         if solve_result.verdict == "NEEDS_CONFIRMATION":
             if candidate_path_or_obj is not None or solve_result.solutions:
@@ -196,6 +214,8 @@ def recheck_v2(
                 detail="待确认工单无候选线序，阻断状态复核通过",
             )
 
+        if not required_targets:
+            raise RecheckErrorV2("缺少必选目标，无法证明求解结果")
         if solve_result.verdict == "UNSAT":
             if candidate_path_or_obj is not None or solve_result.solutions:
                 raise RecheckErrorV2("UNSAT 结论不得输出候选线序或可行解")
@@ -217,43 +237,21 @@ def recheck_v2(
                 before_hazards, _rc_joint_y_hazard_findings(workspace, order, stock)
             )
 
-            hall_verified: bool | None = None
-            cert = solve_result.unsat_certificate
-            if cert is not None and cert.hall_witnesses:
-                for hw in cert.hall_witnesses:
-                    _rc_verify_hall_witness(workspace, order, stock, hw)
-                hall_verified = True
-            elif cert is not None and cert.stage == "SOFT_POLICY":
-                req_keys = {(t.board_id, t.connector_ref) for t in required_targets}
-                all_before_ok = all(h.compatible for h in before_hazards if (h.board_id, h.connector_ref) in req_keys)
-                stock_empty_lock_bad = any(
-                    not term.parked and term.cavity_id in order.empty_locks_for_end(term.end_id)
-                    for cond in stock.conductors for term in cond.terminals
-                )
-                if all_before_ok and not stock_empty_lock_bad:
-                    raise RecheckErrorV2("虚假 UNSAT 被拦截: 原库存线束经独立并查集仿真已直接兼容全部必选目标")
-
-            mat_ok = True
-            consumed_unsat: set[int] = set()
-            for cell in solve_result.matrix:
-                h_cell = workspace.get_harness(cell.harness_id)
-                h_ref, t_ref, t_end = _rc_resolve_matrix_slot(workspace, order, h_cell, cell, consumed_unsat)
-                t_conn = workspace.get_board(cell.target_board_id).get_connector(t_ref)
-                _, fds = _rc_simulate_assembly(
-                    workspace, cell.host_board_id, h_ref, order.host_end_id,
-                    {t_end: t_conn}, h_cell, report_board_id=cell.target_board_id,
-                )
-                if (len(fds) == 0) != cell.before_compatible:
-                    raise RecheckErrorV2(f"矩阵复核失败: {cell.target_board_id}.{t_ref} before_compatible 不一致")
-
+            hall_verified, infeasibility = verify_infeasibility(
+                workspace, order, stock, solve_result, max_y_branch_combos,
+            )
+            _rc_verify_matrix(workspace, order, stock, solve_result)
+            _verify_hazard_summaries(solve_result, stock, before_hazards)
             return RecheckProofV2(
                 passed=True,
                 snapshot_id=workspace.snapshot_id,
                 verdict="UNSAT",
                 hall_verified=hall_verified,
-                matrix_verified=mat_ok,
+                matrix_verified=True,
                 before_hazards=tuple(before_hazards),
-                detail="UNSAT 结论与不可行证书独立复核通过",
+                infeasibility_verified=infeasibility,
+                detail=("已独立核实全部指定库存均不可行。" if infeasibility else
+                        "已核对不可行诊断与矩阵，独立复核未覆盖全部合法变更，未独立证明无解。"),
             )
 
         # --- PASS / REPIN independent certification ---
@@ -265,8 +263,16 @@ def recheck_v2(
             raise RecheckErrorV2(f"{solve_result.verdict} 结论缺少待复核的候选线序文件/对象")
         if candidate.snapshot_id != workspace.snapshot_id or candidate.harness_id != primary.harness_id:
             raise RecheckErrorV2("候选线序 snapshot_id 或 harness_id 与工作区/求解结论不符")
-        if candidate.topology != primary.candidate.topology:
-            raise RecheckErrorV2("落盘候选线序拓扑与求解器宣称方案不一致")
+        if candidate != primary.candidate or candidate.source_order_id != order.order_id:
+            raise RecheckErrorV2("候选线序、动作或来源工单与求解结论不符")
+        if solve_result.verdict != primary.verdict or primary.rank != 1 or solve_result.unsat_certificate:
+            raise RecheckErrorV2("顶层判定与主方案冲突")
+        if candidate.topology.harness_id != primary.harness_id or (
+            order.candidate_harnesses and primary.harness_id not in order.candidate_harnesses
+        ):
+            raise RecheckErrorV2("主方案线束与候选拓扑或库存范围不符")
+        if primary.harness_id not in workspace.inventory_map():
+            raise RecheckErrorV2("候选线束不存在于工作区")
 
         stock = workspace.get_harness(primary.harness_id)
         moves_verified, cost_verified = _rc_verify_moves_locks_cost(
@@ -323,7 +329,10 @@ def recheck_v2(
                 + "；".join(f"{f.severity}/{f.code}: {f.message}" for f in all_findings[:3])
             )
 
+        _rc_verify_action_list(stock, candidate, primary, order)
         dual_verified: bool | None = None
+        if solve_result.solver_level == "L1" and solve_result.optimality_proven and primary.dual_certificate is None:
+            raise RecheckErrorV2("L1 最优性声明缺少对偶证书")
         if primary.dual_certificate is not None:
             dual_verified = _rc_verify_dual_certificate(
                 workspace, order, stock, candidate.topology, required_targets, primary.dual_certificate
@@ -357,22 +366,8 @@ def recheck_v2(
             after_hazards, _rc_joint_y_hazard_findings(workspace, order, candidate.topology)
         )
 
-        consumed_matrix: set[int] = set()
-        for cell in solve_result.matrix:
-            h_before = workspace.get_harness(cell.harness_id)
-            h_ref, t_ref, t_end = _rc_resolve_matrix_slot(workspace, order, h_before, cell, consumed_matrix)
-            tc = workspace.get_board(cell.target_board_id).get_connector(t_ref)
-            _, fb = _rc_simulate_assembly(
-                workspace, cell.host_board_id, h_ref, order.host_end_id,
-                {t_end: tc}, h_before, report_board_id=cell.target_board_id,
-            )
-            after_topo = candidate.topology if cell.harness_id == primary.harness_id else h_before
-            _, fa = _rc_simulate_assembly(
-                workspace, cell.host_board_id, h_ref, order.host_end_id,
-                {t_end: tc}, after_topo, report_board_id=cell.target_board_id,
-            )
-            if (len(fb) == 0) != cell.before_compatible or (len(fa) == 0) != cell.after_compatible:
-                raise RecheckErrorV2(f"矩阵复核失败: {cell.target_board_id}.{t_ref} 兼容状态与独立仿真不符")
+        _rc_verify_matrix(workspace, order, stock, solve_result)
+        _verify_hazard_summaries(solve_result, stock, before_hazards, after_hazards)
 
         return RecheckProofV2(
             passed=True,
@@ -393,7 +388,8 @@ def recheck_v2(
             matrix_verified=True,
             before_hazards=tuple(before_hazards),
             after_hazards=tuple(after_hazards),
-            detail="候选线序重读、并查集安全红线仿真、锁孔代价重算与对偶证书独立复核全部通过",
+            detail="候选身份、动作、锁孔、代价、必选装配和矩阵复核通过。"
+                   + ("已独立验证匹配对偶证书。" if dual_verified else "未独立验证全局最优性。"),
         )
     except RecheckErrorV2 as exc:
         return _fail(str(exc))

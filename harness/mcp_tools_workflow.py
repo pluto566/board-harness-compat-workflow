@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .adapters.parsers import EXTRA_ROLE_FIELDS
 from .catalog.onboarding import draft_connector_from_eda
 from .cli.common import _load_workspace_source, solve_and_recheck
 from .evidence.role_confirm import confirm_board_roles
@@ -309,6 +310,8 @@ WORKFLOW_TOOL_DEFINITIONS: list[dict[str, Any]] = [
                         "voltage_nom_mv": {"type": "integer", "description": "可选标称电压（mV，支持负压电源轨）"},
                         "max_tolerant_mv": {"type": "integer", "description": "可选最大耐压（mV，支持负压电源轨）"},
                         "current_ma": {"type": "integer", "minimum": 0, "description": "可选额定/需求电流（mA）"},
+                        **{key: {"type": "integer" if key.endswith("_mv") else ("boolean" if key == "active_low" else "string"),
+                                 "description": label} for key, label in EXTRA_ROLE_FIELDS.items()},
                         "signal": {"type": "string", "description": "可选信号名"},
                         "notes": {"type": "string", "description": "可选确认备注"},
                         "confirmed": {"type": "boolean", "default": True, "description": "可选确认标记（传 false 将拒绝放行）"},

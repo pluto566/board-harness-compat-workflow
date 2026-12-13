@@ -120,13 +120,11 @@ def _rc_audit_merged_net(
         out.append(CompatibilityFinding("S0", "POWER_SOURCE_CONTENTION", "复核检出多供电端直连对抗",
                                         board_id=board_id, cavity_ids=cavs, conductor_ids=cids, net_names=nets))
 
-    drv_max = [
-        (p.electrical.voltage_max_mv if p.electrical.voltage_max_mv is not None else p.electrical.voltage_nom_mv)
-        for p in active if _rc_is_driver(p)
-    ]
-    drv_max_clean = [v for v in drv_max if v is not None]
+    drv_max_clean = [v for p in active if _rc_is_driver(p)
+                     for v in (p.electrical.voltage_min_mv, p.electrical.voltage_nom_mv, p.electrical.voltage_max_mv)
+                     if v is not None]
     tols = [p.electrical.max_tolerant_mv for p in active if p.electrical.max_tolerant_mv is not None and p.electrical.protocol.strip().upper() != "GND"]
-    drv_worst = (min(drv_max_clean) if all(v < 0 for v in drv_max_clean) else max(drv_max_clean)) if drv_max_clean else None
+    drv_worst = max(drv_max_clean, key=abs, default=None)
     overvoltage_hit = bool(drv_worst is not None and tols and any(_rc_ov_exceeds(drv_worst, t) for t in tols))
     if overvoltage_hit:
         tight_tol = min((t for t in tols if _rc_ov_exceeds(drv_worst, t)), key=abs)
@@ -165,6 +163,12 @@ def _rc_audit_merged_net(
     if len(protos) == 1 and not (protos & {"PWR", "GND", "SHIELD"}):
         dn = [p.electrical.voltage_nom_mv for p in active if _rc_is_driver(p) and p.electrical.voltage_nom_mv is not None]
         rn = [p.electrical.voltage_nom_mv for p in active if not _rc_is_driver(p) and p.electrical.voltage_nom_mv is not None]
+        if drv_worst is not None and any(
+            p.electrical.max_tolerant_mv is None and p.electrical.voltage_nom_mv is not None
+            and abs(p.electrical.voltage_nom_mv) < abs(drv_worst) for p in active if not _rc_is_driver(p)
+        ):
+            out.append(CompatibilityFinding("S1", "LOGIC_TOLERANCE_UNKNOWN", "复核检出逻辑电平超过标称值且耐压未知",
+                                            board_id=board_id, cavity_ids=cavs, conductor_ids=cids, net_names=nets))
         under_voltage_hit = bool(dn and rn and min(dn) < max(rn))
         if under_voltage_hit:
             out.append(CompatibilityFinding("S1", "LOGIC_LEVEL_MISMATCH", "复核检出逻辑驱动电平不足",
@@ -260,6 +264,30 @@ def _rc_check_mechanical(
     out: list[CompatibilityFinding] = []
     hspec = catalog.get(harness_end.housing_part)
     bspec = catalog.get(board_conn.part_number)
+    if bspec is None:
+        out.append(CompatibilityFinding("S3", "UNKNOWN_HEADER", "复核无法查到板端连接器规格",
+                                        board_id=board_conn.board_id, connector_ref=board_conn.connector_ref))
+    if hspec is None:
+        out.append(CompatibilityFinding("S3", "UNKNOWN_HOUSING", "复核无法查到线束胶壳规格",
+                                        board_id=board_conn.board_id, connector_ref=board_conn.connector_ref))
+    if hspec and harness_end.circuits not in (0, hspec.circuits):
+        out.append(CompatibilityFinding("S3", "CIRCUIT_COUNT_MISMATCH", "复核检出线束声明孔数与胶壳规格冲突",
+                                        board_id=board_conn.board_id, connector_ref=board_conn.connector_ref))
+    for part in (bspec, hspec):
+        if not part:
+            continue
+        if (part.rated_current_ma is None or part.rated_voltage_mv is None
+                or any(c.rated_current_ma is None and not c.mechanical_only for c in part.cavities)):
+            out.append(CompatibilityFinding("S3", "CONNECTOR_RATING_UNKNOWN", f"复核缺少 {part.part_number} 的额定资料",
+                                            board_id=board_conn.board_id, connector_ref=board_conn.connector_ref))
+        if part.rated_voltage_mv is None:
+            continue
+        for pin in board_conn.pins:
+            voltages = (pin.electrical.voltage_nom_mv, pin.electrical.voltage_min_mv, pin.electrical.voltage_max_mv)
+            if any(abs(v) > part.rated_voltage_mv for v in voltages if v is not None):
+                out.append(CompatibilityFinding("S1", "CONNECTOR_VOLTAGE_EXCEEDED",
+                                                f"复核检出 {pin.net_name} 超过 {part.part_number} 额定电压",
+                                                board_id=board_conn.board_id, cavity_ids=(pin.cavity_id,)))
     if hspec is not None and bspec is not None:
         mated = (
             hspec.part_number in bspec.mating_parts

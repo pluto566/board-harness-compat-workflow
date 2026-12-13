@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 from typing import Any
 
 from ..evidence.role_confirm import confirm_board_roles
@@ -51,11 +50,6 @@ def _cmd_confirm_roles(args: argparse.Namespace) -> int:
     extra_args: dict[str, Any] = {}
 
     confirm_file = getattr(args, "from_file", None) or getattr(args, "confirm_file", None)
-    if confirm_file:
-        items, extra = load_confirmations_file(Path(confirm_file))
-        confirmations.extend(items)
-        extra_args.update(extra)
-
     if getattr(args, "confirm_json", None):
         items, extra = load_confirmations_file(args.confirm_json, source="--confirm-json")
         confirmations.extend(items)
@@ -66,6 +60,7 @@ def _cmd_confirm_roles(args: argparse.Namespace) -> int:
 
     result = confirm_board_roles(
         confirmations=confirmations,
+        confirmations_file=confirm_file,
         workspace_path=getattr(args, "workspace", None),
         board_id=getattr(args, "board", None),
         roles_path=getattr(args, "roles_file", None),

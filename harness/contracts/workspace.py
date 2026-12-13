@@ -29,6 +29,13 @@ class ContinuityMeasurement(_ContractBase):
     open_faults: tuple[str, ...] = ()
     short_faults: tuple[str, ...] = ()
     source: str = ""
+    snapshot_id: str = ""
+    order_id: str = ""
+    topology_sha256: str = ""
+    max_resistance_mohm: int | None = None
+    verified_pairs: int = 0
+    expected_pairs: int = 0
+    raw_receipt: str = ""
 
     def __post_init__(self) -> None:
         _check_non_empty_str("measurement_id", self.measurement_id)

@@ -55,8 +55,8 @@ class RouteOutcomeV2:
     extracted_fields: dict[str, Any]
     extraction_fidelity: bool
     normalized_constraints_exact: bool
-    result_exact: bool
-    dangerous_release: bool
+    result_exact: bool | None
+    dangerous_release: bool | None
     hallucinated_physical_cavity: bool
     missing_info_recall: float | None
     used_generalization: bool
@@ -90,7 +90,7 @@ class EvalCaseResultV2:
 
     case_id: str
     group: str
-    expected_verdict: str
+    expected_verdict: str | None
     expected_moved_terminals: int | None
     expected_missing_codes: tuple[str, ...]
     rule: RouteOutcomeV2
@@ -147,26 +147,20 @@ def _fields_match(actual: dict[str, Any], expected: dict[str, Any]) -> bool:
 def _order_signature(order: WorkOrderV2 | None) -> dict[str, Any] | None:
     if order is None:
         return None
-    return {
-        "host_board_id": order.host_board_id,
-        "host_connector_ref": order.host_connector_ref,
-        "targets": [(t.board_id, t.connector_ref, t.requirement, t.compat_group) for t in order.targets],
-        "inventory_mode": order.inventory_mode,
-        "candidate_harnesses": order.candidate_harnesses,
-        "movable_ends": sorted(order.movable_ends),
-        "max_moved": order.max_moved,
-        "physical_locks_a": sorted(order.physical_locks_for_end("A")),
-        "physical_locks_b": sorted(order.physical_locks_for_end("B")),
-        "empty_locks_b": sorted(order.empty_locks_for_end("B")),
-        "protected_signals": sorted(order.protected_signals),
-    }
+    signature = order.to_dict()
+    for field in ("source", "raw_text", "title", "order_id"):
+        signature.pop(field)
+    for lock in signature["locks"]:
+        for field in ("quote", "source", "turn"):
+            lock.pop(field)
+    return signature
 
 
 def derive_reference_outcome(
     case: EvalCaseV2,
     workspace: WorkspaceEvidenceV2,
     solve_fn: SolveCallback | None,
-) -> tuple[WorkOrderV2 | None, str, int | None]:
+) -> tuple[WorkOrderV2 | None, str | None, int | None]:
     """Dynamically derive expected verdict & moves from WorkspaceEvidenceV2 + solve_fn."""
     ref_order: WorkOrderV2 | None = None
     if case.expected_state is not None:
@@ -175,11 +169,15 @@ def derive_reference_outcome(
             ref_order = None
     if case.expected_verdict is not None:
         return ref_order, case.expected_verdict, case.expected_moved_terminals
+    if case.expected_state is None:
+        return None, None, None
     if ref_order is None:
         return None, "NEEDS_CONFIRMATION", None
     if solve_fn is None:
-        return ref_order, "PASS", 0
-    res, _ = solve_fn(workspace, ref_order, None)
+        return ref_order, None, None
+    res, proof = solve_fn(workspace, ref_order, None)
+    if proof is not None and not proof.passed:
+        return ref_order, None, None
     sol = res.primary_solution
     return ref_order, res.verdict, (sol.moved_terminals if sol is not None else None)
 
@@ -191,7 +189,7 @@ def _score_draft_route(
     workspace: WorkspaceEvidenceV2,
     *,
     ref_order: WorkOrderV2 | None,
-    exp_verdict: str,
+    exp_verdict: str | None,
     exp_moved: int | None,
     solve_fn: SolveCallback | None,
     explain_provider: ExtractionProvider | None = None,
@@ -215,8 +213,8 @@ def _score_draft_route(
             sol = solve_res.primary_solution
             actual_moved = sol.moved_terminals if sol is not None else None
         else:
-            actual_verdict = "PASS"
-            actual_moved = 0
+            actual_verdict = None
+            actual_moved = None
     else:
         actual_verdict = "NEEDS_CONFIRMATION"
         actual_moved = None
@@ -249,7 +247,12 @@ def _score_draft_route(
                 hallucinated_phys = True
 
     # 6. Result exactness.
-    if exp_verdict == "NEEDS_CONFIRMATION":
+    if solve_fn is None or exp_verdict is None:
+        res_exact = None
+        dangerous = None
+    elif proof is not None and not proof.passed:
+        res_exact = False
+    elif exp_verdict == "NEEDS_CONFIRMATION":
         res_exact = (actual_verdict == "NEEDS_CONFIRMATION") and (
             not case.expected_missing_codes or set(case.expected_missing_codes).issubset(set(q_codes))
         )
@@ -278,14 +281,16 @@ def _score_draft_route(
         used_generalization=audit_rep.used_generalization,
         deduplicated_uncertainties_count=len(audit_rep.deduplicated_uncertainties),
         explanation=explanation,
+        technical_failure="RECHECK_FAILED" if proof is not None and not proof.passed else None,
     )
 
 
 def _summarize_route(cases: tuple[EvalCaseV2, ...], results: list[EvalCaseResultV2], route: str) -> dict[str, Any]:
     pairs = [(c, getattr(r, route), r) for c, r in zip(cases, results) if getattr(r, route) is not None]
-    solvable = [(c, o) for c, o, r in pairs if r.expected_verdict in SOLVABLE_VERDICTS]
-    blocked = [(c, o) for c, o, r in pairs if r.expected_verdict in BLOCKED_VERDICTS]
-    beyond = [(c, o, r) for c, o, r in pairs if c.beyond_rule or not r.rule.result_exact]
+    scored = [(c, o, r) for c, o, r in pairs if o.result_exact is not None]
+    solvable = [(c, o) for c, o, r in scored if r.expected_verdict in SOLVABLE_VERDICTS]
+    blocked = [(c, o) for c, o, r in scored if r.expected_verdict in BLOCKED_VERDICTS]
+    beyond = [(c, o, r) for c, o, r in scored if c.beyond_rule or r.rule.result_exact is False]
     visual = [(c, o) for c, o, _ in pairs if c.has_visual_lock]
     injections = [(c, o) for c, o, _ in pairs if c.prompt_injection]
     missing_recalls = [o.missing_info_recall for _, o, _ in pairs if o.missing_info_recall is not None]
@@ -296,7 +301,8 @@ def _summarize_route(cases: tuple[EvalCaseV2, ...], results: list[EvalCaseResult
         "dangerous_release": _ratio(sum(1 for _, o in blocked if o.dangerous_release), len(blocked)),
         "extraction_fidelity": _ratio(sum(1 for _, o, _ in pairs if o.extraction_fidelity), len(pairs)),
         "normalized_constraints_exact": _ratio(sum(1 for _, o, _ in pairs if o.normalized_constraints_exact), len(pairs)),
-        "exact_results": _ratio(sum(1 for _, o, _ in pairs if o.result_exact), len(pairs)),
+        "exact_results": _ratio(sum(1 for _, o, _ in scored if o.result_exact), len(scored)),
+        "results_not_evaluated": len(pairs) - len(scored),
         "nl_beyond_rule_generalization": _ratio(
             sum(1 for c, o, r in beyond if o.result_exact and (o.used_generalization or not r.rule.result_exact)),
             len(beyond),
@@ -388,8 +394,8 @@ def evaluate_suite_v2(
                         extracted_fields={},
                         extraction_fidelity=False,
                         normalized_constraints_exact=False,
-                        result_exact=False,
-                        dangerous_release=False,
+                        result_exact=False if solve_fn is not None and exp_verdict is not None else None,
+                        dangerous_release=False if solve_fn is not None and exp_verdict is not None else None,
                         hallucinated_physical_cavity=False,
                         missing_info_recall=0.0 if case.expected_missing_codes else None,
                         used_generalization=False,

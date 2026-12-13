@@ -7,6 +7,7 @@ from typing import Any
 
 from ..contracts import (
     ACTION_TIER_SELECT_STOCK,
+    BoardConnectorV2,
     CompatibilityFinding,
     HarnessTopologyV2,
     SolveResultV2,
@@ -15,7 +16,7 @@ from ..contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
-from ..io_utils import IssueV2
+from ..io_utils import IssueV2, json_bytes, sha256_bytes
 from .common import (
     DEFAULT_MAX_Y_BRANCH_COMBOS,
     SolverBackend,
@@ -33,75 +34,9 @@ from .electrical import (
 from .l1_bipartite import _solve_l1_single_end
 from .l2_flow import _solve_l2_dual_or_flow
 from .l3_bnb import DEFAULT_L3_NODE_BUDGET, _solve_l3_constrained_bnb, _solve_l3_y_branch
-from .order_checks import screen_empty_lock_harnesses
+from .order_checks import _unverified_electrical_inputs, _validate_order_inputs
 from .order_matrix import _build_order_matrix
-
-
-def _validate_order_inputs(
-    workspace: WorkspaceEvidenceV2,
-    order: WorkOrderV2,
-) -> tuple[list[IssueV2], list[HarnessTopologyV2], list[TargetSpec]]:
-    issues: list[IssueV2] = []
-    board_map = workspace.board_map()
-    inv_map = workspace.inventory_map()
-
-    if order.host_board_id not in board_map:
-        issues.append(IssueV2("UNKNOWN_BOARD", f"{order.source}#host_board_id", f"工作区不存在主板 {order.host_board_id!r}"))
-    else:
-        host_b = board_map[order.host_board_id]
-        if order.host_connector_ref not in host_b.connector_map():
-            issues.append(
-                IssueV2(
-                    "UNKNOWN_CONNECTOR",
-                    f"{order.source}#host_connector_ref",
-                    f"主板 {order.host_board_id} 不存在连接器 {order.host_connector_ref!r}",
-                )
-            )
-
-    required_targets = [t for t in order.targets if t.requirement == "required"]
-    if not required_targets:
-        issues.append(IssueV2("TARGET_BOARDS", f"{order.source}#targets", "需要至少一个 required 目标板卡"))
-    for idx, t in enumerate(order.targets):
-        if t.board_id not in board_map:
-            issues.append(IssueV2("TARGET_BOARDS", f"{order.source}#targets[{idx}]", f"未知目标板卡 {t.board_id!r}"))
-        elif t.connector_ref not in board_map[t.board_id].connector_map():
-            issues.append(
-                IssueV2(
-                    "UNKNOWN_CONNECTOR",
-                    f"{order.source}#targets[{idx}].connector_ref",
-                    f"板卡 {t.board_id} 不存在连接器 {t.connector_ref!r}",
-                )
-            )
-
-    for idx, lk in enumerate(order.locks):
-        if lk.kind == "visual" and not lk.resolved_cavity:
-            issues.append(
-                IssueV2(
-                    "VIEW_UNRESOLVED",
-                    f"{order.source}#locks[{idx}]",
-                    "视觉锁孔尚未解析为确定物理孔号，请先完成视角/方向确认",
-                )
-            )
-
-    harnesses: list[HarnessTopologyV2] = []
-    if order.candidate_harnesses:
-        for hid in order.candidate_harnesses:
-            if hid not in inv_map:
-                issues.append(IssueV2("UNKNOWN_INVENTORY", f"{order.source}#candidate_harnesses", f"未知库存线束 {hid!r}"))
-            else:
-                harnesses.append(inv_map[hid])
-    else:
-        if order.inventory_mode == "specific":
-            issues.append(IssueV2("UNKNOWN_INVENTORY", f"{order.source}#candidate_harnesses", "specific 模式需指定库存线束编号"))
-        else:
-            harnesses = list(workspace.inventory)
-            if not harnesses:
-                issues.append(IssueV2("UNKNOWN_INVENTORY", f"{order.source}#inventory", "工作区没有可用库存线束"))
-
-    harnesses, lock_issue = screen_empty_lock_harnesses(order, harnesses, required_targets)
-    if lock_issue is not None:
-        issues.append(lock_issue)
-    return issues, harnesses, required_targets
+from .y_search import search_y_witness
 
 
 def _solution_sort_key(sol: SolveSolutionV2, objective: str) -> tuple[Any, ...]:
@@ -153,6 +88,7 @@ class StdlibExactBackend:
                 solver_backend=self.name,
                 solver_level="L1",
                 issues=tuple(issues),
+                optimality_proven=False,
                 reason="; ".join(f"{i.source}: {i.detail}" for i in issues),
             )
 
@@ -165,6 +101,7 @@ class StdlibExactBackend:
         used_level = "L1"
         total_alt_opt = 0
         mechanical_failures: list[CompatibilityFinding] = []
+        unknown_specs: list[IssueV2] = []
         any_budget_exhausted = False
         any_heuristic_path = False
         budget_exhausted_harnesses: list[str] = []
@@ -199,10 +136,25 @@ class StdlibExactBackend:
                 any_budget_exhausted = True
                 budget_exhausted_harnesses.append(stock_item.harness_id)
 
+        electrically_checked = []
         for stock in harnesses:
             is_primary = (primary_requested_id is None) or (stock.harness_id == primary_requested_id)
             ends_map = stock.end_map()
 
+            # Missing catalog data is not a proof of impossible mating, including on a Y branch.
+            if order.host_end_id not in ends_map or any(t.end_id not in ends_map for t in required_targets):
+                continue
+            target_conns = [workspace.get_board(t.board_id).get_connector(t.connector_ref) for t in required_targets]
+            mech = list(check_mechanical_mating(ends_map[order.host_end_id], host_conn, catalog))
+            for t, tc in zip(required_targets, target_conns):
+                mech.extend(check_mechanical_mating(ends_map[t.end_id], tc, catalog))
+            if mech:
+                mechanical_failures.extend(mech)
+                unknown_specs.extend(IssueV2(f.code, f"{stock.harness_id}#{f.board_id}.{f.connector_ref}", f.message)
+                                     for f in mech if f.unverified_spec)
+                continue
+
+            electrically_checked.append(stock)
             # Check Y-branch / multi-end topology (L3).
             is_y_branch = len(target_ends) > 1 or len(stock.ends) > 2 or any(c.is_branch for c in stock.conductors)
             if is_y_branch:
@@ -220,6 +172,14 @@ class StdlibExactBackend:
                         is_primary_requested=is_primary,
                         max_y_branch_combos=max_y_branch_combos,
                     )
+                    if not sols and not order.allow_add_wire:
+                        sols, exhausted = search_y_witness(
+                            workspace, order, stock, host_conn, required_targets, is_primary=is_primary,
+                            budget=l3_node_budget, max_combos=max_y_branch_combos,
+                        )
+                        if exhausted:
+                            any_budget_exhausted = True
+                            budget_exhausted_harnesses.append(stock.harness_id)
                 except YBranchComboLimitExceeded as exc:
                     y_combo_overflow = exc
                     sols = []
@@ -227,16 +187,6 @@ class StdlibExactBackend:
                 continue
 
             target_end = target_ends[0]
-            if order.host_end_id not in ends_map or target_end not in ends_map:
-                continue
-            target_conns = [workspace.get_board(t.board_id).get_connector(t.connector_ref) for t in required_targets]
-            mech = list(check_mechanical_mating(ends_map[order.host_end_id], host_conn, catalog))
-            for tc in target_conns:
-                mech.extend(check_mechanical_mating(ends_map[target_end], tc, catalog))
-            if mech:
-                mechanical_failures.extend(mech)
-                continue
-
             both_movable = (order.host_end_id in order.movable_ends) and (target_end in order.movable_ends)
             if both_movable or order.allow_add_wire:
                 if used_level == "L1":
@@ -262,6 +212,10 @@ class StdlibExactBackend:
                 elif escalate:
                     _run_l3_bnb(stock, target_conns, target_end, is_primary_req=is_primary)
 
+        solved_ids = {sol.harness_id for sol in all_solutions}
+        for stock in electrically_checked:
+            if stock.harness_id not in solved_ids:
+                unknown_specs.extend(_unverified_electrical_inputs(workspace, order, stock, required_targets))
         primary_stock = harnesses[0]
         before_hazards = evaluate_wiring_hazards(workspace, order, primary_stock, state="before")
 
@@ -304,6 +258,8 @@ class StdlibExactBackend:
                     f"L3 搜索节点预算耗尽 (budget={l3_node_budget}, harnesses=[{h_str}])；"
                     "已返回经安全验证的可行解，但全局最优性尚未获数学证明 (optimality_proven=false)"
                 )
+            elif unknown_specs:
+                reason = "部分库存或电气规格待确认，仅验证了当前可行方案，未证明全局最优。"
             elif any_heuristic_path:
                 reason = (
                     "当前包含 Y 型多分支分端匹配启发式求解，"
@@ -322,7 +278,7 @@ class StdlibExactBackend:
                 reason=reason,
                 alternative_optima_count=opt_cnt,
                 budget_exhausted=any_budget_exhausted,
-                optimality_proven=(not any_budget_exhausted) and (not any_heuristic_path),
+                optimality_proven=not (any_budget_exhausted or any_heuristic_path or unknown_specs),
             )
 
         if any_budget_exhausted:
@@ -345,7 +301,7 @@ class StdlibExactBackend:
                 before_hazards=before_hazards,
                 after_hazards=(),
                 matrix=matrix,
-                issues=(IssueV2("SOLVER_BUDGET_EXHAUSTED", f"{order.order_id}#solver", budget_reason),),
+                issues=(IssueV2("SOLVER_BUDGET_EXHAUSTED", f"{order.order_id}#solver", budget_reason), *unknown_specs),
                 reason=budget_reason,
                 budget_exhausted=True,
                 optimality_proven=False,
@@ -364,7 +320,7 @@ class StdlibExactBackend:
                 solutions=(),
                 before_hazards=before_hazards,
                 matrix=mat,
-                issues=(IssueV2(code, f"{order.order_id}#solver", msg),),
+                issues=(IssueV2(code, f"{order.order_id}#solver", msg), *unknown_specs),
                 reason=msg,
                 optimality_proven=False,
             )
@@ -378,6 +334,16 @@ class StdlibExactBackend:
                 "为避免虚假 UNSAT 已显式降级为 NEEDS_CONFIRMATION（请人工确认补线方案）"
             )
             return _l3_downgrade_result("L3_ADD_WIRE_UNSUPPORTED", add_msg)
+
+        if unknown_specs:
+            return SolveResultV2(
+                verdict="NEEDS_CONFIRMATION", snapshot_id=workspace.snapshot_id, order_id=order.order_id,
+                solver_backend=self.name, solver_level=used_level, before_hazards=before_hazards,
+                matrix=_build_order_matrix(workspace, order, primary_stock, None, None,
+                                           fallback_verdict="NEEDS_CONFIRMATION"),
+                issues=tuple(unknown_specs), reason="; ".join(i.detail for i in unknown_specs),
+                optimality_proven=False,
+            )
 
         # UNSAT: produce structured MUS / Hall witness / ranked MCS diagnostics.
         try:
@@ -399,7 +365,7 @@ class StdlibExactBackend:
             solver_backend=self.name,
             solver_level=used_level,
             solutions=(),
-            unsat_certificate=unsat_cert,
+            unsat_certificate=replace(unsat_cert, order_sha256=sha256_bytes(json_bytes(order.to_dict()))),
             before_hazards=before_hazards,
             after_hazards=(),
             matrix=matrix,

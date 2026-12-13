@@ -89,12 +89,16 @@ class RoleTableNetNameGuardTests(unittest.TestCase):
         art = build_board_artifact(_graph(net="GND"), catalog=ConnectorCatalog.builtin(), role_table=roles)
         self.assertEqual(art.get_connector("J1").pin_by_cavity("1").net_name, "GND")
 
-    def test_nc_net_is_not_blocked_but_override_still_applies(self) -> None:
-        roles = {"by_pin": {"J1.1": _role("NET_B")}, "by_net": {}}
+    def test_literal_nc_net_accepts_matching_override_only(self) -> None:
+        roles = {"by_pin": {"J1.1": _role("NC")}, "by_net": {}}
         art = build_board_artifact(_graph(net="NC"), catalog=ConnectorCatalog.builtin(), role_table=roles)
         pin = art.get_connector("J1").pin_by_cavity("1")
         self.assertEqual(pin.net_name, "NC")
         self.assertEqual(pin.electrical.role, "tx")
+        roles["by_pin"]["J1.1"] = _role("NET_B")
+        with self.assertRaises(ConfirmationRequiredV2) as ctx:
+            build_board_artifact(_graph(net="NC"), catalog=ConnectorCatalog.builtin(), role_table=roles)
+        self.assertEqual(ctx.exception.issue.code, "ENDPOINT_NET")
 
 
 class NonPwrSourceSinkGuardTests(unittest.TestCase):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from ..contracts import (
@@ -14,16 +15,45 @@ from ..contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
-from ..io_utils import atomic_write_bytes, atomic_write_json, file_entry, json_bytes, manifest_id
+from ..evidence import validate_safe_output_dir
+from ..io_utils import file_entry, json_bytes, manifest_id, sha256_bytes, write_new_bytes
 from .continuity_template import build_continuity_receipt_template
 from .matrix_report import collect_matrix_cells, render_compat_matrix_csv, render_compat_matrix_md
 from .sop_html import render_rework_sop_html
 from .sop_markdown import render_rework_sop_md
 from .stock_report import build_stock_ranking, render_stock_recommendation_md
 from .viewer_html import render_wiring_viewer_html
-from .viewer_payload import compute_continuity_status
+from .viewer_payload import continuity_summary
 
 SCHEMA_REVIEW_BUNDLE_V2 = "review-bundle/2"
+
+
+def _publish(target: Path, payloads: dict[str, bytes]) -> None:
+    """Stage and reread the whole bundle before renaming. Never merge with existing files."""
+    if target.exists() and any(target.iterdir()):
+        if set(p.name for p in target.iterdir()) == set(payloads) and all(
+            (target / name).is_file() and not (target / name).is_symlink()
+            and (target / name).read_bytes() == data for name, data in payloads.items()
+        ):
+            return
+        raise ValueError(f"报告目录已有不同内容，未覆盖任何文件。请指定新的空目录 {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".review-", dir=target.parent) as tmp:
+        stage = Path(tmp) / "bundle"
+        for name, data in payloads.items():
+            write_new_bytes(stage / name, data)
+            if (stage / name).read_bytes() != data:
+                raise OSError(f"报告暂存文件校验失败 {name}")
+        # Windows does not support replacing an existing empty directory by rename.
+        existed = target.exists()
+        if existed:
+            target.rmdir()  # atomic empty-only check, never recursive
+        try:
+            stage.rename(target)
+        except OSError:
+            if existed:
+                target.mkdir(exist_ok=True)
+            raise
 
 
 def export_review_bundle(
@@ -34,10 +64,13 @@ def export_review_bundle(
     recheck_proof: RecheckProofV2 | None,
     matrix_cells: Sequence[MatrixCellV2] = (),
     fleet_cover: FleetCoverResultV2 | None = None,
+    *,
+    diff_report: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Atomically write the full V2 engineering review bundle and return audit summary metadata.
 
     Writes:
+      - candidate.json for independently verified solutions
       - `compat_matrix.md`
       - `compat_matrix.csv`
       - `rework_sop.md`
@@ -47,23 +80,15 @@ def export_review_bundle(
       - `continuity_receipt_template.json`
       - `audit_summary.json` (written last with SHA-256 manifest of all deliverables)
     """
-    target_dir = Path(out_dir)
-    target_dir.mkdir(parents=True, exist_ok=True)
+    target_dir = validate_safe_output_dir(out_dir)
+    if solve_result.snapshot_id != workspace.snapshot_id or solve_result.order_id != order.order_id:
+        raise ValueError("报告与工单或快照不一致")
+    if recheck_proof and (not recheck_proof.passed or recheck_proof.snapshot_id != workspace.snapshot_id
+                          or recheck_proof.verdict != solve_result.verdict):
+        raise ValueError("复核失败或复核记录不匹配，拒绝导出")
 
     cells = collect_matrix_cells(workspace, order, solve_result, recheck_proof, matrix_cells)
     primary = solve_result.primary_solution
-    active_hid = (
-        primary.harness_id
-        if primary is not None
-        else (
-            order.candidate_harnesses[0]
-            if order.candidate_harnesses
-            else (workspace.inventory[0].harness_id if workspace.inventory else "UNKNOWN")
-        )
-    )
-    active_topo = primary.candidate.topology if primary is not None else workspace.inventory_map().get(active_hid)
-    continuity_status, _ = compute_continuity_status(workspace, active_hid, active_topo)
-
     # Render all deterministic artifacts in memory before atomic disk commits
     compat_md = render_compat_matrix_md(workspace, order, solve_result, recheck_proof, cells)
     compat_csv = render_compat_matrix_csv(workspace, order, solve_result, recheck_proof, cells)
@@ -83,12 +108,18 @@ def export_review_bundle(
         ("continuity_receipt_template.json", json_bytes(receipt_template, indent=2, sort_keys=False)),
     )
 
-    files_manifest: dict[str, dict[str, Any]] = {}
-    for filename, raw_bytes in artifact_payloads:
-        digest = atomic_write_bytes(target_dir / filename, raw_bytes)
-        entry = file_entry(filename, raw_bytes)
-        assert entry["sha256"] == digest
-        files_manifest[filename] = entry
+    payloads = dict(artifact_payloads)
+    if primary is not None and recheck_proof is not None:
+        raw = json_bytes(primary.candidate.to_dict())
+        if sha256_bytes(raw) != recheck_proof.candidate_sha256:
+            raise ValueError("候选线序摘要与复核记录不一致")
+        payloads["candidate.json"] = raw
+    elif primary is not None and solve_result.verdict == "REPIN":
+        raise ValueError("缺少有效独立复核，无法交付改针候选")
+    if diff_report is not None:
+        payloads["diff_report.json"] = json_bytes(diff_report)
+        payloads["diff_report.md"] = (diff_report["summary_markdown"] + "\n").encode("utf8")
+    files_manifest = {name: file_entry(name, data) for name, data in payloads.items()}
 
     regression_count = sum(
         1 for c in cells if c.regression_risk or (c.before_compatible and c.after_compatible is False)
@@ -111,7 +142,9 @@ def export_review_bundle(
         "scope": workspace.scope,
         "evidence_tier": workspace.evidence_tier,
         "trust_verified": workspace.trust_verified,
-        "continuity_status": continuity_status,
+        **continuity_summary(workspace, order, solve_result),
+        "optimality_proven": solve_result.optimality_proven,
+        "budget_exhausted": solve_result.budget_exhausted,
         "verdict": solve_result.verdict,
         "solver_backend": solve_result.solver_backend,
         "solver_level": solve_result.solver_level,
@@ -175,6 +208,7 @@ def export_review_bundle(
                 "moved_terminals": item["moved_terminals"],
                 "total_cost": item["total_cost"],
                 "cross_plug_severity": item["cross_plug_severity"],
+                "stock_available": item["stock_available"], "note": item["note"],
             }
             for item in stock_ranking[:5]
         ],
@@ -196,7 +230,9 @@ def export_review_bundle(
     }
 
     summary_body["bundle_id"] = manifest_id(summary_body)
-    audit_sha = atomic_write_json(target_dir / "audit_summary.json", summary_body, indent=2, sort_keys=False)
+    payloads["audit_summary.json"] = json_bytes(summary_body)
+    audit_sha = sha256_bytes(payloads["audit_summary.json"])
+    _publish(target_dir, payloads)
 
     return {
         **summary_body,

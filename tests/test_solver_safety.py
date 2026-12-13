@@ -120,12 +120,14 @@ class DualEndYBranchAndParallelPowerTests(unittest.TestCase):
             ),
             conductors=(
                 # 3-terminal Y-spliced PWR and GND conductors!
-                ConductorV2("HY-PWR", (TerminalRef("A", "1"), TerminalRef("B1", "1"), TerminalRef("B2", "1"))),
+                ConductorV2("HY-PWR", (TerminalRef("A", "1"), TerminalRef("B1", "1"), TerminalRef("B2", "1")),
+                            rated_current_ma=3000),
                 ConductorV2("HY-U1A", (TerminalRef("A", "2"), TerminalRef("B1", "2"))),
                 ConductorV2("HY-U1B", (TerminalRef("A", "3"), TerminalRef("B1", "3"))),
                 ConductorV2("HY-U2A", (TerminalRef("A", "4"), TerminalRef("B2", "2"))),
                 ConductorV2("HY-U2B", (TerminalRef("A", "5"), TerminalRef("B2", "3"))),
-                ConductorV2("HY-GND", (TerminalRef("A", "6"), TerminalRef("B1", "4"), TerminalRef("B2", "4"))),
+                ConductorV2("HY-GND", (TerminalRef("A", "6"), TerminalRef("B1", "4"), TerminalRef("B2", "4")),
+                            rated_current_ma=3000),
             ),
         )
         ws = WorkspaceEvidenceV2("snap-y", "synth", (host, d1, d2), (hdr6, hsg6, hdr4, hsg4), (y_harness,), frozenset({"PWR", "GND"}))
@@ -179,7 +181,9 @@ class DualEndYBranchAndParallelPowerTests(unittest.TestCase):
         self.assertEqual(res_ok.verdict, "REPIN")
         assert res_ok.primary_solution is not None
         self.assertTrue(any(m.action == "add" for m in res_ok.primary_solution.moves))
-        self.assertEqual(len(res_ok.primary_solution.candidate.topology.conductors), 3)  # Added 1 parallel 5V wire!
+        # A 5 A load needs two 3 A supply wires AND two 3 A return wires.
+        self.assertEqual(len(res_ok.primary_solution.candidate.topology.conductors), 4)
+        self.assertEqual({m.to_cavity for m in res_ok.primary_solution.moves if m.action == "add"}, {"2", "4"})
         proof = recheck_v2(ws, order_add, res_ok.primary_solution.candidate, res_ok)
         self.assertTrue(proof.passed)
 

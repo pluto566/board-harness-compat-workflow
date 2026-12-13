@@ -107,7 +107,8 @@ class U3ReworkUiTests(unittest.TestCase):
         sop_html = render_rework_sop_html(ws, order, res, proof)
         _assert_valid_offline_html(self, sop_html)
         for token in (
-            "harness_sop_draft_v1:",
+            "harness_sop_draft_v2:",
+            "TEMPLATE.binding_sha256",
             "window.localStorage",
             'id="btn-reset-draft"',
             'id="rc-paste-csv"',

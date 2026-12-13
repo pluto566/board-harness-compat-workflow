@@ -29,21 +29,9 @@ def resolve_continuity_status(
     harness_id: str | None,
     topology: HarnessTopologyV2 | None = None,
 ) -> str:
-    """Resolve authoritative continuity status ('failed'|'partial'|'measured'|'unmeasured').
-
-    Uses `workspace_continuity_status(workspace, harness_id)` as the single source of truth;
-    only when the inventory tier is still `'unmeasured'` while matching raw measurement records
-    exist does it fall back to `compute_continuity_status` so SOP and Viewer never diverge.
-    """
-    inv_map = workspace.inventory_map()
-    target_hid = harness_id if (harness_id and harness_id in inv_map) else None
-    ws_status = workspace_continuity_status(workspace, target_hid)
-    if ws_status != "unmeasured":
-        return ws_status
-    if harness_id and any(m.harness_id == harness_id for m in workspace.continuity_measurements):
-        computed, _ = compute_continuity_status(workspace, harness_id, topology)
-        return computed
-    return ws_status
+    if harness_id and topology:
+        return compute_continuity_status(workspace, harness_id, topology)[0]
+    return workspace_continuity_status(workspace, harness_id)
 
 
 def continuity_badge_class(status: str, *, viewer: bool = False) -> str:
@@ -109,14 +97,14 @@ def render_continuity_alert_html(
         latest = info["latest"]
         pair_count = len(latest.pairs) if latest is not None else 0
         detail = (
-            f"当前回执 <code>{esc(latest.measurement_id)}</code> 仅完成 {pair_count} 组端子对实测，"
+            f"当前回执 <code>{esc(latest.measurement_id)}</code> 有 {pair_count} 组记录，身份、阻值或测点覆盖尚不完整，"
             if latest is not None
             else "当前仅完成部分端子对通断实测，"
         )
         return (
             '<section class="warn-box" data-continuity-alert="partial">'
             "<h2>警告 · 通断实测不完整，严禁按已实测放行（partial）</h2>"
-            f"<p>{detail}仍有声明导通对未覆盖。请补全第 6 节全部端子对实测并重新回导 <code>continuity-receipt/1</code> 回执后再放行。</p>"
+            f"<p>{detail}请补全第 6 节全部端子对实测并重新回导 <code>continuity-receipt/1</code> 回执后再放行。</p>"
             "</section>"
         )
     return ""

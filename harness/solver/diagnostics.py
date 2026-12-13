@@ -109,6 +109,7 @@ def diagnose_unsat(
         ]
         return UnsatCertificate(
             stage="MECHANICAL",
+            diagnosed_harness_id=harnesses[0].harness_id,
             reason="候选库存线束胶壳型号、孔数或防呆键位与目标板端连接器不匹配",
             findings=mechanical_findings,
             relaxations=tuple(relaxations),
@@ -225,6 +226,7 @@ def diagnose_unsat(
         )
         return UnsatCertificate(
             stage="HARD_PHYSICAL",
+            diagnosed_harness_id=stock.harness_id,
             reason=f"硬物理拓扑冲突：{witness_reason}",
             hall_witnesses=(witness,),
             minimal_conflict_boards=min_conflict,
@@ -240,7 +242,8 @@ def diagnose_unsat(
     )
     if asm_findings:
         relax_list: list[RelaxationSuggestion] = []
-        if any(f.code in ("CURRENT_CAPACITY_EXCEEDED", "UNWIRED_SIGNAL_PIN", "MISSING_COMMON_GROUND") for f in asm_findings):
+        if any(f.code in ("CURRENT_CAPACITY_EXCEEDED", "RETURN_CAPACITY_EXCEEDED",
+                          "UNWIRED_POWER_RAIL", "UNWIRED_SIGNAL_PIN", "MISSING_COMMON_GROUND") for f in asm_findings):
             relax_list.append(
                 RelaxationSuggestion(
                     rank=1,
@@ -253,6 +256,7 @@ def diagnose_unsat(
             )
         return UnsatCertificate(
             stage="ELECTRICAL_REDLINE",
+            diagnosed_harness_id=stock.harness_id,
             reason="满足单脚匹配但触发整束电气/载流/共地红线：" + "；".join(f.message for f in asm_findings[:3]),
             findings=asm_findings,
             relaxations=tuple(relax_list),
@@ -281,6 +285,7 @@ def diagnose_unsat(
         reason += f"（最小冲突约束集 MUS: {list(mus)}）"
     return UnsatCertificate(
         stage="SOFT_POLICY",
+        diagnosed_harness_id=stock.harness_id,
         reason=reason,
         minimal_unsat_constraints=mus,
         relaxations=final_relaxations,

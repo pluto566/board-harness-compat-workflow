@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from ..contracts import (
-    CostModel,
     LockConstraint,
+    SCHEMA_WORK_ORDER_V2,
     TargetSpec,
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
+from ..contracts.signal_locks import signal_lock_hits
 from ..io_utils import IssueV2, is_exact_int
 from .end_resolver import (
     infer_cavities_for_end,
@@ -19,7 +20,8 @@ from .end_resolver import (
     workspace_end_ids,
 )
 from .lock_resolver import resolve_visual_lock, validate_lock_payload
-from .vocabulary import VALID_INVENTORY_MODES, VALID_OBJECTIVES, extract_vocabulary
+from .order_input import UNCERTAINTY_CODES, decode_saved_order, read_cost_policy, validate_order_input
+from .vocabulary import VALID_INVENTORY_MODES, extract_vocabulary
 
 
 def _valid_cavities_for_end(
@@ -56,15 +58,32 @@ def build_work_order_v2(
     """Non-fail-fast normalizer: collects ALL missing/invalid/ambiguous issues in one pass."""
     vocab = extract_vocabulary(workspace)
     issues: list[IssueV2] = []
+    saved = state.get("schema") == SCHEMA_WORK_ORDER_V2
+    original = state
+    try:
+        validate_order_input(state)
+        if "schema" in state:
+            state = decode_saved_order(state)
+        cost_model, flags = read_cost_policy(state)
+    except (KeyError, TypeError, ValueError) as exc:
+        return None, [IssueV2("ORDER_SCHEMA", source, str(exc))]
+    for u in state.get("uncertainties") or ():
+        if not isinstance(u, dict):
+            return None, [IssueV2("ORDER_SCHEMA", source, "待确认项必须是对象")]
+        detail = u.get("detail") or "请确认该项要求。"
+        if u.get("quote"):
+            detail = f"{u['quote']!r}。{detail}"
+        code = UNCERTAINTY_CODES.get(u.get("reason_code"), "DRAFT_UNCERTAIN")
+        issues.append(IssueV2(code, f"{source}#{u.get('field', 'order')}", detail))
     bmap = workspace.board_map()
     imap = workspace.inventory_map()
 
     # 1. Host board & connector
-    host_raw = state.get("host_board")
+    host_raw = state.get("host_board") or state.get("host_board_id")
     host_board_id = vocab.resolve_board(host_raw) if host_raw else vocab.default_host_board()
     if not host_board_id or host_board_id not in bmap:
         issues.append(IssueV2("UNKNOWN_HOST_BOARD", f"{source}#host_board", f"无法识别主板 {host_raw!r}"))
-    host_conn = state.get("host_connector")
+    host_conn = state.get("host_connector") or state.get("host_connector_ref")
     if host_board_id and host_board_id in bmap:
         conns = vocab.connectors_by_board.get(host_board_id, ())
         if not host_conn:
@@ -97,7 +116,7 @@ def build_work_order_v2(
     if not raw_targets:
         issues.append(IssueV2("TARGET_BOARDS", f"{source}#targets", "缺少明确的目标子板版本"))
     else:
-        seen_target_keys: set[tuple[str, str, str]] = set()
+        seen_target_keys: set[tuple[str, ...]] = set()
         for idx, item in enumerate(raw_targets):
             raw_bid = item["board_id"] if isinstance(item, dict) else str(item)
             resolved_bid = vocab.resolve_board(raw_bid)
@@ -129,7 +148,12 @@ def build_work_order_v2(
             )
             req_level = (item.get("requirement") if isinstance(item, dict) else None) or "required"
             group = (item.get("compat_group") if isinstance(item, dict) else None) or "default"
-            key = (resolved_bid, cref, group)
+            target_host = item.get("host_board_id") if isinstance(item, dict) else None
+            target_conn = item.get("host_connector_ref") if isinstance(item, dict) else None
+            if (target_conn or host_conn_ref) not in vocab.connectors_by_board.get(target_host or host_board_id, ()):
+                issues.append(IssueV2("UNKNOWN_CONNECTOR", f"{source}#targets[{idx}]", "目标对应的主板连接器不存在"))
+                continue
+            key = (target_host or host_board_id, target_conn or host_conn_ref, resolved_bid, cref, group, end_id)
             if key in seen_target_keys:
                 issues.append(IssueV2("TARGET_BOARDS", f"{source}#targets[{idx}]", f"目标板 {resolved_bid}.{cref} 重复声明"))
                 continue
@@ -141,8 +165,8 @@ def build_work_order_v2(
                     end_id=end_id,
                     requirement=req_level,
                     compat_group=group,
-                    host_board_id=host_board_id,
-                    host_connector_ref=host_conn_ref,
+                    host_board_id=target_host if saved else target_host or host_board_id,
+                    host_connector_ref=target_conn if saved else target_conn or host_conn_ref,
                 )
             )
 
@@ -178,6 +202,13 @@ def build_work_order_v2(
 
     # 4. Movable ends
     movable_raw = state.get("movable_ends")
+    if "allow_repin" in state:
+        if type(state["allow_repin"]) is not bool:
+            issues.append(IssueV2("ORDER_SCHEMA", f"{source}#allow_repin", "allow_repin 必须为布尔值"))
+        elif not state["allow_repin"]:
+            if movable_raw:
+                issues.append(IssueV2("CONFLICTING_CLAIMS", f"{source}#movable_ends", "禁改与允许改针的端别冲突"))
+            movable_raw = []
     movable_ends: frozenset[str] = frozenset()
     scoped_cands = tuple(cand_harnesses) if cand_harnesses else raw_cand_hints
     valid_ends = set(workspace_end_ids(workspace, candidate_harnesses=scoped_cands))
@@ -213,7 +244,12 @@ def build_work_order_v2(
     for item in state.get("max_moved_by_end", ()):
         eid = str(item["end_id"]).strip().upper()
         lim = item["limit"]
-        if not is_exact_int(lim) or lim < 0:
+        if eid not in valid_ends:
+            issues.append(IssueV2("MOVE_LIMIT", f"{source}#max_moved_by_end", f"未知限额端别 {eid!r}"))
+        elif eid in dict(by_end_pairs):
+            if dict(by_end_pairs)[eid] != lim or not is_exact_int(lim):
+                issues.append(IssueV2("CONFLICTING_CLAIMS", f"{source}#max_moved_by_end", f"{eid} 端移动上限冲突"))
+        elif not is_exact_int(lim) or lim < 0:
             issues.append(IssueV2("MOVE_LIMIT", f"{source}#max_moved_by_end", f"{eid} 端移动上限须为非负整数"))
         else:
             by_end_pairs.append((eid, lim))
@@ -225,6 +261,7 @@ def build_work_order_v2(
         lval = entry["value"] if isinstance(entry, dict) and "value" in entry else entry
         lquote = entry.get("quote") if isinstance(entry, dict) else None
         lturn = entry.get("turn") if isinstance(entry, dict) else None
+        lsource = entry["source"] if saved else f"{source}#locks[{idx}]"
         norm_lock, err = validate_lock_payload(lval, f"{source}#locks[{idx}]")
         if err is not None:
             issues.append(err)
@@ -267,7 +304,7 @@ def build_work_order_v2(
                     end_id=norm_lock["end_id"],
                     connector_ref=norm_lock.get("connector_ref"),
                     cavities=tuple(norm_lock["cavities"]),
-                    source=f"{source}#locks[{idx}]",
+                    source=lsource,
                     quote=lquote,
                     turn=lturn,
                 )
@@ -289,14 +326,18 @@ def build_work_order_v2(
             if vis_err is not None:
                 issues.append(vis_err)
             elif vis_lock is not None:
+                if saved and original["locks"][idx].get("resolved_cavity") != vis_lock.resolved_cavity:
+                    issues.append(IssueV2("VIEW_UNRESOLVED", lsource, "工单中的视觉锁孔与当前证据换算结果不一致"))
                 resolved_locks.append(vis_lock)
         else:
             resolved_locks.append(
                 LockConstraint(
                     kind="signal",
+                    end_id=norm_lock.get("end_id"),
+                    connector_ref=norm_lock.get("connector_ref"),
                     signals=tuple(norm_lock["signals"]),
                     nets=tuple(norm_lock["nets"]),
-                    source=f"{source}#locks[{idx}]",
+                    source=lsource,
                     quote=lquote,
                     turn=lturn,
                 )
@@ -320,18 +361,10 @@ def build_work_order_v2(
             )
 
     # 8. Cost preferences & monotonic protected signals
-    cpref = state.get("cost_preferences") or {}
-    end_weights = tuple(
-        (str(w["end_id"]).strip().upper(), int(w["weight"]))
-        for w in cpref.get("end_weights", ())
-        if isinstance(w, dict) and "end_id" in w and is_exact_int(w.get("weight"))
-    )
-    cost_model = CostModel(
-        end_weights=end_weights,
-        objective=cpref.get("objective", "min_moves") if cpref.get("objective") in VALID_OBJECTIVES else "min_moves",
-    )
     protected = workspace.protected_signals | frozenset(
-        str(s).strip().upper() for s in state.get("protected_signals_add", ()) if str(s).strip()
+        name.strip().upper()
+        for field in ("protected_signals_add", "protected_signals")
+        for name in state.get(field, ())
     )
 
     if issues:
@@ -353,12 +386,20 @@ def build_work_order_v2(
         max_moved_by_end=tuple(by_end_pairs),
         max_cavity_span=max_cavity_span,
         repin_mode=repin_mode,
-        allow_add_wire=bool(cpref.get("allow_add_wire", False)),
-        allow_park_wire=bool(cpref.get("allow_park_wire", False)),
-        allow_rehouse=bool(cpref.get("allow_rehouse", False)),
-        allow_adapter=bool(cpref.get("allow_adapter", False)),
+        **flags,
         cost_model=cost_model,
-        raw_text=raw_text,
-        source=source,
+        title=state.get("title", ""),
+        top_k=state.get("top_k", 1),
+        raw_text=state.get("raw_text", raw_text),
+        source=state.get("source", source) if saved else source,
     )
+    for lock in resolved_locks:
+        if lock.kind != "signal":
+            continue
+        for hid in order.candidate_harnesses:
+            if not signal_lock_hits(workspace, order, imap[hid], lock):
+                issues.append(IssueV2("LOCK_SIGNAL", lock.source,
+                                      f"{hid} 的当前线序未命中信号 {lock.signals} 或网络 {lock.nets}，请核实名称与端别"))
+    if issues:
+        return None, issues
     return order, []

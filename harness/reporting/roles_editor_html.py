@@ -13,6 +13,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
+from ..adapters.parsers import EXTRA_ROLE_FIELDS
 from ..evidence.role_confirm import PROTOCOL_VALID_ROLES, VALID_PROTOCOLS
 from ..io_utils import strict_json_object
 
@@ -43,7 +44,7 @@ def _load_payload_from_workspace(workspace_path: Path) -> dict[str, Any]:
         bid = str(b.get("board_id") or "")
         if not bid:
             continue
-        rel_csv = str(b.get("role_table") or f"roles_{bid}.csv")
+        rel_csv = str(b.get("role_table") or b.get("role_table_draft") or f"roles_{bid}.csv")
         csv_path = ws_dir / rel_csv
         rows: list[dict[str, Any]] = []
         if csv_path.is_file():
@@ -78,6 +79,7 @@ def _normalize_payload(source: Mapping[str, Any] | Path | str) -> dict[str, Any]
         "harness_id": str(raw.get("harness_id") or "H01"),
         "assist_llm_note": str(raw.get("assist_llm_note") or ""),
         "valid_protocols": sorted(VALID_PROTOCOLS),
+        "extra_role_fields": EXTRA_ROLE_FIELDS,
         "protocol_valid_roles": {k: sorted(v) for k, v in sorted(PROTOCOL_VALID_ROLES.items())},
         "boards": list(raw.get("boards") or []),
     }

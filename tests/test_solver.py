@@ -68,6 +68,7 @@ def _make_connector_spec(
         cavities=cavs,
         keying=KeyingSpec(keying_code=kcode, key_feature="slot_top", mating_series=(series,)),
         mating_parts=(mating_part,),
+        rated_voltage_mv=250000,
         rated_current_ma=rated_ma,
     )
 

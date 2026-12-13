@@ -26,6 +26,8 @@ class TerminalRef(_ContractBase):
     def __post_init__(self) -> None:
         _check_non_empty_str("end_id", self.end_id)
         _check_non_empty_str("cavity_id", self.cavity_id)
+        if type(self.parked) is not bool:
+            raise ValueError("parked 必须是布尔值")
 
 
 @dataclass(frozen=True)
@@ -35,7 +37,7 @@ class ConductorV2(_ContractBase):
     conductor_id: str
     terminals: tuple[TerminalRef, ...]
     awg: int = 22
-    rated_current_ma: int = 3000
+    rated_current_ma: int | None = None
     length_mm: int = 200
     twisted_pair_group: str | None = None
     shield_of: str | None = None
@@ -49,7 +51,7 @@ class ConductorV2(_ContractBase):
         if not self.terminals:
             raise ValueError(f"{self.conductor_id} 至少需要 1 个端头 TerminalRef")
         _check_int("awg", self.awg, min_value=0)
-        _check_int("rated_current_ma", self.rated_current_ma, min_value=0)
+        _check_opt_int("rated_current_ma", self.rated_current_ma, min_value=0)
         _check_int("length_mm", self.length_mm, min_value=0)
         _check_int("repin_cost_weight", self.repin_cost_weight, min_value=0)
         _check_opt_int("max_cavity_span", self.max_cavity_span, min_value=0)

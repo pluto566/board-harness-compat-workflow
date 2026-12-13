@@ -127,7 +127,8 @@ class YBranchCartesianAndL2MixedGaugeTests(unittest.TestCase):
     def test_l2_mixed_awg_and_mixed_rated_current_escalate_to_l3_and_solve(self) -> None:
         # Case A: Mixed AWG (cavs 1,2 accept AWG16..20; cavs 3,4 accept AWG22..28).
         ov = {"1": (5000, 16, 20, 1), "2": (5000, 16, 20, 1), "3": (1000, 22, 28, 1), "4": (1000, 22, 28, 1)}
-        hdr, hsg = _spec("HYB4-H", "HYB", "header", 4, "HYB4-P", cav_overrides=ov), _spec("HYB4-P", "HYB", "housing", 4, "HYB4-H", cav_overrides=ov)
+        hdr = _spec("HYB4-H", "HYB", "header", 4, "HYB4-P", rated_ma=5000, cav_overrides=ov)
+        hsg = _spec("HYB4-P", "HYB", "housing", 4, "HYB4-H", rated_ma=5000, cav_overrides=ov)
         ps, pk, gnd, tx, rx = _pwr("source", 24000, 5000, bus="PWR_24V"), _pwr("sink", 24000, 4000, bus="PWR_24V"), _gnd(), _uart("tx"), _uart("rx")
 
         host = _board("HM", "host", [_bc("HM", "J1", "HYB4-H", [("1", "24V", ps), ("2", "GND", gnd), ("3", "TX", tx), ("4", "RX", rx)])])

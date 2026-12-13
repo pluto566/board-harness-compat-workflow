@@ -30,7 +30,7 @@ from .common import (
     move_cost_for_conductor,
 )
 from .flow import min_cost_bipartite_matching
-from .l1_bipartite import _build_l1_bipartite
+from .l1_bipartite import _build_l1_bipartite, _spare_fits
 from .l2_flow import _apply_dual_end_assignment
 from .mechanical import check_mechanical_mating
 
@@ -83,7 +83,7 @@ def _solve_l3_y_branch(
         conductors, right_labels, edges, right_idx_to_cav = _build_l1_bipartite(
             workspace,
             order,
-            current_topo,
+            stock,
             host_conn,
             t_conns,
             end_id,
@@ -140,16 +140,17 @@ def _solve_l3_constrained_bnb(
     host_spec = catalog.get(host_conn.part_number)
 
     locked_a, forbidden_a = _compute_end_locks(
-        order, stock, host_conn, target_conns, host_end, is_host_end=True, catalog=catalog
+        workspace, order, stock, host_conn, target_conns, host_end, is_host_end=True, catalog=catalog
     )
     locked_b, forbidden_b = _compute_end_locks(
-        order, stock, host_conn, target_conns, target_end, is_host_end=False, catalog=catalog
+        workspace, order, stock, host_conn, target_conns, target_end, is_host_end=False, catalog=catalog
     )
 
     conductors = [
         c for c in stock.conductors
-        if any(t.end_id == host_end and not t.parked for t in c.terminals)
-        and any(t.end_id == target_end and not t.parked for t in c.terminals)
+        if (c.is_floating and not c.terminals[0].parked)
+        or (any(t.end_id == host_end and not t.parked for t in c.terminals)
+            and any(t.end_id == target_end and not t.parked for t in c.terminals))
     ]
     all_a = _connector_cavities(host_conn, catalog)
     cav_sets_b = [_connector_cavities(tc, catalog) for tc in target_conns]
@@ -178,15 +179,16 @@ def _solve_l3_constrained_bnb(
     prefer_cost = order.cost_model.objective in ("min_cost", "prefer_reuse")
 
     # Precompute legal (a_cav_or_None, b_cav_or_None, cost, move_a_flag, move_b_flag,
-    # optimization_step_count) per conductor. A None a/b cavity is an allow_park_wire
-    # option: that terminal is parked and consumes no crimp slot. The step count charges
+    # optimization_step_count) per conductor. A None cavity is an absent or parked
+    # terminal and consumes no crimp slot. The step count charges
     # one step per parked terminal even though recheck reports it outside moved_terminals.
     domains: list[list[tuple[str | None, str | None, int, int, int, int]]] = []
     for cond in conductors:
-        a0 = next(t.cavity_id for t in cond.terminals if t.end_id == host_end and not t.parked)
-        b0 = next(t.cavity_id for t in cond.terminals if t.end_id == target_end and not t.parked)
-        lock_a_w = (not move_a) or (cond.conductor_id in locked_a)
-        lock_b_w = (not move_b) or (cond.conductor_id in locked_b)
+        # A spare's missing terminal stays absent. It takes no slot and incurs no parking cost.
+        a0 = next((t.cavity_id for t in cond.terminals if t.end_id == host_end and not t.parked), None)
+        b0 = next((t.cavity_id for t in cond.terminals if t.end_id == target_end and not t.parked), None)
+        lock_a_w = a0 is None or not move_a or cond.conductor_id in locked_a
+        lock_b_w = b0 is None or not move_b or cond.conductor_id in locked_b
         ca = move_cost_for_conductor(order.cost_model, cond, host_end)
         cb = move_cost_for_conductor(order.cost_model, cond, target_end)
 
@@ -209,26 +211,30 @@ def _solve_l3_constrained_bnb(
         )
         opts: list[tuple[str | None, str | None, int, int, int, int]] = []
         for a in cand_a:
-            if max_crimps_a.get(a, 1) <= 0:
+            if a is not None and max_crimps_a.get(a, 1) <= 0:
                 continue
-            hp = host_conn.pin_by_cavity(a)
-            if hp is None:
-                continue
+            hp = host_conn.pin_by_cavity(a) if a is not None else None
             for b in cand_b:
-                if max_crimps_b.get(b, 1) <= 0:
+                if b is not None and max_crimps_b.get(b, 1) <= 0:
                     continue
-                if _compatible_across_targets(hp, target_conns, b, cond, host_spec, catalog):
-                    ma = 0 if a == a0 else 1
-                    mb = 0 if b == b0 else 1
-                    opts.append((a, b, ma * ca + mb * cb, ma, mb, ma + mb))
+                if cond.is_floating:
+                    slot = a if a is not None else b
+                    specs = (host_spec,) if a is not None else target_specs
+                    if slot is None or not _spare_fits(cond, slot, specs):
+                        continue
+                elif hp is None or b is None or not _compatible_across_targets(hp, target_conns, b, cond, host_spec, catalog):
+                    continue
+                ma = 0 if a == a0 else 1
+                mb = 0 if b == b0 else 1
+                opts.append((a, b, ma * ca + mb * cb, ma, mb, ma + mb))
         if order.allow_park_wire and move_b and not lock_b_w:
             # Dual-end only: park the target terminal; the host terminal may move to a legal cavity.
             for a in cand_a:
-                if max_crimps_a.get(a, 1) <= 0 or host_conn.pin_by_cavity(a) is None:
+                if a is not None and (max_crimps_a.get(a, 1) <= 0 or host_conn.pin_by_cavity(a) is None):
                     continue
                 moved = 0 if a == a0 else 1
                 opts.append((a, None, order.cost_model.park_wire_cost + moved * ca, moved, 0, moved + 1))
-        if order.allow_park_wire and move_a and not move_b and not lock_a_w:
+        if order.allow_park_wire and move_a and (not move_b or b0 is None) and not lock_a_w:
             # Only the host end is movable: park the host terminal and keep the fixed target
             # terminal in its current (still legal) cavity, mirroring the L1 park column.
             if cand_b:

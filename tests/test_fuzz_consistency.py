@@ -14,6 +14,7 @@ from __future__ import annotations
 import random
 import unittest
 from collections import Counter
+from dataclasses import replace
 
 from harness.contracts import (
     ConductorV2,
@@ -197,7 +198,6 @@ class ThreeWayFuzzConsistencyTests(unittest.TestCase):
     def test_fuzz_same_board_dual_required_and_multicrimp_solver(self) -> None:
         rng = random.Random(FUZZ_SEED + 1)
         counts: Counter[str] = Counter()
-
         # Sub-pool A: 30 same-board dual-required connectors on same end (feasible + Hall UNSAT)
         for trial in range(30):
             e_h, e_t = rng.choice(_END_PAIRS)
@@ -218,7 +218,8 @@ class ThreeWayFuzzConsistencyTests(unittest.TestCase):
             stock = HarnessTopologyV2(
                 f"HD{trial}",
                 (HarnessEndV2(e_h, hsg.part_number, "XH-4", "HOST", h_ref, 4), HarnessEndV2(e_t, hsg.part_number, "XH-4", "SUB_DUAL", r1, 4)),
-                tuple(ConductorV2(f"W{i}", (TerminalRef(e_h, str(i), h_ref), TerminalRef(e_t, str(i), r1))) for i in range(1, 5)),
+                tuple(ConductorV2(f"W{i}", (TerminalRef(e_h, str(i), h_ref), TerminalRef(e_t, str(i), r1)),
+                                  rated_current_ma=3000) for i in range(1, 5)),
             )
             ws = make_ws(f"sd-{trial}", (host_b, sub_b), (hdr, hsg), (stock,))
             order = WorkOrderV2(
@@ -228,7 +229,7 @@ class ThreeWayFuzzConsistencyTests(unittest.TestCase):
             res, _ = assert_three_way_consistency(self, ws, order, stock, label=f"dual_req[{trial}]")
             counts[f"a_{res.verdict}"] += 1
 
-        # Sub-pool B: 30 multi-crimp stock (max_crimps=2..3), single/dual movable, physical lock & mixed gauge
+        # Sub-pool B: 30 multi-crimp stocks, including 8 with an overloaded single return.
         for trial in range(30):
             e_h, e_t = rng.choice(_END_PAIRS)
             h_ref, t_ref = rng.choice(("P2", "CN4", "J2")), rng.choice(("P3", "CN5", "X5"))
@@ -283,6 +284,15 @@ class ThreeWayFuzzConsistencyTests(unittest.TestCase):
                 host_end_id=e_h, candidate_harnesses=(stock.harness_id,),
                 movable_ends=frozenset({e_h, e_t}) if dual else frozenset({e_t}), locks=locks, protected_signals=prot,
             )
+            if triple:
+                unsafe, _ = assert_three_way_consistency(self, ws, order, stock, label=f"mc_overload[{trial}]")
+                self.assertIn(unsafe.verdict, ("UNSAT", "NEEDS_CONFIRMATION"))
+                target = ws.get_board("TGT")
+                conn = target.get_connector(t_ref)
+                pins = tuple(replace(p, electrical=replace(p.electrical, current_ma=1000))
+                             if p.electrical.role == "sink" else p for p in conn.pins)
+                target = replace(target, connectors=(replace(conn, pins=pins),))
+                ws = replace(ws, boards=(ws.get_board("HOST"), target))
             res, _ = assert_three_way_consistency(self, ws, order, stock, label=f"mc_solve[{trial}]")
             counts[f"b_{res.verdict}"] += 1
 

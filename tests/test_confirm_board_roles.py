@@ -21,6 +21,7 @@ from harness.evidence.role_confirm import confirm_board_roles
 from harness.io_utils import ConfirmationRequiredV2, strict_json_object
 from cases.benchmarks.verified_eda import load_eda_workspace
 from harness.mcp_server import serve_stdio
+from tests.test_u2_diff_epro2 import _rate_test_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN_A_EXPORT = ROOT / "exports" / "mainA"
@@ -90,6 +91,14 @@ class ConfirmBoardRolesAndCrossRefDiffTests(unittest.TestCase):
                 ),
                 ("3300", "", "CONFIRMED"),
             )
+            with self.assertRaises(ConfirmationRequiredV2) as ctx:
+                load_workspace_manifest(ws_file)
+            self.assertEqual(ctx.exception.issue.code, "UNCONFIRMED_ROLE_TABLE")
+            confirm_board_roles(workspace_path=ws_file, board_id="subB0", confirmations=[
+                {"connector_ref": "J1", "pin": "1", "role": "sink", "current_ma": 200},
+                {"connector_ref": "J1", "pin": "2", "role": "rx", "voltage_nom_mv": 3300},
+                {"connector_ref": "J1", "pin": "3", "role": "tx", "voltage_nom_mv": 3300},
+            ])
             j1 = load_workspace_manifest(ws_file).workspace.get_board("mainA").get_connector("J1").pin_map()
             self.assertEqual((j1["1"].electrical.role, j1["1"].electrical.current_ma, j1["2"].electrical.role, j1["3"].electrical.role), ("source", 500, "tx", "rx"))
 
@@ -116,6 +125,7 @@ class ConfirmBoardRolesAndCrossRefDiffTests(unittest.TestCase):
             self.assertEqual((res["confirmed_this_call"], res["confirmed_count"], res["remaining_pending_count"]), (6, 8, 0))
             self.assertEqual(res["bound_role_tables"], {"mainA": "roles_mainA.csv", "subB0": "roles_subB0.csv"})
 
+            _rate_test_inventory(ws_dir)
             order_path = ws_dir / "order_confirm_e2e.json"
             order_path.write_text(json.dumps({
                 "order_id": "ORD-CONFIRM-E2E", "host_board_id": "mainA",
@@ -260,7 +270,10 @@ class ConfirmBoardRolesAndCrossRefDiffTests(unittest.TestCase):
             self.assertEqual(d_part["remaining_pending_count"], 1)
 
             cfile = tmp_dir / "confirm_rest.json"
-            cfile.write_text(json.dumps([{"connector_ref": "J1", "pin": "3", "role": "rx", "voltage_nom_mv": 3300, "max_tolerant_mv": 3600}]), encoding="utf-8")
+            cfile.write_text(json.dumps({
+                "workspace_id": json.loads((ws_dir / "workspace.json").read_bytes())["workspace_id"],
+                "confirmations": [{"connector_ref": "J1", "pin": "3", "role": "rx", "voltage_nom_mv": 3300, "max_tolerant_mv": 3600}],
+            }), encoding="utf-8")
             p_done = subprocess.run(
                 [
                     sys.executable, "-B", "-m", "harness", "confirm-roles",

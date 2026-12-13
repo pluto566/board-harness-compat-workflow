@@ -147,7 +147,8 @@ def render_rework_sop_html(
     )
     wire_rows = "".join(
         f"<tr><td><code>{esc(w['conductor_id'])}</code></td><td>{esc(w['topology'])}</td>"
-        f"<td>{esc(w['wire_color'])}</td><td>{w['awg']} AWG</td><td>{w['rated_current_ma']} mA</td>"
+        f"<td>{esc(w['wire_color'])}</td><td>{w['awg']} AWG</td>"
+        f"<td>{str(w['rated_current_ma']) + ' mA' if w['rated_current_ma'] is not None else '待确认'}</td>"
         f"<td>{w['length_mm']} mm</td><td><code>{esc(w['terminals_after'])}</code></td></tr>"
         for w in ctx["wire_specs"]
     )
@@ -273,6 +274,7 @@ def render_rework_sop_html(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>现场改针作业指导书 — {esc(order.order_id)}</title>
 <style>
 {css_text}
@@ -340,6 +342,7 @@ def render_rework_sop_html(
       <label class="rc-field"><span>万用表/夹具 (instrument)</span><input type="text" id="rc-instrument" class="rc-input" value="{esc(receipt['instrument'])}" placeholder="必填：仪表型号/编号"></label>
       <label class="rc-field"><span>最大导通阈值 (m&Omega;)</span><input type="text" inputmode="numeric" id="rc-max-res" class="rc-input" value="{esc(str(receipt['max_resistance_mohm']))}"><span class="field-err no-print" id="rc-max-res-err"></span></label>
     </div>
+    <p class="muted no-print">请先填写本次实测编号。更换编号将清除旧的合格读数并保留故障记录。重复测点或无效单位需要重新录入。</p>
     {render_csv_paste_panel()}
     <div class="table-wrap"><table>
       <thead><tr><th>#</th><th>导线</th><th>线色</th><th>A 端孔位</th><th>B/分支端孔位</th><th>信号提示</th><th>实测阻值</th><th>判定</th></tr></thead>
@@ -366,7 +369,7 @@ def render_rework_sop_html(
       <ul id="short-pairs-list" class="short-pairs-list"></ul>
     </div>
     <div class="receipt-actions no-print">
-      <button type="button" class="btn btn-secondary" id="btn-mark-all-pass">全部标为 PASS</button>
+      <button type="button" class="btn btn-secondary" id="btn-mark-all-pass">标记已有合格读数</button>
       <button type="button" class="btn btn-primary" id="btn-export-receipt">一键导出导通回执 JSON (continuity-receipt/1)</button>
       <button type="button" class="btn btn-secondary" id="btn-copy-receipt">复制 JSON</button>
       <button type="button" class="btn btn-secondary" id="btn-reset-draft">重置暂存</button>

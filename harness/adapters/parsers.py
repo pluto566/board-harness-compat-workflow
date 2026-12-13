@@ -180,13 +180,18 @@ def _opt_int_from_text(val: Any) -> int | None:
     raise ValueError(f"期望整数，收到 {val!r}")
 
 
-_UNCONFIRMED_ROLE_STATUSES = frozenset({"TODO", "SUGGESTED_CONFIRM"})
-_REQUIRED_ROLE_COLS = ("protocol", "role", "voltage_nom_mv", "max_tolerant_mv", "current_ma")
+EXTRA_ROLE_FIELDS = {
+    "voltage_min_mv": "最低电压 (mV)", "voltage_max_mv": "最高电压 (mV)",
+    "bus_group": "总线组", "isolation_domain": "隔离域", "diff_pair_id": "差分对",
+    "active_low": "低有效 (true / false)", "pull_type": "上下拉", "pinmux_group": "复用组",
+    "direction": "方向",
+}
+_REQUIRED_ROLE_COLS = ("protocol", "role", "voltage_nom_mv", "max_tolerant_mv", "current_ma", *EXTRA_ROLE_FIELDS)
 
 
 def _validate_role_row(row: Mapping[str, Any], loc: str) -> None:
     status = str(row.get("confirm_status") or "").strip().upper()
-    if status in _UNCONFIRMED_ROLE_STATUSES:
+    if "confirm_status" in row and status not in {"CONFIRMED", "AUTO_SAFE"}:
         raise ConfirmationRequiredV2(
             "UNCONFIRMED_ROLE_TABLE",
             loc,
@@ -201,6 +206,12 @@ def _validate_role_row(row: Mapping[str, Any], loc: str) -> None:
             )
     protocol = str(row.get("protocol") or "").strip()
     role = str(row.get("role") or "").strip().lower()
+    if status == "AUTO_SAFE" and (protocol.upper(), role) not in {
+        ("NC", "nc"), ("SHIELD", "chassis_shield"), ("GND", "gnd"),
+    }:
+        raise ConfirmationRequiredV2("UNCONFIRMED_ROLE_TABLE", loc, "该电气角色不允许通过 AUTO_SAFE 自动确认")
+    if status and not role:
+        raise ConfirmationRequiredV2("UNCONFIRMED_ROLE_TABLE", loc, "已确认的角色行必须明确角色")
     if protocol and protocol.upper() != "PWR" and role in {"source", "sink"}:
         raise ConfirmationRequiredV2(
             "ROLE_DIRECTION_INVALID",
@@ -210,7 +221,7 @@ def _validate_role_row(row: Mapping[str, Any], loc: str) -> None:
         )
 
 
-def parse_role_table(role_source: Path | Mapping[str, Any] | None) -> dict[str, Any]:
+def parse_role_table(role_source: Path | Mapping[str, Any] | None, *, raw: bytes | None = None) -> dict[str, Any]:
     """Load optional pin/net electrical role overrides from JSON or CSV."""
     if role_source is None:
         return {"by_pin": {}, "by_net": {}}
@@ -226,7 +237,8 @@ def parse_role_table(role_source: Path | Mapping[str, Any] | None) -> dict[str, 
         return {"by_pin": by_pin, "by_net": by_net}
 
     path = Path(role_source)
-    raw = path.read_bytes()
+    if raw is None:
+        raw = path.read_bytes()
     if path.suffix.lower() == ".json":
         obj = strict_json_object(raw, str(path))
         by_pin = dict(obj.get("by_pin", {}))
@@ -238,6 +250,8 @@ def parse_role_table(role_source: Path | Mapping[str, Any] | None) -> dict[str, 
 
     text = raw.decode("utf-8-sig")
     reader = csv.DictReader(io.StringIO(text, newline=""))
+    columns = [name.strip() for name in reader.fieldnames or ()]
+    require(len(columns) == len(set(columns)), "ROLE_TABLE_SCHEMA", str(path), "角色表含重复列")
     by_pin = {}
     by_net = {}
     for row_idx, row in enumerate(reader, start=2):
@@ -247,8 +261,10 @@ def parse_role_table(role_source: Path | Mapping[str, Any] | None) -> dict[str, 
         cav = cleaned.get("cavity") or cleaned.get("cavity_id") or cleaned.get("pin") or ""
         net = cleaned.get("net") or cleaned.get("net_name") or ""
         if conn and cav:
+            require(f"{conn}.{cav}" not in by_pin, "DUPLICATE_ENDPOINT", f"{path}:{row_idx}", f"角色表重复引脚 {conn}.{cav}")
             by_pin[f"{conn}.{cav}"] = cleaned
         elif net:
+            require(net not in by_net, "DUPLICATE_NET", f"{path}:{row_idx}", f"角色表重复网络 {net}")
             by_net[net] = cleaned
     return {"by_pin": by_pin, "by_net": by_net}
 
@@ -277,12 +293,14 @@ def _attr_from_override(override: Mapping[str, Any], default_net: str) -> Electr
     v_tol = _opt_int_from_text(override.get("max_tolerant_mv"))
     curr = _opt_int_from_text(override.get("current_ma"))
     active_low_raw = override.get("active_low")
-    if isinstance(active_low_raw, str):
-        active_low = active_low_raw.lower() == "true" if active_low_raw.lower() in ("true", "false") else None
+    if active_low_raw in (None, ""):
+        active_low = None
+    elif isinstance(active_low_raw, str) and active_low_raw.lower() in ("true", "false"):
+        active_low = active_low_raw.lower() == "true"
     elif isinstance(active_low_raw, bool):
         active_low = active_low_raw
     else:
-        active_low = None
+        raise ConfirmationRequiredV2("INVALID_ATTRIBUTE", default_net, "active_low 须为 true 或 false")
     return ElectricalAttr(
         bus_group=bus_group,
         protocol=protocol,

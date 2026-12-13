@@ -204,7 +204,7 @@ class MCPExtendedToolsTests(unittest.TestCase):
             receipt_path.write_text(
                 json.dumps(
                     {
-                        "schema": "continuity-receipt/1",
+                        **json.loads((bundle_dir / "continuity_receipt_template.json").read_bytes()),
                         "harness_id": cand_data["harness_id"],
                         "measurement_id": "BENCH-REPIN-001",
                         "measured_at": "2026-12-06T12:00:00Z",

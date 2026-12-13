@@ -17,17 +17,15 @@ from .cli.common import (
 )
 from .contracts import FleetCoverResultV2
 from .evidence import workspace_continuity_status
+from .evidence.continuity import replay_continuity_record
 from .io_utils import ConfirmationRequiredV2, strict_json_object
 from .order_flow import render_engineering_summary
-from .recheck import write_candidate_v2
+from .evidence.scaffold import PROTECTED_DIR_NAMES
+from .reporting.viewer_payload import continuity_summary
 from .reporting import export_review_bundle
 from .solver import solve_fleet_cover
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PROTECTED_DIR_NAMES: tuple[str, ...] = (
-    "fixtures", "exports", "pintable", "eval", "cases", "evidence", "harness", "tools", "tests", "docs", ".git", ".github",
-)
-
 def _budget_kw(ns: argparse.Namespace) -> dict[str, int]:
     return {"l3_node_budget": ns.l3_node_budget} if ns.l3_node_budget is not None else {}
 
@@ -261,11 +259,12 @@ def tool_review_harness(args: dict[str, Any]) -> dict[str, Any]:
     solve_result, recheck_proof = solve_and_recheck(workspace, order, backend=ns.backend, **_budget_kw(ns))
     if not recheck_proof.passed:
         raise ToolExecutionError("RECHECK_FAILED", f"独立复核失败，严禁放行: {recheck_proof.detail}", extra={"recheck_proof": recheck_proof.to_dict()})
+    workspace = replay_continuity_record(workspace, solve_result, _opt_str(args, "continuity_record"))
     return {
         "verdict": solve_result.verdict,
         "snapshot_id": workspace.snapshot_id,
         "evidence_tier": workspace.evidence_tier,
-        "continuity_status": workspace_continuity_status(workspace),
+        **continuity_summary(workspace, order, solve_result),
         "order": order.to_dict(),
         "solve_result": solve_result.to_dict(),
         "recheck_proof": recheck_proof.to_dict(),
@@ -313,12 +312,7 @@ def tool_generate_report(args: dict[str, Any]) -> dict[str, Any]:
     if not recheck_proof.passed:
         raise ToolExecutionError("RECHECK_FAILED", f"独立复核失败，拒绝导出审阅包: {recheck_proof.detail}", extra={"recheck_proof": recheck_proof.to_dict()})
 
-    target_dir.mkdir(parents=True, exist_ok=True)
-    if solve_result.primary_solution is not None:
-        written_sha = write_candidate_v2(target_dir / "candidate.json", solve_result.primary_solution.candidate)
-        if written_sha != recheck_proof.candidate_sha256:
-            raise ToolExecutionError("RECHECK_FAILED", "candidate.json 写入后摘要与独立复核证明不一致")
-
+    workspace = replay_continuity_record(workspace, solve_result, _opt_str(args, "continuity_record"))
     matrix_cells = _compute_order_matrix_cells(workspace, order, solve_result)
     fleet_cover: FleetCoverResultV2 | None = None
     h_conn, t_conn, h_end, t_end = _default_connector_refs(workspace, order)
@@ -329,7 +323,8 @@ def tool_generate_report(args: dict[str, Any]) -> dict[str, Any]:
         pairs = [(t.host_board_id or order.host_board_id, t.board_id) for t in order.targets]
         if pairs:
             fleet_cover = solve_fleet_cover(
-                workspace, pairs, avoid_s0_mismating=bool(ns.avoid_s0_mismating),
+                workspace, pairs, candidate_harnesses=order.candidate_harnesses or None,
+                avoid_s0_mismating=bool(ns.avoid_s0_mismating),
                 host_connector_ref=h_conn, target_connector_ref=t_conn, host_end_id=h_end, target_end_id=t_end,
             )
     summary = export_review_bundle(target_dir, workspace, order, solve_result, recheck_proof, matrix_cells=matrix_cells, fleet_cover=fleet_cover)
@@ -339,6 +334,7 @@ def tool_generate_report(args: dict[str, Any]) -> dict[str, Any]:
 
 _REVIEW_PROPS: dict[str, Any] = {
     "case_path": {"type": "string", "description": "案例或工单 JSON 路径"},
+    "continuity_record": {"type": "string", "description": "review_harness / generate_report 复算的回执报告路径"},
     "order_text": {"type": "string", "description": "自然语言工单文本"},
     "scenario": {"type": "string", "description": "内置复杂基准场景名称"},
     "workspace": {"type": "string", "description": "V2 harness-workspace/2 清单 JSON 路径"},

@@ -11,6 +11,7 @@ from .base import (
     _check_choice,
     _check_int,
     _check_non_empty_str,
+    _check_opt_int,
     is_exact_int,
 )
 
@@ -25,7 +26,7 @@ class CavitySpec(_ContractBase):
     col: int = 1
     x_um: int = 0
     y_um: int = 0
-    rated_current_ma: int = 3000
+    rated_current_ma: int | None = None
     min_awg: int = 22
     max_awg: int = 30
     max_crimps: int = 1
@@ -38,7 +39,7 @@ class CavitySpec(_ContractBase):
         _check_int("col", self.col, min_value=1)
         _check_int("x_um", self.x_um)
         _check_int("y_um", self.y_um)
-        _check_int("rated_current_ma", self.rated_current_ma, min_value=0)
+        _check_opt_int("rated_current_ma", self.rated_current_ma, min_value=0)
         _check_int("min_awg", self.min_awg, min_value=0)
         _check_int("max_awg", self.max_awg, min_value=0)
         _check_int("max_crimps", self.max_crimps, min_value=0)
@@ -118,8 +119,8 @@ class ConnectorSpec(_ContractBase):
     terminal_parts: tuple[str, ...] = ()
     footprint_aliases: tuple[str, ...] = ()
     lcsc_part: str | None = None
-    rated_voltage_mv: int = 250000
-    rated_current_ma: int = 3000
+    rated_voltage_mv: int | None = None
+    rated_current_ma: int | None = None
     views: tuple[ViewTransform, ...] = ()
     evidence_tier: str = "datasheet_verified"
     citations: tuple[str, ...] = ()
@@ -131,8 +132,8 @@ class ConnectorSpec(_ContractBase):
         _check_int("pitch_um", self.pitch_um, min_value=0)
         _check_int("rows", self.rows, min_value=1)
         _check_int("circuits", self.circuits, min_value=1)
-        _check_int("rated_voltage_mv", self.rated_voltage_mv, min_value=0)
-        _check_int("rated_current_ma", self.rated_current_ma, min_value=0)
+        _check_opt_int("rated_voltage_mv", self.rated_voltage_mv, min_value=0)
+        _check_opt_int("rated_current_ma", self.rated_current_ma, min_value=0)
         ids = [c.cavity_id for c in self.cavities]
         if len(ids) != len(set(ids)):
             raise ValueError(f"{self.part_number} 的 cavities 存在重复 cavity_id")

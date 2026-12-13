@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from ..contracts import (
     BoardConnectorV2,
     ConductorV2,
+    ConnectorSpec,
     DualCertificate,
     HarnessTopologyV2,
     SolveSolutionV2,
@@ -31,6 +32,17 @@ from .common import (
 )
 from .escalation import BULK_REDLINE_FINDING_CODES
 from .flow import min_cost_bipartite_matching, murty_top_k_matching
+from .mechanical import check_cavity_mechanical
+
+
+def _spare_fits(cond: ConductorV2, cavity: str, specs: Sequence[ConnectorSpec | None]) -> bool:
+    """A one-ended wire has no signal pair, but must fit every mating connector."""
+    for spec in specs:
+        if spec and spec.cavities:
+            slot = spec.cavity_map().get(cavity)
+            if slot is None or slot.mechanical_only or check_cavity_mechanical(cond, slot):
+                return False
+    return True
 
 
 def _build_l1_bipartite(
@@ -60,7 +72,7 @@ def _build_l1_bipartite(
         forbidden_dest: set[str] = set()
     else:
         locked_conds, forbidden_dest = _compute_end_locks(
-            order,
+            workspace, order,
             stock,
             host_conn,
             target_conns,
@@ -69,7 +81,7 @@ def _build_l1_bipartite(
             catalog=catalog,
         )
 
-    # Active conductors terminating on both host_end_id and target end.
+    # Include one-ended spares: they still occupy a physical cavity.
     conductors = [
         c for c in stock.conductors
         if any(t.end_id == movable_end and not t.parked for t in c.terminals)
@@ -113,16 +125,12 @@ def _build_l1_bipartite(
     for u, cond in enumerate(conductors):
         orig_end_term = next(t for t in cond.terminals if t.end_id == movable_end and not t.parked)
         orig_cav = orig_end_term.cavity_id
-        if is_host_movable:
-            other_terms = [t for t in cond.terminals if t.end_id != movable_end and not t.parked]
-            if not other_terms:
-                continue
-            other_cav = other_terms[0].cavity_id
-        else:
-            host_term = next((t for t in cond.terminals if t.end_id == order.host_end_id and not t.parked), None)
-            if host_term is None:
-                continue
-            other_cav = host_term.cavity_id
+        other_cav = next((
+            t.cavity_id for t in cond.terminals if not t.parked
+            and (t.end_id != movable_end if is_host_movable else t.end_id == order.host_end_id)
+        ), None)
+        if other_cav is None and not cond.is_floating:
+            continue
 
         wire_locked = (not end_allowed) or (cond.conductor_id in locked_conds)
         eff_limit = None if ignore_soft_policy else effective_cavity_span_limit(cond, order)
@@ -143,7 +151,10 @@ def _build_l1_bipartite(
             ):
                 continue
 
-            if is_host_movable:
+            if other_cav is None:
+                if not _spare_fits(cond, cand_cav, span_specs):
+                    continue
+            elif is_host_movable:
                 hp = host_conn.pin_by_cavity(cand_cav)
                 if hp is None:
                     continue
@@ -251,7 +262,7 @@ def _solve_l1_single_end(
         if not _check_move_limits(order, moves):
             # If weights are non-uniform, a higher-cost fewer-moves solution might exist -> escalate!
             weights = {move_cost_for_conductor(order.cost_model, c, movable_end) for c in conductors}
-            if len(weights) > 1:
+            if len(weights) > 1 or order.allow_park_wire:
                 needs_escalation = True
             continue
 
@@ -261,6 +272,9 @@ def _solve_l1_single_end(
                 needs_escalation = True
             continue
 
+        # A costlier assignment after filtering cannot use the relaxed matching dual.
+        if not solutions and m_res.total_cost != opt_cost:
+            return [], 0, True
         dual_cert: DualCertificate | None = None
         if m_res.dual_u is not None and m_res.dual_v is not None:
             dual_cert = DualCertificate(

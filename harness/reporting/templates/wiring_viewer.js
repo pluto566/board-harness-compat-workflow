@@ -593,19 +593,20 @@
       measured: "measured (已完成台架通断实测)",
       unmeasured: "unmeasured (未台架实测)"
     };
-    let contTxt = statusLabelMap[DATA.workspace.continuity_status] || (DATA.workspace.continuity_status + " (未台架实测)");
+    const tier = sol.continuity_status || DATA.workspace.continuity_status;
+    let contTxt = statusLabelMap[tier];
     if (c && c.terminals.length >= 2) {
       const k = c.terminals[0].end_id + ":" + c.terminals[0].cavity_id + "->" + c.terminals[1].end_id + ":" + c.terminals[1].cavity_id;
-      const rec = (DATA.workspace.continuity_pairs || {})[k];
+      const rec = state.solIdx === 0 && (DATA.workspace.continuity_pairs || {})[k];
       if (rec) {
         const resTxt = rec.resistance_mohm != null ? rec.resistance_mohm + " mΩ" : "-";
-        contTxt = rec.all_passed
+        contTxt = tier === "partial" ? "部分记录 " + resTxt : rec.all_passed
           ? `已实测 ${resTxt} (${rec.instrument} / ${rec.operator})`
           : `实测未通过 (FAILED) ${resTxt} (${rec.instrument} / ${rec.operator})`;
       }
     }
     let htmlStr = `<h3>导线证据链：<code>${esc(cid)}</code></h3>` + kvTable([
-      ["线规 / 载流 / 线长", `${c.awg} AWG ｜ ${c.rated_current_ma} mA ｜ ${c.length_mm} mm`],
+      ["线规 / 载流 / 线长", `${c.awg} AWG ｜ ${c.rated_current_ma == null ? "待确认" : c.rated_current_ma + " mA"} ｜ ${c.length_mm} mm`],
       ["线色 / 信号提示", `${esc(c.wire_color || "-")} / ${esc(c.signal_hint || "-")}`],
       ["双绞 / 屏蔽", `${esc(c.twisted_pair_group || "-")} / ${esc(c.shield_of || "-")}`],
       ["改前连接 (Before)", `<code>${esc(fmtTerms(bc))}</code>`],

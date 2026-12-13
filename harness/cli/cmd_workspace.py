@@ -15,8 +15,9 @@ from ..evidence import (
     validate_safe_output_dir,
     workspace_continuity_status,
 )
-from ..io_utils import atomic_write_json
-from .common import EXIT_OK, EXIT_UNSAT, _emit_json, _load_workspace_source
+from ..evidence.continuity import receipt_record_fields
+from ..io_utils import atomic_write_json, require
+from .common import EXIT_NEEDS_CONFIRMATION, EXIT_OK, EXIT_UNSAT, _emit_json, _load_order_for_review, _load_workspace_source
 
 
 def _parse_inherit_roles(specs: list[str] | None) -> dict[str, Path]:
@@ -133,13 +134,18 @@ def _cmd_workspace(args: argparse.Namespace) -> int:
         return EXIT_OK
 
     if action == "import-continuity":
-        workspace, _ = _load_workspace_source(args)
+        workspace, order = _load_workspace_source(args)
+        if args.case:
+            order, _ = _load_order_for_review(args, workspace, order)
+            require(order, "ORDER_PENDING", args.case, "原工单尚未确认")
         receipt_path = Path(args.receipt)
         candidate_path = Path(args.candidate) if getattr(args, "candidate", None) else None
-        updated = import_continuity_receipt(workspace, receipt_path, candidate=candidate_path)
+        updated = import_continuity_receipt(workspace, receipt_path, candidate=candidate_path,
+                                            expected_order_id=order.order_id if order else None)
         latest = updated.continuity_measurements[-1]
         new_status = workspace_continuity_status(updated, latest.harness_id)
         out_payload = {
+            **receipt_record_fields(latest),
             "imported": True,
             "candidate_applied": candidate_path is not None,
             "harness_id": latest.harness_id,
@@ -163,7 +169,7 @@ def _cmd_workspace(args: argparse.Namespace) -> int:
                 f"short_faults={len(latest.short_faults)}"
             )
             if args.out:
-                print(f"  已写出更新后的工作区记录: {args.out}")
-        return EXIT_OK if latest.all_passed else EXIT_UNSAT
+                print(f"  已写出通断导入报告: {args.out}")
+        return EXIT_OK if latest.all_passed else (EXIT_UNSAT if new_status == "failed" else EXIT_NEEDS_CONFIRMATION)
 
     raise ValueError(f"未知 workspace 子命令: {action!r}")

@@ -262,6 +262,7 @@ class ReportingSuiteAndBundleTests(unittest.TestCase):
                 (p["end_a"], p["cavity_a"], p["end_b"], p["cavity_b"], 120) for p in tpl["pairs"]
             )
             meas = ContinuityMeasurement(
+                snapshot_id=tpl["snapshot_id"], topology_sha256=tpl["topology_sha256"], max_resistance_mohm=500,
                 measurement_id="meas-m1-verified",
                 harness_id=tpl["harness_id"],
                 measured_at="2026-12-05T20:30:00Z",
@@ -288,6 +289,7 @@ class ReportingSuiteAndBundleTests(unittest.TestCase):
 
             # Partial continuity test (only 1 of 4 pairs measured)
             meas_partial = ContinuityMeasurement(
+                snapshot_id=tpl["snapshot_id"], topology_sha256=tpl["topology_sha256"], max_resistance_mohm=500,
                 measurement_id="meas-m1-partial",
                 harness_id="H01",
                 measured_at="2026-12-05T20:30:00Z",

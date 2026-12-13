@@ -54,7 +54,8 @@ def _pin(board_id: str, cav: str, net: str, proto: str, role: str, bus: str) -> 
 
 
 def _make_4pin_fixture() -> tuple[WorkspaceEvidenceV2, HarnessTopologyV2]:
-    cavs = tuple(CavitySpec(str(i), str(i), row=1, col=i, x_um=(i - 1) * 2500, y_um=0) for i in range(1, 5))
+    cavs = tuple(CavitySpec(str(i), str(i), row=1, col=i, x_um=(i - 1) * 2500, y_um=0,
+                           rated_current_ma=3000) for i in range(1, 5))
     hdr = ConnectorSpec(
         part_number="XH4-HDR",
         manufacturer="JST",
@@ -69,6 +70,7 @@ def _make_4pin_fixture() -> tuple[WorkspaceEvidenceV2, HarnessTopologyV2]:
         mating_parts=("XH4-HSG",),
         terminal_parts=("SXH-001T-P0.6",),
         lcsc_part="C158012",
+        rated_voltage_mv=250000, rated_current_ma=3000,
     )
     hsg = ConnectorSpec(
         part_number="XH4-HSG",
@@ -84,6 +86,7 @@ def _make_4pin_fixture() -> tuple[WorkspaceEvidenceV2, HarnessTopologyV2]:
         mating_parts=("XH4-HDR",),
         terminal_parts=("SXH-001T-P0.6",),
         lcsc_part="C999999",
+        rated_voltage_mv=250000, rated_current_ma=3000,
     )
     main_b = BoardArtifactV2(
         artifact_id="art-main",

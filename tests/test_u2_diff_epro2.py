@@ -25,11 +25,11 @@ SUB_B0_EXPORT = ROOT / "exports" / "subB0"
 SUB_B1_EXPORT = ROOT / "exports" / "subB1"
 
 
-def _m1_confirmations_payload() -> dict[str, object]:
+def _m1_confirmations_payload(manifest: Path | None = None) -> dict[str, object]:
     """Explicit role-confirmations/1 payload for mainA, subB0, and subB1."""
     return {
         "schema": "role-confirmations/1",
-        "workspace_id": "diff-epro2-test",
+        "workspace_id": json.loads(manifest.read_bytes())["workspace_id"] if manifest else "diff-epro2-test",
         "exported_at": "2026-12-08T12:00:00Z",
         "generated_by": "roles_editor.html",
         "confirmations": [
@@ -46,6 +46,15 @@ def _m1_confirmations_payload() -> dict[str, object]:
     }
 
 
+def _rate_test_inventory(ws_dir: Path) -> None:
+    """Supply explicit synthetic wire data for the 200 mA quickstart tests."""
+    path = ws_dir / "harness_H01.json"
+    data = json.loads(path.read_bytes())
+    for wire in data["conductors"]:
+        wire["rated_current_ma"] = 500
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
 def _run_cli_inproc(argv: list[str]) -> tuple[int, str, str]:
     out_buf, err_buf = io.StringIO(), io.StringIO()
     with patch("sys.stdout", out_buf), patch("sys.stderr", err_buf):
@@ -54,6 +63,27 @@ def _run_cli_inproc(argv: list[str]) -> tuple[int, str, str]:
 
 
 class U2DiffEpro2Tests(unittest.TestCase):
+    def test_confirmed_roles_do_not_supply_missing_wire_ratings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            argv = ["diff-epro2", "--host", str(MAIN_A_EXPORT), "--old", str(SUB_B0_EXPORT),
+                    "--new", str(SUB_B1_EXPORT), "--out-dir", tmp, "--json"]
+            rc, out, err = _run_cli_inproc(argv)
+            self.assertEqual(rc, EXIT_NEEDS_CONFIRMATION, err)
+            manifest = Path(json.loads(out)["workspace_manifest"])
+            confirmation = Path(tmp) / "confirm.json"
+            confirmation.write_text(json.dumps(_m1_confirmations_payload(manifest)), encoding="utf8")
+            rc, out, err = _run_cli_inproc([*argv, "--confirmations", str(confirmation)])
+            self.assertEqual(rc, EXIT_NEEDS_CONFIRMATION, err)
+            pending = json.loads(out)
+            self.assertGreater(pending["pending_count"], 0)
+            self.assertEqual({i["code"] for i in pending["issues"]}, {"WIRE_RATING_UNKNOWN"})
+            self.assertIn("rated_current_ma", pending["issues"][0]["detail"])
+            self.assertFalse((Path(pending["bundle_dir"]) / "candidate.json").exists())
+            self.assertFalse((Path(tmp) / "review_bundle").exists())
+            _rate_test_inventory(manifest.parent)
+            rc, out, err = _run_cli_inproc(argv)
+            self.assertEqual((rc, json.loads(out)["verdict"]), (EXIT_OK, "REPIN"), err or out)
+
     def test_parser_flags_and_board_input_resolution(self) -> None:
         parser = build_parser()
 
@@ -85,7 +115,6 @@ class U2DiffEpro2Tests(unittest.TestCase):
             tmp_dir = Path(tmp)
             out_dir = tmp_dir / "diff_run"
             conf_file = tmp_dir / "confirmations.json"
-            conf_file.write_text(json.dumps(_m1_confirmations_payload(), ensure_ascii=False), encoding="utf-8")
 
             # Step 1: without --confirmations -> exit 4 NEEDS_CONFIRMATION
             p1 = subprocess.run(
@@ -113,6 +142,8 @@ class U2DiffEpro2Tests(unittest.TestCase):
             self.assertIn("--confirmations", d1["next_command"])
 
             # Step 2: with --confirmations -> REPIN + review_bundle
+            _rate_test_inventory(Path(d1["workspace_manifest"]).parent)
+            conf_file.write_text(json.dumps(_m1_confirmations_payload(Path(d1["workspace_manifest"]))), encoding="utf-8")
             p2 = subprocess.run(
                 [
                     sys.executable, "-B", "-m", "harness", "diff-epro2",
@@ -178,7 +209,6 @@ class U2DiffEpro2Tests(unittest.TestCase):
                 (proj_dir / name).write_bytes(b"MOCK_EPRO2")
 
             conf_file = tmp_dir / "conf.json"
-            conf_file.write_text(json.dumps(_m1_confirmations_payload()), encoding="utf-8")
             out_dir = tmp_dir / "epro2_out"
             source_map = {"mainA.epro2": MAIN_A_EXPORT, "subB0.epro2": SUB_B0_EXPORT, "subB1.epro2": SUB_B1_EXPORT}
             calls: list[str] = []
@@ -202,6 +232,9 @@ class U2DiffEpro2Tests(unittest.TestCase):
                 self.assertEqual(json.loads(out1)["verdict"], "NEEDS_CONFIRMATION")
 
                 # Re-run with --confirmations: cached exports are reused (no additional export_jlceda_project calls)
+                manifest = Path(json.loads(out1)["workspace_manifest"])
+                _rate_test_inventory(manifest.parent)
+                conf_file.write_text(json.dumps(_m1_confirmations_payload(manifest)), encoding="utf-8")
                 rc2, out2, err2 = _run_cli_inproc([
                     "diff-epro2",
                     "--host", str(proj_dir / "mainA.epro2"),
@@ -249,6 +282,7 @@ class U2DiffEpro2Tests(unittest.TestCase):
                 rc, output, err = _run_cli_inproc(argv)
                 self.assertEqual(rc, EXIT_NEEDS_CONFIRMATION, err)
                 original_manifest = Path(json.loads(output)["workspace_manifest"])
+                _rate_test_inventory(original_manifest.parent)
                 original_payload = _m1_confirmations_payload()
                 original_payload["workspace_id"] = json.loads(original_manifest.read_bytes())["workspace_id"]
                 conf_file.write_text(json.dumps(original_payload), encoding="utf-8")
@@ -279,6 +313,7 @@ class U2DiffEpro2Tests(unittest.TestCase):
                 self.assertEqual(json.loads(output)["issues"][0]["code"], "STALE_ROLE_CONFIRMATIONS")
 
                 revised_payload = _m1_confirmations_payload()
+                _rate_test_inventory(current_manifest.parent)
                 revised_payload["workspace_id"] = json.loads(current_manifest.read_bytes())["workspace_id"]
                 for entry in revised_payload["confirmations"]:
                     if entry["board_id"] == "subB1" and entry["pin"] in ("2", "3"):
@@ -353,7 +388,7 @@ class U2DiffEpro2Tests(unittest.TestCase):
                 harness_id="H01",
             )
             conf_file = tmp_dir / "from_file.json"
-            conf_file.write_text(json.dumps(_m1_confirmations_payload()["confirmations"]), encoding="utf-8")
+            conf_file.write_text(json.dumps(_m1_confirmations_payload(ws_dir / "workspace.json")), encoding="utf-8")
             rc, out, err = _run_cli_inproc([
                 "confirm-roles", "--workspace", str(ws_dir), "--from-file", str(conf_file), "--json",
             ])
@@ -398,6 +433,7 @@ class U2DiffEpro2Tests(unittest.TestCase):
                     writer.writeheader()
                     writer.writerows(rows)
 
+            _rate_test_inventory(out_manual / "workspace")
             rc_done, out_done, err_done = _run_cli_inproc([
                 "diff-epro2",
                 "--host", str(MAIN_A_EXPORT),

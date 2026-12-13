@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from ..adapters import get_adapter
+from ..adapters import get_adapter, parse_role_table
 from ..catalog.registry import ConnectorCatalog
 from ..contracts import (
     SCHEMA_HARNESS_INVENTORY_V2,
@@ -20,16 +20,16 @@ from ..contracts import (
     WorkspaceEvidenceV2,
 )
 from ..io_utils import (
-    ReadOnceStore,
     manifest_id,
     require,
     strict_json_object,
 )
+from .board_inputs import read_board_inputs
 from .cache import ArtifactCacheStore
 from .continuity import import_continuity_receipt
 from .tracer import trace_pin_for_artifact
 
-_ADAPTER_CACHE_VERSION = "2"
+_ADAPTER_CACHE_VERSION = "3"
 
 
 @dataclass(frozen=True)
@@ -59,6 +59,7 @@ def parse_harness_topology(data: dict[str, Any], source: str) -> HarnessTopology
         conductors = tuple(
             ConductorV2(
                 conductor_id=str(w["wire_id"]),
+                rated_current_ma=w.get("rated_current_ma"),
                 terminals=(
                     TerminalRef(end_id="A", cavity_id=str(w["a_cavity"]), connector_ref="J1"),
                     TerminalRef(end_id="B", cavity_id=str(w["b_cavity"]), connector_ref="J1"),
@@ -92,6 +93,9 @@ def parse_harness_topology(data: dict[str, Any], source: str) -> HarnessTopology
         )
         for e in ends_raw
     )
+    for conductor in conds_raw:
+        for terminal in conductor["terminals"]:
+            require(isinstance(terminal.get("parked", False), bool), "INVENTORY_SCHEMA", source, "parked 必须是布尔值")
     conductors = tuple(
         ConductorV2(
             conductor_id=str(c["conductor_id"]),
@@ -101,12 +105,12 @@ def parse_harness_topology(data: dict[str, Any], source: str) -> HarnessTopology
                     cavity_id=str(t["cavity_id"]),
                     connector_ref=str(t.get("connector_ref", "")),
                     crimp_part=str(t.get("crimp_part", "")),
-                    parked=bool(t.get("parked", False)),
+                    parked=t.get("parked", False),
                 )
                 for t in c["terminals"]
             ),
             awg=c.get("awg", 22),
-            rated_current_ma=c.get("rated_current_ma", 3000),
+            rated_current_ma=c.get("rated_current_ma"),
             length_mm=c.get("length_mm", 200),
             twisted_pair_group=c.get("twisted_pair_group"),
             shield_of=c.get("shield_of"),
@@ -126,26 +130,6 @@ def parse_harness_topology(data: dict[str, Any], source: str) -> HarnessTopology
         stock_qty=data.get("stock_qty"),
         unit_cost_cents=data.get("unit_cost_cents"),
     )
-
-
-def _collect_board_rel_files(root: Path, entry: dict[str, Any]) -> list[str]:
-    paths: list[str] = []
-    for key in ("source", "netlist", "bom", "role_table", "pcb"):
-        val = entry.get(key)
-        if not val:
-            continue
-        p = root / val
-        if p.is_dir():
-            for child in sorted(p.rglob("*")):
-                if child.is_file():
-                    paths.append(child.relative_to(root).as_posix())
-        else:
-            paths.append(Path(val).as_posix())
-    if not entry.get("pcb") and entry.get("adapter") == "kicad" and entry.get("source"):
-        sibling_pcb = (root / entry["source"]).with_suffix(".kicad_pcb")
-        if sibling_pcb.is_file():
-            paths.append(sibling_pcb.relative_to(root).as_posix())
-    return sorted(set(paths))
 
 
 def load_workspace_manifest(
@@ -197,55 +181,58 @@ def load_workspace_manifest(
         require(bool(board_id) and bool(adapter_name) and bool(source_rel),
                 "WORKSPACE_SCHEMA", loc, "缺少 board_id / adapter / source")
 
-        rel_files = _collect_board_rel_files(ws_root, bentry)
-        store = ReadOnceStore.load(ws_root, rel_files)
+        require(board_id not in artifact_ids, "WORKSPACE_SCHEMA", loc, f"重复板卡 {board_id}")
+        draft = bentry.get("role_table_draft")
+        # Older scaffold manifests did not explicitly mark unbound role sheets.
+        legacy_draft = (ws_root / f"roles_{board_id}.csv").is_file() or str(manifest.get("workspace_id")).startswith("diff-epro2-")
+        require(bentry.get("role_table") or not (draft or legacy_draft), "UNCONFIRMED_ROLE_TABLE", loc,
+                f"{board_id} 的角色草稿尚未确认绑定，请从当前工作区导出角色清单并确认。")
+        inputs = read_board_inputs(ws_root, bentry)
         selected = set(bentry["selected_connectors"]) if bentry.get("selected_connectors") else None
         cache_key = manifest_id(
             {
-                "board_id": board_id,
-                "family": bentry.get("family", board_id),
-                "revision": bentry.get("revision", "rev1"),
-                "role": bentry.get("role", "daughter"),
-                "adapter": adapter_name,
+                "source_id": inputs.source_id,
                 "adapter_version": _ADAPTER_CACHE_VERSION,
                 "catalog_digest": catalog_digest,
                 "selected_connectors": sorted(selected) if selected is not None else None,
-                "pcb_name": bentry.get("pcb_name"),
-                "pcb_uuid": bentry.get("pcb_uuid"),
-                "files": store.file_entries(),
+                "role_table": bentry.get("role_table"),
+                "scaffold": bool(draft),
+                "files": inputs.store.file_entries(),
             }
         )
 
         cached = cache.get(cache_key) if cache is not None else None
         if cached is not None:
+            require(cached.artifact_id == cache_key, "UNAPPROVED_ARTIFACT", loc, "缓存索引指向其它工程版本")
             artifact = cached
             cache_hits.append(board_id)
         else:
             adapter = get_adapter(adapter_name)
-            options: dict[str, Any] = {}
-            if bentry.get("netlist"):
-                options["netlist_path"] = ws_root / bentry["netlist"]
-            if bentry.get("bom"):
-                options["bom_path"] = ws_root / bentry["bom"]
-            if bentry.get("pcb"):
-                options["pcb_path"] = ws_root / bentry["pcb"]
-            if bentry.get("pcb_name"):
-                options["pcb_name"] = bentry["pcb_name"]
-            if bentry.get("pcb_uuid"):
-                options["pcb_uuid"] = bentry["pcb_uuid"]
-            role_path = ws_root / bentry["role_table"] if bentry.get("role_table") else None
+            roles = None
+            if bentry.get("role_table"):
+                role_rel = Path(bentry["role_table"]).as_posix()
+                roles = parse_role_table(ws_root / role_rel, raw=inputs.store.get_bytes(role_rel))
             artifact = adapter.load_board(
-                ws_root / source_rel,
+                inputs.source,
                 board_id=board_id,
                 catalog=catalog,
-                role_table=role_path,
+                role_table=roles,
                 family=str(bentry.get("family") or board_id),
                 revision=str(bentry.get("revision") or "rev1"),
                 role=str(bentry.get("role") or "daughter"),
                 selected_connectors=selected,
                 trace_fn=trace_pin_for_artifact,
-                **options,
+                store=inputs.store,
+                **inputs.options,
             )
+            if draft:
+                for conn in artifact.connectors:
+                    for pin in conn.pins:
+                        key = f"{conn.connector_ref}.{pin.cavity_id}"
+                        row = roles["by_pin"].get(key)
+                        require(row and row.get("confirm_status") in ("AUTO_SAFE", "CONFIRMED"),
+                                "UNCONFIRMED_ROLE_TABLE", loc, f"{board_id}.{key} 缺少已确认的角色行")
+            artifact = replace(artifact, artifact_id=cache_key)
             if cache is not None:
                 cache.put(cache_key, artifact)
             cache_misses.append(board_id)
@@ -257,7 +244,8 @@ def load_workspace_manifest(
     for rel_h in manifest.get("harnesses", ()):
         hpath = ws_root / rel_h
         hdata = strict_json_object(hpath.read_bytes(), str(hpath))
-        harnesses.append(parse_harness_topology(hdata, str(hpath)))
+        # Only verified receipts can promote inventory to a measured status.
+        harnesses.append(parse_harness_topology({**hdata, "continuity_tier": "unmeasured"}, str(hpath)))
 
     referenced_parts: set[str] = set()
     for art in artifacts:
@@ -280,6 +268,7 @@ def load_workspace_manifest(
     snapshot_id = manifest_id(
         {
             "schema": SCHEMA_WORKSPACE_V2,
+            "workspace_id": manifest.get("workspace_id"),
             "boards": {b: artifact_ids[b] for b in sorted(artifact_ids)},
             "catalog_digest": catalog_digest,
             "harnesses": [h.to_dict() for h in harnesses],

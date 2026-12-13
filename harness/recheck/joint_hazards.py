@@ -19,6 +19,9 @@ _RC_JOINT_COMBO_LIMIT = 256
 _RC_JOINT_GLOBAL_CODES = frozenset(
     {
         "CURRENT_CAPACITY_EXCEEDED",
+        "RETURN_CAPACITY_EXCEEDED",
+        "WIRE_RATING_UNKNOWN",
+        "LOGIC_TOLERANCE_UNKNOWN",
         "POWER_SOURCE_CURRENT_INSUFFICIENT",
         "POWER_SOURCE_CONTENTION",
         "MISSING_COMMON_GROUND",
@@ -38,7 +41,8 @@ def _rc_joint_y_hazard_findings(
     """Simulate Y-branch ends together over a bounded Cartesian product instead of one branch at a time."""
     by_end: dict[str, list[TargetSpec]] = {}
     for t in order.targets:
-        by_end.setdefault(t.end_id, []).append(t)
+        if t.requirement == "required":
+            by_end.setdefault(t.end_id, []).append(t)
     if len(by_end) <= 1:
         return []
     groups = list(by_end.values())

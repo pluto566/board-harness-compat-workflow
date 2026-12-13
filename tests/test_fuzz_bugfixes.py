@@ -67,6 +67,7 @@ def _spec(
         tuple(cavs),
         KeyingSpec(f"{series}-{circuits}", "slot_top", (series,)),
         (mating,),
+        rated_voltage_mv=250000,
         rated_current_ma=rated_ma,
     )
 

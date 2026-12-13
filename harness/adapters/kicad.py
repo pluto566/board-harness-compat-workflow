@@ -8,13 +8,14 @@ from typing import Any
 
 from ..catalog.registry import ConnectorCatalog
 from ..contracts import BoardArtifactV2
-from ..io_utils import ConfirmationRequiredV2, require, sha256_bytes
+from ..io_utils import ConfirmationRequiredV2, ReadOnceStore, require, sha256_bytes
 from .base import (
     ParsedBoardGraph,
     ParsedComponent,
     ParsedPin,
     build_board_artifact,
 )
+from .inputs import input_bytes
 from .kicad_pcb import KiCadPcbFootprint, parse_kicad_pcb
 
 
@@ -98,11 +99,11 @@ class KiCadNetAdapter:
         *,
         board_id: str,
         pcb_path: Path | None = None,
+        store: ReadOnceStore | None = None,
         **_: Any,
     ) -> ParsedBoardGraph:
         net_path = Path(source_path)
-        require(net_path.is_file(), "MISSING_EVIDENCE", str(net_path), "缺少 KiCad 网表文件")
-        raw = net_path.read_bytes()
+        raw = input_bytes(net_path, store, "KiCad 网表文件")
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError as exc:
@@ -206,8 +207,8 @@ class KiCadNetAdapter:
         digests: dict[str, str] = {"kicad_net": sha256_bytes(raw)}
         pcb_footprints: dict[str, KiCadPcbFootprint] = {}
         resolved_pcb = Path(pcb_path) if pcb_path is not None else net_path.with_suffix(".kicad_pcb")
-        if pcb_path is not None or resolved_pcb.is_file():
-            pcb_footprints, pcb_sha = parse_kicad_pcb(resolved_pcb)
+        if pcb_path is not None or (store is None and resolved_pcb.is_file()):
+            pcb_footprints, pcb_sha = parse_kicad_pcb(resolved_pcb, store=store)
             digests["kicad_pcb"] = pcb_sha
 
         components: dict[str, ParsedComponent] = {}

@@ -89,13 +89,14 @@ class CLIMCPIntegrationAndDoctorFallbackTests(unittest.TestCase):
                 "harnesses": ["H01.json"],
             }))
 
-            reg_h, err_h = _mcp_call("register_connector", {
+            header_args = {
                 "part_number": "CUSTOM-UART-4M", "series": "CUART", "gender": "header",
                 "circuits": 4, "pitch_mm": 2.0, "key_feature": "latch_top",
                 "mating_parts": ["CUSTOM-UART-4F"],
                 "views": [{"face": "mating_face", "key_orientation": "latch_top", "cavity_order": ["1", "2", "3", "4"]}],
                 "out_path": str(cat_path), "workspace_path": str(ws_path),
-            })
+            }
+            reg_h, err_h = _mcp_call("register_connector", header_args)
             self.assertFalse(err_h, reg_h)
             self.assertEqual(reg_h["workspace_bound"], "catalog.json")
 
@@ -105,6 +106,7 @@ class CLIMCPIntegrationAndDoctorFallbackTests(unittest.TestCase):
                     "catalog", "add", "--out", str(cat_path),
                     "--part", "CUSTOM-UART-4F", "--series", "CUART", "--gender", "housing",
                     "--circuits", "4", "--pitch-um", "2000", "--key-feature", "latch_top",
+                    "--voltage-mv", "50000", "--current-ma", "1000",
                     "--mating-part", "CUSTOM-UART-4M", "--json",
                 ])
             self.assertEqual(rc_add, EXIT_OK)
@@ -135,10 +137,17 @@ class CLIMCPIntegrationAndDoctorFallbackTests(unittest.TestCase):
                 "movable_ends": ["B"],
                 "allow_repin": True,
             }))
-            rev, rev_err = _mcp_call("review_harness", {
-                "workspace": str(ws_path),
-                "case_path": str(order_path),
+            review_args = {"workspace": str(ws_path), "case_path": str(order_path)}
+            pending, err = _mcp_call("review_harness", review_args)
+            self.assertFalse(err, pending)
+            self.assertEqual(pending["verdict"], "NEEDS_CONFIRMATION")
+            self.assertIn("CONNECTOR_RATING_UNKNOWN", {i["code"] for i in pending["solve_result"]["issues"]})
+            updated, err = _mcp_call("register_connector", {
+                **header_args, "rated_voltage_mv": 50000, "rated_current_ma": 1000,
             })
+            self.assertFalse(err, updated)
+            self.assertTrue(updated["updated_existing"])
+            rev, rev_err = _mcp_call("review_harness", review_args)
             self.assertFalse(rev_err, rev)
             self.assertEqual(rev["verdict"], "PASS", rev)
             self.assertTrue(rev["recheck_proof"]["passed"])

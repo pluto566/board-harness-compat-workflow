@@ -84,7 +84,7 @@ def validate_lock_payload(value: Any, source: str) -> tuple[dict[str, Any] | Non
             "row": row,
         }, None
     # kind == "signal"
-    allowed = {"kind", "signals", "nets"}
+    allowed = {"kind", "signals", "nets", "end_id", "connector_ref"}
     extra = set(value) - allowed
     if extra:
         return None, IssueV2("DRAFT_SCHEMA", source, f"signal 锁禁止混写其他字段: {sorted(extra)}")
@@ -97,8 +97,16 @@ def validate_lock_payload(value: Any, source: str) -> tuple[dict[str, Any] | Non
         or not all(isinstance(s, str) and s.strip() for s in (*sigs, *nets))
     ):
         return None, IssueV2("LOCK_SIGNAL", source, "signal 锁需要非空 signals 或 nets")
+    scope = {}
+    for name in ("end_id", "connector_ref"):
+        raw = value.get(name)
+        if raw is not None:
+            if not isinstance(raw, str) or not raw.strip():
+                return None, IssueV2("LOCK_SIGNAL", source, f"{name} 必须是非空字符串")
+            scope[name] = raw.strip().upper() if name == "end_id" else raw.strip()
     return {
         "kind": "signal",
+        **scope,
         "signals": sorted({s.strip().upper() for s in sigs}),
         "nets": sorted({n.strip() for n in nets}),
     }, None

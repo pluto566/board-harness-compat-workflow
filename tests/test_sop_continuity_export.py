@@ -221,6 +221,8 @@ def _simulate_js_export(
         "measurement_id": template["measurement_id"],
         "harness_id": template["harness_id"],
         "snapshot_id": template["snapshot_id"],
+        "binding_sha256": template["binding_sha256"],
+        "topology_sha256": template["topology_sha256"],
         "order_id": template["order_id"],
         "verdict": template["verdict"],
         "measured_at": measured_at,

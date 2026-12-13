@@ -58,6 +58,7 @@ def make_spec(
     return ConnectorSpec(
         part, "FuzzMfg", series, gender, mount, 2500, 1, circuits, cavs,
         KeyingSpec(f"{series}-{circuits}", "slot_top", (series,)), (mating,), rated_current_ma=rated_ma,
+        rated_voltage_mv=250000,
     )
 
 

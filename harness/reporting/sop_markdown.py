@@ -117,7 +117,8 @@ def render_rework_sop_md(
         tp = w["twisted_pair_group"] if w["twisted_pair_group"] != "-" else (f"SHIELD:{w['shield_of']}" if w["shield_of"] != "-" else "-")
         lines.append(
             f"| `{_md_esc(w['conductor_id'])}` | {w['topology']} | {_md_esc(w['wire_color'])} "
-            f"| {w['awg']} AWG | {w['rated_current_ma']} | {w['length_mm']} | {_md_esc(tp)} | `{_md_esc(w['terminals_after'])}` |"
+            f"| {w['awg']} AWG | {w['rated_current_ma'] if w['rated_current_ma'] is not None else '待确认'} "
+            f"| {w['length_mm']} | {_md_esc(tp)} | `{_md_esc(w['terminals_after'])}` |"
         )
     lines.append("")
     if recrimp_summary.get("enabled"):
@@ -235,8 +236,9 @@ def render_rework_sop_md(
     lines.append("")
     lines.append("| 序号 | 导线 | 线色 | A 端孔位 | B/分支端孔位 | 信号提示 | 实测阻值 (mΩ) | 判定 (PASS/FAIL) |")
     lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
-    for idx, chk in enumerate(receipt["expected_checks"], start=1):
-        branch_note = " (Y分支)" if chk["is_branch_splice"] else ""
+    branches = {c["conductor_id"] for c in receipt["expected_checks"] if c["is_branch_splice"]}
+    for idx, chk in enumerate(receipt["pairs"], start=1):
+        branch_note = " (Y分支)" if chk["conductor_id"] in branches else ""
         lines.append(
             f"| {idx} | `{chk['conductor_id']}`{branch_note} | {_md_esc(chk['wire_color'] or '-')} "
             f"| `{chk['end_a']}:{chk['cavity_a']}` | `{chk['end_b']}:{chk['cavity_b']}` "

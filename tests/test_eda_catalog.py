@@ -327,7 +327,9 @@ class WorkspaceAndTracerTests(unittest.TestCase):
 
         # Continuity receipt import: partial -> measured -> faulty
         ws = res3.workspace
+        from harness.evidence.continuity import receipt_identity
         partial_receipt = {
+            **receipt_identity(ws, ws.get_harness("H01"), "bench-test"),
             "schema": "continuity-receipt/1",
             "measurement_id": "M-01",
             "harness_id": "H01",

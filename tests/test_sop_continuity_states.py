@@ -173,7 +173,9 @@ class SopContinuityStatusParityTests(unittest.TestCase):
             trust_verified=ws_base.trust_verified,
         )
         tpl = build_continuity_receipt_template(ws_base, ord1, res1)
-        ws_h02_measured = import_continuity_receipt(ws_two, _simulate_js_export({**tpl, "harness_id": "H02"}))
+        from harness.evidence.continuity import receipt_identity
+        second = {**tpl, **receipt_identity(ws_two, h02, ord1.order_id)}
+        ws_h02_measured = import_continuity_receipt(ws_two, _simulate_js_export(second))
 
         self.assertEqual(workspace_continuity_status(ws_h02_measured, "H02"), "measured")
         self._assert_state_parity(ws_h02_measured, ord1, res1, None, "H01", "unmeasured", "badge-warn", "b-warn")

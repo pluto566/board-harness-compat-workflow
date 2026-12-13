@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..contracts import SolveResultV2, WorkOrderV2, WorkspaceEvidenceV2
+from ..evidence.continuity import receipt_identity
 from .sop_planner import _select_topologies
 
 
@@ -70,7 +71,7 @@ def build_continuity_receipt_template(
         "operator": "",
         "instrument": "",
         "max_resistance_mohm": 500,
-        "all_passed": False,
+        **(receipt_identity(workspace, target_topo, order.order_id) if target_topo else {}),
         "open_faults": [],
         "short_faults": [],
         "source": "bench_continuity_receipt_template",

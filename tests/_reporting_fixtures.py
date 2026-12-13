@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from harness.io_utils import json_bytes, sha256_bytes
 from harness.contracts import (
     ACTION_TIER_REPIN_SINGLE_END,
     CandidateWiringV2,
@@ -119,8 +120,8 @@ def _make_eda_repin_artifacts():
         passed=True,
         snapshot_id=ws.snapshot_id,
         verdict="REPIN",
-        candidate_sha256="a" * 64,
-        candidate_bytes=512,
+        candidate_sha256=sha256_bytes(json_bytes(cand.to_dict())),
+        candidate_bytes=len(json_bytes(cand.to_dict())),
         merged_net_count=4,
         s0_findings_count=0,
         s1_findings_count=0,

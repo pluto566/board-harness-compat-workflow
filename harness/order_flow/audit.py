@@ -12,6 +12,7 @@ from ..io_utils import IssueV2
 from .end_resolver import build_target_specs_from_extracted, resolve_draft_end_context
 from .extractor_llm import build_extraction_system_prompt, extract_with_provider
 from .extractor_rule import _FILLER_PAT, extract_rules_v2
+from .grounding import mismatched_claims
 from .lexical_guard import (
     _INJECTION_PAT,
     _NEG_OR_COND_PAT,
@@ -25,6 +26,7 @@ from .lexical_guard import (
     span_hits_question,
 )
 from .lock_resolver import resolve_visual_lock, validate_lock_payload
+from .order_input import UNCERTAINTY_CODES
 from .state import apply_operations_to_state, draft_to_state
 from .vocabulary import (
     DRAFT_TOP_KEYS,
@@ -363,9 +365,7 @@ def audit_draft_v2(
                             break
             if not deduped:
                 kept_uncertainties.append(u)
-                mapped_code = "VIEW_UNRESOLVED" if reason_code == "MISSING_VIEW_FRAME" else (
-                    "SYMMETRIC_CONNECTOR" if reason_code == "SYMMETRIC_CONNECTOR" else "DRAFT_UNCERTAIN"
-                )
+                mapped_code = UNCERTAINTY_CODES.get(reason_code, "DRAFT_UNCERTAIN")
                 findings.append(AuditFinding(
                     mapped_code, "ERROR", str(u["field"]), u["turn"], u["quote"], spans[0], u.get("detail") or "请确认该项要求。",
                 ))
@@ -393,13 +393,18 @@ def audit_draft_v2(
             elif entity_re.search(stripped):
                 findings.append(AuditFinding("UNCOVERED_ENTITY", "ERROR", "order", turn_idx, stripped, (rs, re_pos), "原文中提及板卡、线束或孔位实体但未被草稿提取，请核对"))
 
-    # 7. Check whether model generalized beyond rule extractor.
+    # 7. Compare grounded values even for saved drafts and repair callbacks.
     used_gen = False
     passed = not any(f.severity == "ERROR" for f in findings)
-    if rule_comparison and passed:
+    if passed:
         rule_draft = extract_rules_v2(turns, workspace)
-        if rule_draft["uncertainties"]:
-            used_gen = True
+        for field, claim in mismatched_claims(cleaned, rule_draft, vocab, end_ctx):
+            findings.append(AuditFinding(
+                "CONFLICTING_CLAIMS", "ERROR", field, claim["turn"], claim["quote"], None,
+                "原文与规范化约束不一致，或引文未明确授权该操作，请核对字段值。",
+            ))
+        passed = not any(f.severity == "ERROR" for f in findings)
+        used_gen = passed and rule_comparison and bool(rule_draft["uncertainties"])
 
     return AuditReport(
         passed=passed,

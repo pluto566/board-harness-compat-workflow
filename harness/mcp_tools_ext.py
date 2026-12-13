@@ -3,20 +3,24 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from .adapters.jlceda_export import LcedaExportError, export_jlceda_project
-from .contracts import SCHEMA_CANDIDATE_WIRING_V2, SCHEMA_HARNESS_INVENTORY_V2, FleetCoverResultV2, SolveResultV2, WorkOrderV2, WorkspaceEvidenceV2
+from .contracts import FleetCoverResultV2, RecheckProofV2, SolveResultV2, WorkOrderV2, WorkspaceEvidenceV2
 from .evidence import continuity as _continuity_mod
-from .evidence import parse_harness_topology, workspace_continuity_status
-from .io_utils import ConfirmationRequiredV2, atomic_write_json, require, strict_json_object
-from .order_flow import DialogSessionV2, DialogV2Error, PatchOp, WhatIfScenario, build_work_order_v2, render_confirmation_table
+from .evidence import workspace_continuity_status
+from .io_utils import ConfirmationRequiredV2, atomic_write_json
+from .order_flow import DialogSessionV2, DialogV2Error, PatchOp, WhatIfScenario, render_confirmation_table
+from .order_flow.dialog_store import DialogProofError
 from .recheck import RecheckErrorV2
-from .reporting import export_review_bundle, render_compat_matrix_md, render_stock_recommendation_md
-from .solver import compute_compat_matrix, solve_fleet_cover
-from .cli.common import _compute_order_matrix_cells, _default_connector_refs, _load_order_for_review, _load_workspace_source, solve_and_recheck
+from .reporting import render_compat_matrix_md, render_stock_recommendation_md
+from .solver import solve_fleet_cover
+from .cli.cmd_dialog import _confirm_with_report
+from .cli.cmd_matrix import check_required_pairs, prepare_order_scope, scoped_matrix
+from .cli.common import (
+    _default_connector_refs, _load_order_for_review, _load_workspace_source, solve_and_recheck,
+)
 from .mcp_tools import (
     _REVIEW_PROPS, InvalidToolParamsError, ToolExecutionError, _build_review_namespace,
     _opt_bool, _opt_str, _req_str, _resolve_input_path, validate_output_dir,
@@ -77,16 +81,26 @@ def _parse_pairs_arg(raw: Any, workspace: WorkspaceEvidenceV2, default_order: Wo
     return [(h, d) for h in hosts for d in daughters]
 
 
-def _load_optional_order(args: dict[str, Any], error_code: str) -> tuple[WorkspaceEvidenceV2, WorkOrderV2 | None]:
+def _load_optional_order(args: dict[str, Any], error_code: str) -> tuple[
+    WorkspaceEvidenceV2 | None, WorkOrderV2 | None, SolveResultV2 | None, RecheckProofV2 | None, dict | None,
+]:
     ns = _build_review_namespace(args)
     try:
         workspace, default_order = _load_workspace_source(ns)
-        order, _ = _load_order_for_review(ns, workspace, default_order) if (ns.case or ns.order or default_order) else (None, None)
+        order, result, proof, pending = prepare_order_scope(ns, workspace, default_order, _opt_str_list(args, "harnesses"))
     except ConfirmationRequiredV2 as exc:
-        raise ToolExecutionError(error_code, f"证据或工单需要人工确认：{exc}") from exc
+        return None, None, None, None, {
+            "verdict": "NEEDS_CONFIRMATION", "issues": [i.to_dict() for i in exc.issues],
+            "summary_markdown": f"证据或工单需要人工确认。{exc}",
+        }
     except (FileNotFoundError, KeyError, ValueError, TypeError) as exc:
         raise ToolExecutionError(error_code, str(exc)) from exc
-    return workspace, order
+    if pending:
+        return workspace, None, None, None, {
+            "verdict": "NEEDS_CONFIRMATION", "snapshot_id": workspace.snapshot_id,
+            "checklist": pending.to_dict(), "summary_markdown": pending.render_markdown(),
+        }
+    return workspace, order, result, proof, None
 
 
 def _parse_patch_ops(raw_patches: Any, *, field_name: str = "patches") -> tuple[PatchOp, ...]:
@@ -111,21 +125,6 @@ def _parse_patch_ops(raw_patches: Any, *, field_name: str = "patches") -> tuple[
     return tuple(ops)
 
 
-def _apply_candidate_fallback(workspace: WorkspaceEvidenceV2, candidate: dict[str, Any], *, source: str) -> WorkspaceEvidenceV2:
-    require(candidate.get("schema") == SCHEMA_CANDIDATE_WIRING_V2, "CANDIDATE_SCHEMA", f"{source}#schema", f"需要 {SCHEMA_CANDIDATE_WIRING_V2}")
-    require(candidate.get("snapshot_id") == workspace.snapshot_id, "SNAPSHOT_MISMATCH", f"{source}#snapshot_id", "候选线序快照与工作区不一致")
-    hid = str(candidate.get("harness_id") or "")
-    inv_map = workspace.inventory_map()
-    require(hid in inv_map, "UNKNOWN_INVENTORY", f"{source}#harness_id", f"工作区不存在线束 {hid!r}")
-    topo_raw = candidate.get("topology")
-    require(isinstance(topo_raw, dict), "CANDIDATE_SCHEMA", f"{source}#topology", "缺少 topology 对象")
-    assert isinstance(topo_raw, dict)
-    orig = inv_map[hid]
-    parsed = parse_harness_topology({"schema": SCHEMA_HARNESS_INVENTORY_V2, **topo_raw, "harness_id": hid}, source)
-    rebuilt = replace(parsed, source=source, continuity_tier="unmeasured", stock_qty=orig.stock_qty, unit_cost_cents=orig.unit_cost_cents)
-    return replace(workspace, inventory=tuple(rebuilt if h.harness_id == hid else h for h in workspace.inventory))
-
-
 def _resolve_connector_args(
     args: dict[str, Any], workspace: WorkspaceEvidenceV2, order: WorkOrderV2 | None
 ) -> tuple[str, str, str, str]:
@@ -140,7 +139,10 @@ def _resolve_connector_args(
 
 def tool_compat_matrix(args: dict[str, Any]) -> dict[str, Any]:
     """Compute multi-version board-harness compatibility and S0/S1/S2 mismating hazard matrix."""
-    workspace, order = _load_optional_order(args, "MATRIX_INPUT_ERROR")
+    workspace, order, result, proof, pending = _load_optional_order(args, "MATRIX_INPUT_ERROR")
+    if pending:
+        return {**pending, "cells": [], "cell_count": 0}
+    assert workspace is not None
     h_conn, t_conn, h_end, t_end = _resolve_connector_args(args, workspace, order)
     repin = _opt_bool(args, "repin", False)
     req_pairs = [(t.host_board_id or order.host_board_id, t.board_id) for t in order.targets if t.requirement == "required"] if order else None
@@ -149,9 +151,10 @@ def tool_compat_matrix(args: dict[str, Any]) -> dict[str, Any]:
         host_connector_ref=h_conn, host_end_id=h_end, targets=(), protected_signals=workspace.protected_signals,
     )
     try:
-        cells = compute_compat_matrix(
-            workspace, host_boards=_opt_str_list(args, "hosts"), target_boards=_opt_str_list(args, "targets"),
-            harnesses=_opt_str_list(args, "harnesses"), required_pairs=req_pairs,
+        cells = scoped_matrix(
+            workspace, order, result, host_boards=_opt_str_list(args, "hosts"), target_boards=_opt_str_list(args, "targets"),
+            harnesses=(order.candidate_harnesses or None) if order else _opt_str_list(args, "harnesses"),
+            required_pairs=req_pairs,
             host_connector_ref=h_conn, target_connector_ref=t_conn, host_end_id=h_end, target_end_id=t_end,
             repin_order_template=repin_tpl if repin else None,
         )
@@ -162,14 +165,16 @@ def tool_compat_matrix(args: dict[str, Any]) -> dict[str, Any]:
         order_id="matrix-audit", host_board_id=cells[0].host_board_id if cells else workspace.boards[0].board_id,
         host_connector_ref=h_conn, host_end_id=h_end, targets=(), title="全量板卡兼容与跨版本误插危害矩阵",
     )
-    ph_res = SolveResultV2(
-        verdict="PASS" if any(c.after_compatible for c in cells) else "UNSAT",
+    ph_res = result or SolveResultV2(
+        verdict="NEEDS_CONFIRMATION",
         snapshot_id=workspace.snapshot_id, order_id=ph_order.order_id, matrix=cells,
     )
-    md_text = render_compat_matrix_md(workspace, ph_order, ph_res, None, cells)
+    md_text = render_compat_matrix_md(workspace, ph_order, ph_res, proof, cells)
     has_sev = lambda c, s: (c.before_hazard and c.before_hazard.max_severity == s) or (c.after_hazard and c.after_hazard.max_severity == s)
     return {
         "snapshot_id": workspace.snapshot_id, "evidence_tier": workspace.evidence_tier, "cell_count": len(cells),
+        "verdict": result.verdict if result else None,
+        "compatible_cell_count": sum(c.after_compatible is True for c in cells),
         "s0_count": sum(1 for c in cells if has_sev(c, "S0")),
         "s1_count": sum(1 for c in cells if has_sev(c, "S1")),
         "s2_count": sum(1 for c in cells if has_sev(c, "S2")),
@@ -179,13 +184,18 @@ def tool_compat_matrix(args: dict[str, Any]) -> dict[str, Any]:
 
 def tool_fleet_cover(args: dict[str, Any]) -> dict[str, Any]:
     """Solve exact minimum-SKU / minimum-cost harness family Set Cover."""
-    workspace, order = _load_optional_order(args, "FLEET_INPUT_ERROR")
+    workspace, order, result, proof, pending = _load_optional_order(args, "FLEET_INPUT_ERROR")
+    if pending:
+        return {**pending, "feasible": None, "fleet_cover": {"feasible": None, "selected_harnesses": []}}
+    assert workspace is not None
     h_conn, t_conn, h_end, t_end = _resolve_connector_args(args, workspace, order)
     avoid_s0 = _opt_bool(args, "avoid_s0_mismating", False)
     pairs = _parse_pairs_arg(args.get("pairs"), workspace, order)
     try:
+        check_required_pairs(order, pairs)
         cover: FleetCoverResultV2 = solve_fleet_cover(
-            workspace, pairs, candidate_harnesses=_opt_str_list(args, "harnesses"), avoid_s0_mismating=avoid_s0,
+            workspace, pairs, avoid_s0_mismating=avoid_s0,
+            candidate_harnesses=(order.candidate_harnesses or None) if order else _opt_str_list(args, "harnesses"),
             host_connector_ref=h_conn, target_connector_ref=t_conn, host_end_id=h_end, target_end_id=t_end,
         )
     except (KeyError, ValueError) as exc:
@@ -195,14 +205,15 @@ def tool_fleet_cover(args: dict[str, Any]) -> dict[str, Any]:
         order_id="fleet-cover", host_board_id=pairs[0][0] if pairs else workspace.boards[0].board_id,
         host_connector_ref=h_conn, targets=(), title="多版本最小 SKU 线束族 Set Cover",
     )
-    ph_res = SolveResultV2(
+    ph_res = result or SolveResultV2(
         verdict="PASS" if cover.feasible else "UNSAT",
         snapshot_id=workspace.snapshot_id, order_id=ph_order.order_id, reason=cover.reason,
     )
-    md_text = render_stock_recommendation_md(workspace, ph_order, ph_res, None, fleet_cover=cover)
+    md_text = render_stock_recommendation_md(workspace, ph_order, ph_res, proof, fleet_cover=cover)
     return {
         "snapshot_id": workspace.snapshot_id, "evidence_tier": workspace.evidence_tier,
         "avoid_s0_mismating": avoid_s0, "feasible": cover.feasible,
+        "verdict": result.verdict if result else None,
         "fleet_cover": cover.to_dict(), "summary_markdown": md_text,
     }
 
@@ -272,19 +283,13 @@ def tool_dialog_step(args: dict[str, Any]) -> dict[str, Any]:
         approve_digest = _req_str(args, "approve_digest")
         report_dir_raw = _opt_str(args, "report_dir")
         report_dir = validate_output_dir(report_dir_raw) if report_dir_raw else None
-        rev_dir, rec = session.confirm(order_id, from_rev, workspace, approve_digest=approve_digest, solve_fn=solve_and_recheck)
-        rp = rec.get("recheck_proof")
-        if not isinstance(rp, dict) or not rp.get("passed"):
-            raise ToolExecutionError("RECHECK_FAILED", "独立复核未通过，拒绝确认放行", extra={"record": rec})
-        bundle_summary = None
-        if report_dir is not None and rec.get("work_order") is not None:
-            order_obj, _ = build_work_order_v2(rec["constraints_state"], workspace, order_id=order_id)
-            if order_obj is not None:
-                s_res, r_proof = solve_and_recheck(workspace, order_obj, report_dir)
-                if not r_proof.passed:
-                    raise ToolExecutionError("RECHECK_FAILED", f"审阅包导出复核失败: {r_proof.detail}")
-                bundle_summary = export_review_bundle(report_dir, workspace, order_obj, s_res, r_proof, _compute_order_matrix_cells(workspace, order_obj, s_res))
+        rev_dir, rec, bundle_summary = _confirm_with_report(
+            session, order_id, from_rev, workspace, report_dir=report_dir,
+            approve_digest=approve_digest, solve_fn=solve_and_recheck,
+        )
         return {"action": "confirm", "revision_dir": str(rev_dir), "verdict": rec.get("verdict"), "record": rec, "report_bundle": bundle_summary}
+    except DialogProofError as exc:
+        raise ToolExecutionError("RECHECK_FAILED", str(exc)) from exc
     except (DialogV2Error, RecheckErrorV2, ConfirmationRequiredV2, ValueError, FileNotFoundError) as exc:
         raise ToolExecutionError("DIALOG_ERROR", str(exc)) from exc
 
@@ -312,16 +317,15 @@ def tool_import_continuity(args: dict[str, Any]) -> dict[str, Any]:
 
     ns = _build_review_namespace(args)
     try:
-        workspace, _ = _load_workspace_source(ns)
-        if cand_resolved is not None:
-            cand_data = strict_json_object(Path(cand_resolved).read_bytes(), str(cand_resolved))
-            apply_fn = getattr(_continuity_mod, "apply_candidate_to_workspace", None)
-            workspace = (
-                apply_fn(workspace, cand_data, source=str(cand_resolved))
-                if callable(apply_fn)
-                else _apply_candidate_fallback(workspace, cand_data, source=str(cand_resolved))
-            )
-        updated = _continuity_mod.import_continuity_receipt(workspace, receipt_p)
+        workspace, default_order = _load_workspace_source(ns)
+        if ns.case or ns.order:
+            default_order, _ = _load_order_for_review(ns, workspace, default_order)
+            if not default_order:
+                raise ToolExecutionError("ORDER_PENDING", "原工单尚未确认")
+        updated = _continuity_mod.import_continuity_receipt(
+            workspace, receipt_p, candidate=Path(cand_resolved) if cand_resolved else None,
+            expected_order_id=default_order.order_id if default_order else None,
+        )
     except ConfirmationRequiredV2 as exc:
         code = exc.issues[0].code if exc.issues else "CONTINUITY_IMPORT_ERROR"
         raise ToolExecutionError(code, str(exc), extra={"issues": [i.to_dict() for i in exc.issues]}) from exc
@@ -331,6 +335,7 @@ def tool_import_continuity(args: dict[str, Any]) -> dict[str, Any]:
     latest = updated.continuity_measurements[-1]
     new_status = workspace_continuity_status(updated, latest.harness_id)
     payload: dict[str, Any] = {
+        **_continuity_mod.receipt_record_fields(latest),
         "imported": True, "candidate_applied": cand_resolved is not None, "snapshot_id": updated.snapshot_id,
         "harness_id": latest.harness_id, "measurement_id": latest.measurement_id, "all_passed": latest.all_passed,
         "continuity_status": new_status, "workspace_continuity_status": workspace_continuity_status(updated),
@@ -401,7 +406,7 @@ EXT_TOOL_DEFINITIONS: list[dict[str, Any]] = [
     _tool_def("import_continuity", "导入台架通断实测回执（continuity-receipt/1），支持传入 REPIN candidate-wiring/2 升级改后拓扑为 measured。", _RW_IDEMP_ANN, {
         "receipt_path": {"type": "string", "description": "continuity-receipt/1 JSON 路径"},
         "candidate_path": {"type": "string", "description": "可选 REPIN 候选线序 candidate-wiring/2 JSON 路径"},
-        "out_path": {"type": "string", "description": "可选写出更新后工作区 JSON 路径"},
+        "out_path": {"type": "string", "description": "可选写出通断回执导入报告 JSON 路径"},
         **_REVIEW_PROPS,
     }, required=["receipt_path"]),
     _tool_def("export_jlceda", "调用无头嘉立创 EDA Pro 导出工程（.epro2/.eprj3）为 export.json 与 Protel2 网表（out_dir 须通过写保护校验）。", _RW_IDEMP_ANN, {

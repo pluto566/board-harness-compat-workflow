@@ -181,6 +181,12 @@ class WorkOrderV2(_ContractBase):
         _check_non_empty_str("host_board_id", self.host_board_id)
         _check_non_empty_str("host_connector_ref", self.host_connector_ref)
         _check_non_empty_str("host_end_id", self.host_end_id)
+        for flag in (
+            "allow_add_wire", "allow_park_wire", "allow_fix_miswired_protected",
+            "allow_rehouse", "allow_adapter",
+        ):
+            if type(getattr(self, flag)) is not bool:
+                raise ValueError(f"{flag} 必须是布尔值")
         _check_choice(
             "inventory_mode",
             self.inventory_mode,

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..contracts import RecheckProofV2, SolveResultV2, WorkOrderV2, WorkspaceEvidenceV2
+from ..evidence.continuity import topology_continuity_status, workspace_continuity_status
 from ..providers import (
     CassetteCache,
     ExtractionProvider,
@@ -49,7 +50,7 @@ _NO_HAZARD_RE = re.compile(r"(?:无安全风险|无烧板风险|无隐患|绝对
 
 @dataclass(frozen=True)
 class ExplanationResult:
-    """Grounded engineering explanation outcome with explicit verification & fallback trace."""
+    """Only model references are verified. Delivered engineering text is deterministic."""
 
     text: str
     mode: str  # "deterministic" | "llm_verified" | "deterministic_fallback"
@@ -80,11 +81,20 @@ def render_engineering_summary(
         if (recheck_proof is not None and recheck_proof.passed)
         else ("失败 (FAILED)" if recheck_proof is not None else "未执行")
     )
-    continuity_str = "measured" if workspace.continuity_measurements else "unmeasured"
+    verified_unsat = bool(recheck_proof and recheck_proof.passed and recheck_proof.infeasibility_verified)
+    if solve_result.verdict == "UNSAT" and not verified_unsat:
+        recheck_str = "尚未独立证明无解，请核对约束与求解范围。"
+    sol = solve_result.primary_solution
+    if sol is not None:
+        continuity_str = topology_continuity_status(workspace, sol.candidate.topology)
+    elif len(order.candidate_harnesses) == 1 and order.candidate_harnesses[0] in workspace.inventory_map():
+        continuity_str = workspace_continuity_status(workspace, order.candidate_harnesses[0])
+    else:
+        continuity_str = "unmeasured"
     lines = [
         f"# 线束兼容审查工程摘要 — {order.order_id}",
         "",
-        f"- **最终判定**: `{solve_result.verdict}`",
+        f"- **求解器判定**: `{solve_result.verdict}`",
         f"- **独立复核**: {recheck_str}",
         *(
             [
@@ -115,7 +125,6 @@ def render_engineering_summary(
                 lock_parts.append(f"信号锁 {list(lk.signals)}{list(lk.nets)}")
         lines.append("- **锁定约束**: " + "；".join(lock_parts))
 
-    sol = solve_result.primary_solution
     if solve_result.verdict in ("PASS", "REPIN") and sol is not None:
         lines.extend([
             "",
@@ -140,7 +149,7 @@ def render_engineering_summary(
         cert = solve_result.unsat_certificate
         lines.extend([
             "",
-            "## 无解诊断 (UNSAT)",
+            "## 已独立证明无解 (UNSAT)" if verified_unsat else "## 求解器冲突诊断（未独立证明无解）",
             f"- **冲突阶段**: `{cert.stage}`",
             f"- **根因说明**: {cert.reason}",
         ])
@@ -204,14 +213,23 @@ def verify_explanation_grounding(
     solve_result: SolveResultV2,
     recheck_proof: RecheckProofV2 | None = None,
 ) -> tuple[bool, list[str], dict[str, Any]]:
-    """Deterministically verify that Explain-Only LLM output matches verified proofs 100%."""
+    """Check structured references and reject obvious contradictions in non-authoritative prose."""
     failures: list[str] = []
     checks: dict[str, Any] = {}
 
     required_keys = set(EXPLANATION_JSON_SCHEMA["required"])
     if not isinstance(llm_payload, dict) or set(llm_payload) != required_keys:
         return False, ["INVALID_EXPLANATION_SCHEMA"], {"schema_ok": False}
-    checks["schema_ok"] = True
+    if not isinstance(llm_payload["summary"], str) or not llm_payload["summary"].strip() or any(
+        not isinstance(llm_payload[key], list) or any(not isinstance(s, str) or not s.strip() for s in llm_payload[key])
+        for key in ("key_points", "referenced_cavities", "referenced_conductors")
+    ):
+        return False, ["INVALID_EXPLANATION_SCHEMA"], {"schema_ok": False}
+    checks.update(schema_ok=True, verification_scope="structured_references_only", prose_verified=False)
+    if (not recheck_proof or not recheck_proof.passed or recheck_proof.verdict != solve_result.verdict
+            or recheck_proof.snapshot_id != workspace.snapshot_id or solve_result.snapshot_id != workspace.snapshot_id
+            or solve_result.order_id != order.order_id):
+        failures.append("MISSING_OR_MISMATCHED_RECHECK")
 
     actual_verdict = solve_result.verdict
     sol = solve_result.primary_solution
@@ -221,9 +239,9 @@ def verify_explanation_grounding(
     ref_verdict = llm_payload["referenced_verdict"]
     prose = llm_payload["summary"] + "\n" + "\n".join(llm_payload["key_points"])
     verdict_ok = ref_verdict == actual_verdict
-    if actual_verdict == "UNSAT" and (_PASS_CLAIM_RE.search(prose) or _REPIN_CLAIM_RE.search(prose)):
+    if actual_verdict != "PASS" and _PASS_CLAIM_RE.search(prose):
         verdict_ok = False
-    if actual_verdict == "NEEDS_CONFIRMATION" and (_PASS_CLAIM_RE.search(prose) or _REPIN_CLAIM_RE.search(prose)):
+    if actual_verdict != "REPIN" and _REPIN_CLAIM_RE.search(prose):
         verdict_ok = False
     if actual_verdict in ("PASS", "REPIN") and _UNSAT_CLAIM_RE.search(prose):
         verdict_ok = False
@@ -233,16 +251,11 @@ def verify_explanation_grounding(
 
     # 2. Moved terminals consistency (structured + explicit numbers in prose).
     ref_moved = llm_payload["referenced_moved_terminals"]
-    moved_ok = ref_moved == actual_moved
+    moved_ok = type(ref_moved) is type(actual_moved) and ref_moved == actual_moved
     if actual_moved is not None:
         for m in _MOVED_NUM_RE.finditer(prose):
             mentioned = int(m.group(1))
-            # Allow mentioning max_moved or relaxation move count only if exact move count also matches;
-            # reject if the primary moved count differs from all verified counts.
-            allowed_counts = {actual_moved}
-            if order.max_moved is not None:
-                allowed_counts.add(order.max_moved)
-            if mentioned not in allowed_counts:
+            if mentioned != actual_moved:
                 moved_ok = False
                 break
     checks["moved_terminals_consistent"] = moved_ok
@@ -340,8 +353,8 @@ def explain_with_llm(
             checks=checks,
             provider_response=resp,
         )
-    points = "\n".join(f"- {pt}" for pt in resp.parsed_json["key_points"])
-    rendered = f"### 工程解释（已通过确定性证明核验）\n\n{resp.parsed_json['summary']}\n\n{points}".strip()
+    # Keep the legacy mode as a reference-check result only. Never deliver free prose as proof.
+    rendered = fallback_text + "\n\n模型的结构化引用已核对。上面的工程结论和动作由程序按复核结果生成。"
     return ExplanationResult(
         text=rendered,
         mode="llm_verified",

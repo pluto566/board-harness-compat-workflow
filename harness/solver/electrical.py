@@ -8,7 +8,6 @@ from dataclasses import replace
 
 from ..contracts import (
     BoardConnectorV2,
-    CavitySpec,
     CompatibilityFinding,
     ConnectorSpec,
     HarnessTopologyV2,
@@ -52,115 +51,114 @@ def evaluate_assembly_rules(
     """
     findings: list[CompatibilityFinding] = []
     end_to_conn: dict[str, BoardConnectorV2] = {host_end_id: host_connector, **target_connectors}
-    cav_specs_by_end: dict[str, dict[str, CavitySpec]] = {}
+    current_limits: dict[str, dict[str, int]] = {}
+    ends = harness.end_map()
     for eid, bconn in end_to_conn.items():
         spec = catalog.get(bconn.part_number)
-        cav_specs_by_end[eid] = spec.cavity_map() if spec is not None else {}
+        end = ends.get(eid)
+        housing = catalog.get(end.housing_part) if end else None
+        limits: dict[str, int] = {}
+        for part in (spec, housing):
+            if part is None or part.rated_current_ma is None:
+                continue
+            for cavity in part.cavities:
+                if cavity.rated_current_ma is not None:
+                    cid = cavity.cavity_id
+                    limits[cid] = min(limits.get(cid, part.rated_current_ma),
+                                      part.rated_current_ma, cavity.rated_current_ma)
+        current_limits[eid] = limits
+        for cond in harness.conductors:
+            for term in cond.terminals_on_end(eid):
+                if term.parked or not term.crimp_part:
+                    continue
+                if any(p and p.terminal_parts and term.crimp_part not in p.terminal_parts for p in (housing, spec)):
+                    findings.append(CompatibilityFinding(
+                        "S3", "CRIMP_PART_MISMATCH", f"{eid}:{term.cavity_id} 端子 {term.crimp_part} 不在允许清单",
+                        board_id=bconn.board_id, connector_ref=bconn.connector_ref,
+                        cavity_ids=(term.cavity_id,), conductor_ids=(cond.conductor_id,),
+                    ))
 
     merged = merge_assembly_nets(host_connector, target_connectors, harness, host_end_id)
     harness_has_twisted_pairs = any(c.twisted_pair_group is not None for c in harness.conductors)
 
-    # Key: (isolation_domain, voltage_bucket)
-    rail_carry_ma: dict[tuple[str, int], int] = defaultdict(int)
-    rail_source_ma: dict[tuple[str, int], int] = defaultdict(int)
-    rail_source_known: dict[tuple[str, int], bool] = defaultdict(bool)
-    rail_sink_ma: dict[tuple[str, int], int] = defaultdict(int)
-    rail_conductors: dict[tuple[str, int], list[str]] = defaultdict(list)
-    rail_wired: set[tuple[str, int]] = set()
-    active_signal_domains: set[str] = set()
-    connected_gnd_domains: set[str] = set()
-
+    # Each supply net is independent, even when another net has the same voltage.
+    # Common returns carry the sum of the loads in their isolation domain.
+    returns: dict[str, int] = defaultdict(int)
+    unverified_returns: dict[str, list[str]] = defaultdict(list)
+    loads: dict[str, int] = defaultdict(int)
+    grounded: set[tuple[str, str, str]] = set()
+    active: set[tuple[str, str, str]] = set()
+    owners = {id(pin): (c.board_id, c.connector_ref) for c in end_to_conn.values() for pin in c.pins}
     for comp in merged.components:
         net_findings = evaluate_net_compatibility(
-            _dedup_identical_board_pins(comp.pins),
-            conductors=comp.bridging_conductors,
-            board_id=board_id,
+            _dedup_identical_board_pins(comp.pins), conductors=comp.conductors, board_id=board_id,
         )
         findings.extend(net_findings)
-        if net_findings:
+        if net_findings or comp.root not in merged.wired_roots:
+            continue
+        pins = [p for p in comp.pins if not _is_nc(p)]
+        if not pins:
+            continue
+        proto, dom = _norm_protocol(pins[0]), pins[0].electrical.isolation_domain
+        endpoints = {(*owners[id(p)], dom) for p in pins}
+        if proto not in ("GND", "SHIELD"):
+            active.update(endpoints)
+        if proto not in ("PWR", "GND"):
+            continue
+        carry = sum(_conductor_carry_ma(c, current_limits) for c in comp.bridging_conductors)
+        missing = tuple(c.conductor_id for c in comp.bridging_conductors if c.rated_current_ma is None)
+        if proto == "GND":
+            if (host_connector.board_id, host_connector.connector_ref, dom) in endpoints:
+                grounded.update(endpoints)
+                returns[dom] += carry
+                unverified_returns[dom].extend(missing)
             continue
 
-        active_here = [p for p in comp.pins if not _is_nc(p)]
-        if not active_here:
-            continue
-        proto0 = _norm_protocol(active_here[0])
-        dom0 = active_here[0].electrical.isolation_domain
-        if proto0 == "GND":
-            connected_gnd_domains.add(dom0)
-        elif proto0 == "PWR":
-            v_nom = next((p.electrical.voltage_nom_mv for p in active_here if p.electrical.voltage_nom_mv is not None), 0)
-            rkey = (dom0, v_nom)
-            rail_wired.add(rkey)
-            active_signal_domains.add(dom0)
-            for cond in comp.bridging_conductors:
-                rail_carry_ma[rkey] += _conductor_carry_ma(cond, cav_specs_by_end)
-                rail_conductors[rkey].append(cond.conductor_id)
-            for pin in active_here:
-                role = _norm_role(pin)
-                if role in ("source", "bidir_pwr") and pin.electrical.current_ma is not None:
-                    rail_source_ma[rkey] += pin.electrical.current_ma
-                    rail_source_known[rkey] = True
-                elif role == "sink" and pin.electrical.current_ma is not None:
-                    rail_sink_ma[rkey] += pin.electrical.current_ma
-        elif proto0 not in ("SHIELD", "NC"):
-            active_signal_domains.add(dom0)
+        demand = sum(p.electrical.current_ma or 0 for p in pins if _norm_role(p) == "sink")
+        loads[dom] += demand
+        sources = [p.electrical.current_ma for p in pins if _norm_role(p) in ("source", "bidir_pwr")
+                   and p.electrical.current_ma is not None]
+        cids = tuple(c.conductor_id for c in comp.bridging_conductors)
+        if demand and missing:
+            findings.append(CompatibilityFinding(
+                "S1", "WIRE_RATING_UNKNOWN", f"电源轨 {dom}/{pins[0].net_name} 缺少导线额定电流 {missing}",
+                board_id=board_id, conductor_ids=missing,
+            ))
+        elif demand > carry:
+            findings.append(CompatibilityFinding(
+                "S1", "CURRENT_CAPACITY_EXCEEDED",
+                f"电源轨 {dom}/{pins[0].net_name} 需求 {demand} mA 超过线束及端子载流上限 {carry} mA",
+                board_id=board_id, conductor_ids=cids,
+            ))
+        if sources and demand > sum(sources):
+            findings.append(CompatibilityFinding(
+                "S1", "POWER_SOURCE_CURRENT_INSUFFICIENT",
+                f"电源轨 {dom}/{pins[0].net_name} 需求 {demand} mA 超过供电能力 {sum(sources)} mA",
+                board_id=board_id, conductor_ids=cids,
+            ))
 
-    # Accumulate unwired target power sink pins not pulled into any wired component.
-    seen_unwired_sinks: set[tuple[str, str, str, str]] = set()
-    for t_conn in target_connectors.values():
-        for tp in t_conn.pins:
-            if _norm_protocol(tp) == "PWR" and _norm_role(tp) == "sink" and tp.electrical.current_ma is not None:
-                pnode = ("PIN", tp.board_id, tp.connector_ref, tp.cavity_id)
-                if pnode not in seen_unwired_sinks and merged.uf.find(pnode) not in merged.wired_roots:
-                    seen_unwired_sinks.add(pnode)
-                    rkey = (tp.electrical.isolation_domain, tp.electrical.voltage_nom_mv or 0)
-                    rail_sink_ma[rkey] += tp.electrical.current_ma
-
-    # 1. Parallel power current sharing checks.
-    for rkey, sink_ma in sorted(rail_sink_ma.items()):
-        if sink_ma <= 0:
-            continue
-        dom, v_nom = rkey
-        carry = rail_carry_ma.get(rkey, 0)
-        if carry < sink_ma:
-            findings.append(
-                CompatibilityFinding(
-                    severity="S1",
-                    code="CURRENT_CAPACITY_EXCEEDED",
-                    message=f"电源轨 {dom}/{v_nom}mV 总需求电流 {sink_ma} mA 超过并联线束/端子载流上限 {carry} mA",
-                    board_id=board_id,
-                    conductor_ids=tuple(rail_conductors.get(rkey, ())),
-                )
-            )
-        if rail_source_known.get(rkey, False) and rail_source_ma[rkey] < sink_ma:
-            findings.append(
-                CompatibilityFinding(
-                    severity="S1",
-                    code="POWER_SOURCE_CURRENT_INSUFFICIENT",
-                    message=f"电源轨 {dom}/{v_nom}mV 总需求电流 {sink_ma} mA 超过供电端输出能力 {rail_source_ma[rkey]} mA",
-                    board_id=board_id,
-                    conductor_ids=tuple(rail_conductors.get(rkey, ())),
-                )
-            )
-
-    # 2. Missing common ground per active isolation domain (when both sides expose GND in that domain).
-    host_gnd_domains = {p.electrical.isolation_domain for p in host_connector.pins if _norm_protocol(p) == "GND"}
-    target_gnd_domains = {
-        p.electrical.isolation_domain
-        for t_conn in target_connectors.values()
-        for p in t_conn.pins
-        if _norm_protocol(p) == "GND"
-    }
-    for dom in sorted(active_signal_domains):
-        if dom in host_gnd_domains and dom in target_gnd_domains and dom not in connected_gnd_domains:
-            findings.append(
-                CompatibilityFinding(
-                    severity="S1",
-                    code="MISSING_COMMON_GROUND",
-                    message=f"隔离域 {dom} 存在有效信号连接但缺少共地回路(GND)",
-                    board_id=board_id,
-                )
-            )
+    host_domains = {p.electrical.isolation_domain for p in host_connector.pins if _norm_protocol(p) == "GND"}
+    for conn in target_connectors.values():
+        target_domains = {p.electrical.isolation_domain for p in conn.pins if _norm_protocol(p) == "GND"}
+        for dom in sorted(host_domains & target_domains):
+            endpoint = (conn.board_id, conn.connector_ref, dom)
+            if endpoint in active and endpoint not in grounded:
+                findings.append(CompatibilityFinding(
+                    "S1", "MISSING_COMMON_GROUND",
+                    f"{conn.board_id}.{conn.connector_ref} 隔离域 {dom} 的有效信号或供电缺少共地回路",
+                    board_id=conn.board_id, connector_ref=conn.connector_ref,
+                ))
+    for dom, cap in sorted(returns.items()):
+        if loads[dom] and unverified_returns[dom]:
+            findings.append(CompatibilityFinding(
+                "S1", "WIRE_RATING_UNKNOWN", f"隔离域 {dom} 缺少回流线额定电流 {unverified_returns[dom]}",
+                board_id=board_id, conductor_ids=tuple(unverified_returns[dom]),
+            ))
+        elif loads[dom] > cap:
+            findings.append(CompatibilityFinding(
+                "S1", "RETURN_CAPACITY_EXCEEDED", f"隔离域 {dom} 回流 {loads[dom]} mA 超过地线容量 {cap} mA",
+                board_id=board_id,
+            ))
 
     # 3. Differential pair twisted-pair consistency.
     for (b_id, c_ref, dp_id), items in sorted(merged.diff_pair_wires.items()):
@@ -180,44 +178,26 @@ def evaluate_assembly_rules(
                 )
             )
 
-    # 4. Unwired matched signal pins & completely unwired power rails present on both ends.
-    seen_unwired_pins: set[tuple[str, str, str, str]] = set()
+    # A target signal or supply input remains required even if no compatible
+    # host pin exists. Parking is not permission to drop those functions.
     for t_conn in target_connectors.values():
         for tp in t_conn.pins:
             pnode = ("PIN", tp.board_id, tp.connector_ref, tp.cavity_id)
-            if _is_nc(tp) or pnode in seen_unwired_pins or merged.uf.find(pnode) in merged.wired_roots:
+            if _is_nc(tp) or merged.uf.find(pnode) in merged.wired_roots:
                 continue
-            seen_unwired_pins.add(pnode)
-            t_proto = _norm_protocol(tp)
-            if t_proto in ("GND", "SHIELD"):
+            proto = _norm_protocol(tp)
+            if proto in ("GND", "SHIELD"):
                 continue
-            if t_proto == "PWR":
-                rkey = (tp.electrical.isolation_domain, tp.electrical.voltage_nom_mv or 0)
-                if rkey not in rail_wired and any(pins_compatible(hp, tp)[0] for hp in host_connector.pins):
-                    findings.append(
-                        CompatibilityFinding(
-                            severity="S2",
-                            code="UNWIRED_POWER_RAIL",
-                            message=f"板端 {t_conn.board_id}.{t_conn.connector_ref} 电源轨 {tp.net_name} 未连通任何供电导线",
-                            board_id=t_conn.board_id,
-                            connector_ref=t_conn.connector_ref,
-                            cavity_ids=(tp.cavity_id,),
-                            net_names=(tp.net_name,),
-                        )
-                    )
+            if proto == "PWR" and _norm_role(tp) != "sink" and not any(
+                pins_compatible(hp, tp)[0] for hp in host_connector.pins
+            ):
                 continue
-            if any(pins_compatible(hp, tp)[0] for hp in host_connector.pins):
-                findings.append(
-                    CompatibilityFinding(
-                        severity="S2",
-                        code="UNWIRED_SIGNAL_PIN",
-                        message=f"板端 {t_conn.board_id}.{t_conn.connector_ref} 有效信号脚 {tp.cavity_id} ({tp.net_name}) 未连接",
-                        board_id=t_conn.board_id,
-                        connector_ref=t_conn.connector_ref,
-                        cavity_ids=(tp.cavity_id,),
-                        net_names=(tp.net_name,),
-                    )
-                )
+            findings.append(CompatibilityFinding(
+                "S2", "UNWIRED_POWER_RAIL" if proto == "PWR" else "UNWIRED_SIGNAL_PIN",
+                f"板端 {t_conn.board_id}.{t_conn.connector_ref} 有效脚 {tp.cavity_id} ({tp.net_name}) 未连接",
+                board_id=t_conn.board_id, connector_ref=t_conn.connector_ref,
+                cavity_ids=(tp.cavity_id,), net_names=(tp.net_name,),
+            ))
 
     return tuple(findings)
 
@@ -375,7 +355,10 @@ def evaluate_wiring_hazards(
 
     from .joint_hazards import _joint_y_branch_hazard_findings, _with_joint_hazard_findings
 
-    joint_findings = _joint_y_branch_hazard_findings(workspace, order, harness, slots)
+    joint_slots = slots if targets is not None else [
+        slot for slot, target in zip(slots, order.targets) if target.requirement == "required"
+    ]
+    joint_findings = _joint_y_branch_hazard_findings(workspace, order, harness, joint_slots)
     if joint_findings:
         assessments = [_with_joint_hazard_findings(a, joint_findings) for a in assessments]
     return tuple(assessments)

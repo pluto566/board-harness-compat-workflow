@@ -117,10 +117,8 @@ def _pin_voltage_bounds(pin: BoardPinV2) -> tuple[int | None, int | None]:
 
 
 def _pin_max_drive_mv(pin: BoardPinV2) -> int | None:
-    e = pin.electrical
-    if e.voltage_max_mv is not None:
-        return e.voltage_max_mv
-    return e.voltage_nom_mv
+    lo, hi = _pin_voltage_bounds(pin)
+    return max((v for v in (lo, hi, pin.electrical.voltage_nom_mv) if v is not None), key=abs, default=None)
 
 
 def _is_driver(pin: BoardPinV2) -> bool:

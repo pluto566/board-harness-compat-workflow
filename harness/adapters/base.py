@@ -66,7 +66,7 @@ class ParsedComponent:
     dnp: bool = False
     add_into_bom: bool = True
     layer: str = "top"
-    rotation_deg: int = 0
+    rotation_deg: int | float = 0
     x_um: int = 0
     y_um: int = 0
     pins: tuple[ParsedPin, ...] = ()
@@ -214,6 +214,11 @@ def build_board_artifact(
     board_connectors: list[BoardConnectorV2] = []
     for item in discovered:
         comp = graph.components[item.designator]
+        if comp.rotation_deg % 90:
+            raise ConfirmationRequiredV2(
+                "CONNECTOR_ROTATION", f"{graph.board_id}.{item.designator}",
+                f"连接器 {item.designator} 旋转 {comp.rotation_deg}°，暂不能核验非直角焊盘几何，请核对。",
+            )
         spec = item.catalog_spec
         pad_to_cavity = {c.default_pad: c.cavity_id for c in spec.cavities} if spec else {}
         mech_cavities = {c.cavity_id for c in spec.cavities if c.mechanical_only} if spec else set()
@@ -254,7 +259,12 @@ def build_board_artifact(
                 no_connected=pin.no_connected,
                 override=override,
             )
-            if trace_fn is not None and not pin.no_connected and net_name != "NC":
+            if pin.no_connected and (electrical.protocol.upper() != "NC" or electrical.role.lower() != "nc"):
+                raise ConfirmationRequiredV2(
+                    "ENDPOINT_NET", f"{graph.board_id}.{item.designator}.{cavity_id}",
+                    f"引脚实际未连接，不能沿用针表角色 {electrical.protocol}/{electrical.role}",
+                )
+            if trace_fn is not None and not pin.no_connected:
                 device_pins, series_comps = trace_fn(graph, item.designator, pin.pin_number)
             else:
                 peers = graph.nets.get(net_name, ())
@@ -268,7 +278,6 @@ def build_board_artifact(
                 role_keys = (f"{item.designator}.{cavity_id}", f"{item.designator}.{pin.pin_number}")
                 if (
                     exp_net
-                    and net_name != "NC"
                     and exp_net != net_name
                     and not (_GND_NET_RE.match(str(exp_net)) and _GND_NET_RE.match(net_name))
                     and any(key in roles["by_pin"] for key in role_keys)
@@ -279,7 +288,7 @@ def build_board_artifact(
                         f"针表声明网络 {exp_net} 与 EDA 网表 {net_name} 冲突",
                     )
                 exp_dev = override.get("expected_device_pin")
-                if exp_dev and device_pins and exp_dev not in device_pins:
+                if exp_dev and exp_dev not in device_pins:
                     raise ConfirmationRequiredV2(
                         "TOPOLOGY_CONFLICT",
                         f"{graph.board_id}.{item.designator}.{cavity_id}",
@@ -340,6 +349,11 @@ def build_board_artifact(
     artifact_id = manifest_id(
         {
             "board_id": graph.board_id,
+            "family": family or graph.board_id,
+            "role": role,
+            "revision": revision,
+            "selected_connectors": sorted(selected_connectors) if selected_connectors is not None else None,
+            "project_identity": dict(identity_sorted),
             "source_adapter": graph.source_adapter,
             "evidence_tier": graph.evidence_tier,
             "digests": dict(digests_sorted),

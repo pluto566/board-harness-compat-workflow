@@ -15,11 +15,12 @@ from typing import Any
 from ..adapters.jlceda_export import LcedaExportError
 from ..adapters.parsers import parse_role_table
 from ..evidence import init_workspace_scaffold, load_workspace_manifest, parse_board_spec, validate_safe_output_dir
+from ..evidence.role_checks import _is_row_pending
 from ..evidence.role_confirm import confirm_board_roles
-from ..evidence.role_confirm_io import load_confirmations_file
+from ..evidence.role_confirm_io import load_confirmations_file, validate_confirmation_binding
 from ..evidence.role_inherit import ROLE_CSV_COLUMNS, apply_role_inheritance, roles_csv_text
 from ..io_utils import (
-    ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json, directory_lock, manifest_id, strict_json_loads,
+    ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json, directory_lock, manifest_id,
     strict_json_object,
 )
 from ..reporting import export_review_bundle
@@ -28,8 +29,6 @@ from ..solver import diff_board_revisions, finalize_board_diff_report
 from .common import EXIT_ERROR, EXIT_NEEDS_CONFIRMATION, VERDICT_EXIT_CODES, _compute_order_matrix_cells, _emit_error, _emit_json, solve_and_recheck
 from .quickstart_sources import prepare_board_source
 
-_UNCONFIRMED_STATUSES: frozenset[str] = frozenset({"TODO", "SUGGESTED_CONFIRM"})
-_REQUIRED_ROLE_COLS: tuple[str, ...] = ("protocol", "role", "voltage_nom_mv", "max_tolerant_mv", "current_ma")
 _WORKSPACE_ID_PREFIX = "diff-epro2-"
 
 
@@ -40,7 +39,7 @@ def register_quickstart_subparser(sub: argparse._SubParsersAction[argparse.Argum
     p.add_argument("--old", required=True, help="旧版目标板输入路径或 <board_id>=<path>[:pcb_name]")
     p.add_argument("--new", required=True, help="新版目标板输入路径或 <board_id>=<path>[:pcb_name]")
     p.add_argument("--out-dir", required=True, help="输出根目录（受写保护校验，工程变更后在 revisions/ 生成新审查）")
-    p.add_argument("--confirmations", default=None, help="角色确认清单 JSON（role-confirmations/1 或确认条目数组）")
+    p.add_argument("--confirmations", default=None, help="当前工作区导出的 role-confirmations/1 JSON（含 workspace_id）")
     p.add_argument(
         "--inherit-old-roles", default=None, metavar="CSV",
         help="上一版已确认角色表 CSV：先安全继承给 old 板，old 板就绪后按 new_target_conn -> old_target_conn 映射继承给 new 板（统计为本次调用实际继承行数）",
@@ -96,15 +95,6 @@ def _resolve_board_input(raw_spec: str, role_fallback: str, used_ids: set[str]) 
         rest, pcb_name = cand_path, cand_pcb
     src_path = Path(rest)
     return _derive_board_id(src_path, role_fallback, used_ids), src_path, pcb_name
-
-
-def _is_row_pending(row: dict[str, str]) -> bool:
-    status = str(row.get("confirm_status") or "").strip().upper()
-    if status in _UNCONFIRMED_STATUSES or status not in ("CONFIRMED", "AUTO_SAFE", ""):
-        return True
-    if any(str(row.get(col) or "").strip().upper() == "TODO" for col in _REQUIRED_ROLE_COLS):
-        return True
-    return not str(row.get("role") or "").strip()
 
 
 def _roles_csv_path(ws_manifest: Path, board_id: str) -> Path:
@@ -306,22 +296,6 @@ def _prepare_diff_workspace(
     return ws_manifest, None
 
 
-def _apply_diff_confirmations(path: Path, ws_manifest: Path, workspace_id: str, *, require_workspace_id: bool) -> None:
-    text = path.read_text(encoding="utf-8-sig")
-    payload = strict_json_loads(text, str(path))
-    confirmed_workspace = payload.get("workspace_id") if isinstance(payload, dict) else None
-    versioned = isinstance(confirmed_workspace, str) and re.fullmatch(
-        re.escape(_WORKSPACE_ID_PREFIX) + r"[0-9a-f]{64}", confirmed_workspace,
-    )
-    if (require_workspace_id or versioned) and confirmed_workspace != workspace_id:
-        editor = ws_manifest.parent / "roles_editor.html"
-        raise ConfirmationRequiredV2(
-            "STALE_ROLE_CONFIRMATIONS", str(path), f"角色确认清单与本次工程版本不一致，请打开 {editor} 重新核对并导出清单",
-        )
-    confirmations, extra_args = load_confirmations_file(text, source=str(path))
-    confirm_board_roles(confirmations=confirmations, extra_args=extra_args, workspace_path=ws_manifest, bind_workspace=True)
-
-
 def _cmd_diff_epro2(args: argparse.Namespace) -> int:
     out_root = validate_safe_output_dir(args.out_dir)
     with directory_lock(out_root, stale_after_seconds=7200, owner="diff-epro2"):
@@ -349,13 +323,14 @@ def _run_diff_epro2(args: argparse.Namespace, out_root: Path) -> int:
         return _emit_error(str(exc), as_json=as_json, code="LCEDA_EXPORT_ERROR")
 
     workspace_id = _WORKSPACE_ID_PREFIX + manifest_id(versions)
+    if args.confirmations:
+        items, metadata = load_confirmations_file(Path(args.confirmations))
+        validate_confirmation_binding(metadata, workspace_id)
     ws_manifest, init_summary = _prepare_diff_workspace(args, out_root, specs, workspace_id)
     ws_dir = ws_manifest.parent
     revision_out = ws_dir.parent
     if args.confirmations:
-        _apply_diff_confirmations(
-            Path(args.confirmations).expanduser(), ws_manifest, workspace_id, require_workspace_id=revision_out != out_root,
-        )
+        confirm_board_roles(confirmations=items, extra_args=metadata, workspace_path=ws_manifest)
 
     inheritance_report = None
     if args.inherit_old_roles:
@@ -396,16 +371,17 @@ def _run_diff_epro2(args: argparse.Namespace, out_root: Path) -> int:
         host_connector_ref=args.host_conn, old_target_conn=args.old_target_conn, new_target_conn=args.new_target_conn,
     )
     bundle_dir = revision_out / "review_bundle"
-    solve_result, recheck_proof = solve_and_recheck(loaded.workspace, order, candidate_dir=bundle_dir, l3_node_budget=args.l3_node_budget)
+    solve_result, recheck_proof = solve_and_recheck(loaded.workspace, order, l3_node_budget=args.l3_node_budget)
     if not recheck_proof.passed:
         return _emit_error(f"独立复核失败: {recheck_proof.detail}", as_json=as_json, code="RECHECK_FAILED")
+    if solve_result.verdict == "NEEDS_CONFIRMATION":
+        # Preserve this diagnostic without occupying the final report directory.
+        bundle_dir = revision_out / "pending" / manifest_id(solve_result.to_dict())
 
     diff_report = finalize_board_diff_report(loaded.workspace, diff_base, order, solve_result, recheck_proof)
     matrix_cells = _compute_order_matrix_cells(loaded.workspace, order, solve_result)
-    bundle = export_review_bundle(bundle_dir, loaded.workspace, order, solve_result, recheck_proof, matrix_cells=matrix_cells)
+    bundle = export_review_bundle(bundle_dir, loaded.workspace, order, solve_result, recheck_proof, matrix_cells=matrix_cells, diff_report=diff_report)
     diff_json_path, diff_md_path = bundle_dir / "diff_report.json", bundle_dir / "diff_report.md"
-    atomic_write_json(diff_json_path, diff_report)
-    atomic_write_bytes(diff_md_path, (diff_report["summary_markdown"] + "\n").encode("utf-8"))
 
     sol, after_old = solve_result.primary_solution, diff_report.get("after_on_old_target_hazard")
     if as_json:
@@ -419,7 +395,8 @@ def _run_diff_epro2(args: argparse.Namespace, out_root: Path) -> int:
             "moved_terminals": sol.moved_terminals if sol is not None else None,
             "harness_id": sol.harness_id if sol is not None else None,
             "recheck_passed": recheck_proof.passed, "cross_plugging_hazard": after_old,
-            "pending_count": 0, "role_inheritance": inheritance_report,
+            "pending_count": len(solve_result.issues), "issues": [i.to_dict() for i in solve_result.issues],
+            "role_inheritance": inheritance_report,
             "assist_llm_note": assist_llm_note or None,
             "diff_report": diff_report, "review_bundle": bundle,
         })
@@ -428,6 +405,8 @@ def _run_diff_epro2(args: argparse.Namespace, out_root: Path) -> int:
         hid_lbl = sol.harness_id if sol is not None else "-"
         haz_lbl = f"{after_old['max_severity']} (compatible={after_old['compatible']})" if isinstance(after_old, dict) else "-"
         print(f"[{solve_result.verdict}] 线束={hid_lbl} | 动针={moves_lbl} | 独立复核={'PASSED' if recheck_proof.passed else 'FAILED'}")
+        for issue in solve_result.issues:
+            print(f"  [{issue.code}] {issue.source}  {issue.detail}")
         print(f"  改后反插旧板危害 : {haz_lbl}\n  接线对比视图     : {bundle_dir / 'wiring_viewer.html'}")
         print(f"  改针作业 SOP     : {bundle_dir / 'rework_sop.html'}\n  差异报告         : {diff_md_path}")
         if assist_llm_note:

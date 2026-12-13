@@ -95,6 +95,9 @@ def collect_matrix_cells(
     """Return canonical sorted MatrixCellV2 sequence, synthesizing fallback cells if needed."""
     raw_cells: tuple[MatrixCellV2, ...] = tuple(matrix_cells) if matrix_cells else tuple(solve_result.matrix)
     if raw_cells:
+        if recheck_proof and recheck_proof.passed and recheck_proof.matrix_verified:
+            raw_cells = tuple(c.with_hazard_pair(recheck_proof.before_hazards, recheck_proof.after_hazards)
+                              for c in raw_cells)
         return tuple(
             sorted(
                 raw_cells,
@@ -249,7 +252,9 @@ def render_compat_matrix_md(
         "## 1. 审计摘要与危害分级说明",
         "",
         f"- **工单**: `{order.order_id}`" + (f" — {order.title}" if order.title else ""),
-        f"- **主判定**: `{solve_result.verdict}` | **证据等级**: `{workspace.evidence_tier}` | **快照 ID**: `{workspace.snapshot_id}`",
+        *([f"- **主判定**: `{solve_result.verdict}`（按完整工单联合求解，单格结果仅描述对应配对）"]
+          if order.targets else ["- 本次仅统计配对兼容性，未指定工单。"]),
+        f"- **证据等级**: `{workspace.evidence_tier}` | **快照 ID**: `{workspace.snapshot_id}`",
         f"- **独立复核**: `{'PASSED' if (recheck_proof and recheck_proof.passed) else ('FAILED' if recheck_proof else 'NOT_RUN')}`",
         f"- **矩阵覆盖**: 共 `{len(cells)}` 组（必选目标 `{len(req_cells)}` / 非必选或历史版本 `{len(opt_cells)}`）",
         f"- **兼容变化**: Before 兼容 `{before_pass}/{len(cells)}` → After 兼容 `{after_pass}/{len(cells)}`",

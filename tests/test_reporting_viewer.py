@@ -10,6 +10,7 @@ from pathlib import Path
 
 from cases.benchmarks import load_scenario
 from harness.catalog import ConnectorCatalog
+from harness.io_utils import json_bytes, sha256_bytes
 from harness.contracts import (
     ACTION_TIER_REPIN_SINGLE_END,
     CandidateWiringV2,
@@ -112,7 +113,8 @@ class ReportingViewerTests(unittest.TestCase):
                     solutions=(sol,),
                     before_hazards=before_hazards,
                 )
-                proof = RecheckProofV2(True, ws.snapshot_id, "REPIN", merged_net_count=expected_circuits - 1, dual_verified=True)
+                proof = RecheckProofV2(True, ws.snapshot_id, "REPIN", merged_net_count=expected_circuits - 1,
+                                       candidate_sha256=sha256_bytes(json_bytes(sol.candidate.to_dict())), dual_verified=True)
                 payload = build_viewer_payload(ws, order, res, proof)
 
                 # Test mating_face vs wire_side SVG rendering & zero label Y overlap!

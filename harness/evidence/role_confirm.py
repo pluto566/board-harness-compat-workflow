@@ -9,22 +9,19 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from ..adapters.parsers import parse_role_table
+from ..adapters.parsers import EXTRA_ROLE_FIELDS, infer_electrical_attr, parse_role_table
 from ..contracts import SCHEMA_WORKSPACE_V2
 from ..io_utils import ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json, is_exact_int, strict_json_object
-from .role_checks import check_voltage_tolerance
-from .role_confirm_io import load_confirmations_file
-
-_FORBIDDEN_AUTO_KEYS: frozenset[str] = frozenset(
-    {"auto_confirm", "confirm_all", "approve_all", "accept_all", "accept_suggested", "all", "auto", "force_all"}
+from .board_inputs import read_board_inputs
+from .role_checks import (
+    _is_row_pending, _parse_extended_attributes, _parse_opt_int, _row_pending_cols, check_voltage_tolerance,
 )
+from .role_confirm_io import FORBIDDEN_AUTO_KEYS, load_confirmations_file, validate_confirmation_binding
+
 _WILDCARD_WORDS: frozenset[str] = frozenset(
     {"*", "all", "any", "auto", "auto_confirm", "confirm_all", "approve_all", "accept_all", "suggested", "suggested_confirm", "todo", "keep", "default", "wildcard"}
 )
 _WILDCARD_SUBSTRS: tuple[str, ...] = ("*", "?", ",", "..")
-_UNCONFIRMED_STATUSES: frozenset[str] = frozenset({"TODO", "SUGGESTED_CONFIRM"})
-_REQUIRED_NON_TODO_COLS: tuple[str, ...] = ("protocol", "role", "voltage_nom_mv", "max_tolerant_mv", "current_ma")
-
 _SPI_ROLES: frozenset[str] = frozenset(
     {"mosi", "miso", "sclk", "cs", *(f"{b}_{s}" for b in ("mosi", "miso", "sclk", "cs") for s in ("out", "in", "master", "slave"))}
 )
@@ -95,33 +92,11 @@ def _check_no_wildcard(val: str, *, field: str, loc: str) -> str:
     return clean
 
 
-def _parse_opt_int(val: Any, *, field: str, loc: str, allow_negative: bool = False) -> int | None:
-    if val is None or val == "":
-        return None
-    if isinstance(val, str):
-        text = val.strip()
-        if not text:
-            return None
-        if text.upper() == "TODO":
-            raise ConfirmationRequiredV2("INVALID_ATTRIBUTE", loc, f"{field} 不能为 TODO 占位符")
-        try:
-            parsed = int(text)
-        except ValueError as exc:
-            raise ConfirmationRequiredV2("INVALID_ATTRIBUTE", loc, f"{field} 必须为整数，收到 {val!r}") from exc
-    elif is_exact_int(val):
-        parsed = val
-    else:
-        raise ConfirmationRequiredV2("INVALID_ATTRIBUTE", loc, f"{field} 必须为整数，收到 {val!r}")
-    if parsed < 0 and not allow_negative:
-        raise ConfirmationRequiredV2("INVALID_ATTRIBUTE", loc, f"{field} 不能为负数: {parsed}")
-    return parsed
-
-
 def _parse_entry(raw: Any, idx: int, *, default_board_id: str | None, require_board_id: bool) -> dict[str, Any]:
     loc = f"confirmations[{idx}]"
     if not isinstance(raw, Mapping):
         raise ConfirmationRequiredV2("EXPLICIT_CONFIRMATION_REQUIRED", loc, "每条确认项必须为对象")
-    for bad_key in _FORBIDDEN_AUTO_KEYS:
+    for bad_key in FORBIDDEN_AUTO_KEYS:
         if bad_key in raw:
             raise ConfirmationRequiredV2("AUTO_CONFIRM_FORBIDDEN", f"{loc}.{bad_key}", f"禁止批量/自动确认字段 {bad_key!r}，必须逐引脚显式确认")
     if "confirmed" in raw and raw["confirmed"] is not None:
@@ -189,18 +164,8 @@ def _parse_entry(raw: Any, idx: int, *, default_board_id: str | None, require_bo
         "voltage_nom_mv": v_nom, "max_tolerant_mv": v_tol, "current_ma": curr_ma,
         "signal": sig.strip() if isinstance(sig, str) and sig.strip() else None,
         "notes": notes.strip() if isinstance(notes, str) else None,
+        "extended": _parse_extended_attributes(raw, loc),
     }
-
-
-def _row_pending_cols(row: Mapping[str, str]) -> list[str]:
-    return [c for c in _REQUIRED_NON_TODO_COLS if str(row.get(c) or "").strip().upper() == "TODO"]
-
-
-def _is_row_pending(row: Mapping[str, str]) -> bool:
-    status = str(row.get("confirm_status") or "").strip().upper()
-    if status in _UNCONFIRMED_STATUSES or status not in ("CONFIRMED", "AUTO_SAFE", ""):
-        return True
-    return bool(_row_pending_cols(row)) or not str(row.get("role") or "").strip()
 
 
 def _resolve_workspace_file(workspace_path: Path | str) -> Path:
@@ -216,13 +181,18 @@ def _apply_board_confirmations(
 
     reader = csv.DictReader(io.StringIO(src_csv.read_bytes().decode("utf-8-sig"), newline=""))
     fieldnames = [f.strip() for f in (reader.fieldnames or []) if f and f.strip()]
+    if len(fieldnames) != len(set(fieldnames)):
+        raise ConfirmationRequiredV2("ROLES_CSV_SCHEMA", str(src_csv), "角色表包含重复列")
     conn_col = "connector_ref" if "connector_ref" in fieldnames else ("connector" if "connector" in fieldnames else None)
     cav_col = next((c for c in ("cavity", "cavity_id", "pin") if c in fieldnames), None)
     if not conn_col or not cav_col:
         raise ConfirmationRequiredV2("ROLES_CSV_SCHEMA", str(src_csv), "角色表缺少 connector_ref/connector 或 cavity/pin 列")
-    for req_col in ("protocol", "role", "voltage_nom_mv", "max_tolerant_mv", "current_ma", "confirm_status"):
+    for req_col in ("protocol", "role", "voltage_nom_mv", "max_tolerant_mv", "current_ma"):
         if req_col not in fieldnames:
             fieldnames.append(req_col)
+    for col in (*EXTRA_ROLE_FIELDS, "signal", "notes"):
+        if col not in fieldnames and any(col in e["extended"] or e.get(col) is not None for e in entries):
+            fieldnames.append(col)
 
     rows: list[dict[str, str]] = []
     index_by_pin: dict[tuple[str, str], int] = {}
@@ -230,7 +200,10 @@ def _apply_board_confirmations(
         cleaned = {k.strip(): (v.strip() if isinstance(v, str) else "") for k, v in row.items() if k and k.strip()}
         for col in fieldnames:
             cleaned.setdefault(col, "")
-        index_by_pin[(cleaned[conn_col], cleaned[cav_col])] = len(rows)
+        key = (cleaned[conn_col], cleaned[cav_col])
+        if key in index_by_pin:
+            raise ConfirmationRequiredV2("DUPLICATE_ENDPOINT", str(src_csv), f"角色表重复引脚 {key[0]}.{key[1]}")
+        index_by_pin[key] = len(rows)
         rows.append(cleaned)
 
     warnings: list[str] = []
@@ -289,7 +262,16 @@ def _apply_board_confirmations(
             row["notes"] = entry["notes"]
         elif "notes" in fieldnames and "改为 CONFIRMED" in row.get("notes", ""):
             row["notes"] = row["notes"].replace("请核对电平/耐压/电流后改为 CONFIRMED", "已人工显式确认")
-        row["confirm_status"] = "CONFIRMED"
+        row.update(entry["extended"])
+        try:
+            attr = infer_electrical_attr(row.get("net_name", ""), override=row)
+        except ValueError as exc:
+            raise ConfirmationRequiredV2("INVALID_ATTRIBUTE", f"{src_csv}#{key[0]}.{key[1]}", str(exc)) from exc
+        if eff_v_nom is not None and not attr.voltage_min_mv <= eff_v_nom <= attr.voltage_max_mv:
+            raise ConfirmationRequiredV2("INVALID_ATTRIBUTE", f"{src_csv}#{key[0]}.{key[1]}", "标称电压超出声明的电压范围")
+        # Legacy hand-written tables without tracking stay untracked. Never label untouched rows as confirmed.
+        if "confirm_status" in fieldnames:
+            row["confirm_status"] = "CONFIRMED"
 
     buf = io.StringIO(newline="")
     writer = csv.DictWriter(buf, fieldnames=fieldnames, lineterminator="\n")
@@ -333,10 +315,10 @@ def confirm_board_roles(
     merged_extra: dict[str, Any] = dict(extra_args or {})
     if confirmations_file is not None:
         file_items, file_extra = load_confirmations_file(confirmations_file)
+        file_extra.setdefault("workspace_id", None)
+        if "workspace_id" in merged_extra and merged_extra["workspace_id"] != file_extra["workspace_id"]:
+            raise ConfirmationRequiredV2("STALE_ROLE_CONFIRMATIONS", "workspace_id", "确认清单声明的工作区版本不一致")
         merged_extra.update(file_extra)
-    for bad_key in _FORBIDDEN_AUTO_KEYS:
-        if bad_key in merged_extra:
-            raise ConfirmationRequiredV2("AUTO_CONFIRM_FORBIDDEN", bad_key, f"严禁自动/全量确认参数 {bad_key!r}，必须逐引脚提交显式 confirmations 清单")
 
     ws_file = _resolve_workspace_file(workspace_path) if workspace_path else None
     norm_bid = _check_no_wildcard(board_id, field="board_id", loc="board_id") if (board_id and board_id.strip()) else None
@@ -379,26 +361,43 @@ def confirm_board_roles(
             raise ConfirmationRequiredV2("WORKSPACE_SCHEMA", str(ws_file), f"工作区清单格式无效，需要 {SCHEMA_WORKSPACE_V2}")
         board_entries_by_id = {str(b["board_id"]): b for b in ws_doc["boards"] if isinstance(b, dict) and b.get("board_id")}
 
+    validate_confirmation_binding(merged_extra, ws_doc.get("workspace_id") if ws_doc else None)
+
+    if ws_file is not None:
+        for board in board_entries_by_id.values():
+            if "role_source_id" in board:
+                read_board_inputs(ws_file.resolve().parent, board)
+
     grouped: dict[str | None, list[dict[str, Any]]] = {}
     for entry in parsed_entries:
         grouped.setdefault(entry["board_id"], []).append(entry)
-    if validated_out is not None and len(grouped) > 1:
-        raise ConfirmationRequiredV2("INVALID_OUT_DIR", str(out_path), "多板卡批量确认时不能指定单个 out_path")
+    if (validated_out is not None or roles_path is not None) and len(grouped) > 1:
+        raise ConfirmationRequiredV2("INVALID_OUT_DIR", str(out_path or roles_path), "多板卡批量确认时不能指定单个角色表")
 
     planned: list[tuple[str | None, Path, str, dict[str, Any]]] = []
     all_warnings: list[str] = []
     for grp_bid, grp_entries in grouped.items():
         if roles_path is not None:
             src_csv = validated_roles if validated_roles is not None else Path(str(roles_path).strip()).expanduser()
+            if ws_file is not None and "workspace_id" in merged_extra:
+                board = board_entries_by_id.get(grp_bid, {})
+                role_name = board.get("role_table") or board.get("role_table_draft") or f"roles_{grp_bid}.csv"
+                if not board or (ws_file.parent / role_name).resolve() != src_csv.resolve():
+                    raise ConfirmationRequiredV2("STALE_ROLE_CONFIRMATIONS", str(src_csv), "指定角色表与工作区板卡不一致")
             dst_csv = validated_out if validated_out is not None else _validate_target_write_path(src_csv, label="roles_path")
         else:
             assert ws_file is not None and grp_bid is not None
             if grp_bid not in board_entries_by_id:
                 raise ConfirmationRequiredV2("UNKNOWN_BOARD", str(ws_file), f"工作区 {ws_file.name} 不存在板卡 {grp_bid!r}（可选: {sorted(board_entries_by_id)}）")
-            rel_roles = str(board_entries_by_id[grp_bid].get("role_table") or f"roles_{grp_bid}.csv")
+            board = board_entries_by_id[grp_bid]
+            rel_roles = str(board.get("role_table") or board.get("role_table_draft") or f"roles_{grp_bid}.csv")
             src_csv = ws_file.parent / rel_roles
             dst_csv = validated_out if validated_out is not None else _validate_target_write_path(src_csv, label=f"roles_{grp_bid}.csv")
         csv_text, bsummary, warns = _apply_board_confirmations(board_id=grp_bid, src_csv=src_csv, dst_csv=dst_csv, entries=grp_entries)
+        if bsummary["ready"]:
+            parse_role_table(dst_csv, raw=csv_text.encode("utf-8"))
+        if any(plan[1].resolve() == dst_csv.resolve() for plan in planned):
+            raise ConfirmationRequiredV2("ROLES_CSV_SCHEMA", str(dst_csv), "多块板卡不能同时写入同一角色表")
         planned.append((grp_bid, dst_csv, csv_text, bsummary))
         all_warnings.extend(warns)
 
@@ -407,7 +406,6 @@ def confirm_board_roles(
     for grp_bid, dst_csv, csv_text, bsummary in planned:
         atomic_write_bytes(dst_csv, csv_text.encode("utf-8"))
         if bsummary["ready"]:
-            parse_role_table(dst_csv)
             if ws_file is not None and ws_doc is not None and bind_workspace and grp_bid in board_entries_by_id:
                 rel_posix = Path(os.path.relpath(dst_csv.resolve(), ws_file.resolve().parent)).as_posix()
                 board_entries_by_id[grp_bid]["role_table"] = rel_posix

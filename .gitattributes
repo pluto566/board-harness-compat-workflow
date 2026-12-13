@@ -1,5 +1,9 @@
 # 客户端导出及其摘要按原始字节保存。
 /exports/** -text
+# Public provenance includes LF, CRLF and mixed original bytes, including CSV and JSON.
+/evidence/boards/** -text
+/evidence/boards/README.md text eol=lf
+/evidence/boards/s3_rc_gnss_ports/SHA256SUMS text eol=lf
 /fixtures/boards/** -text
 /docs/img/jst-xh-*.png -text
 /runs/** -text

@@ -24,6 +24,7 @@ from harness.contracts import (
 )
 from harness.recheck import RecheckErrorV2, recheck_v2
 from harness.recheck.circuit import _rc_simulate_assembly
+from harness.reporting.matrix_report import collect_matrix_cells
 
 from harness.solver import evaluate_board_pair_hazard, solve_v2
 
@@ -46,7 +47,7 @@ def _spec(
     return ConnectorSpec(
         part, "Generic", series, gender, "tht_vertical" if gender == "header" else "cable_free",
         2500, 1, circuits, tuple(cavs), KeyingSpec(f"{series}-{circuits}", "slot_top", (series,)),
-        (mating,), rated_current_ma=rated_ma,
+        (mating,), rated_current_ma=rated_ma, rated_voltage_mv=250000,
     )
 
 
@@ -168,7 +169,14 @@ class MatrixAndMultiConnectorTests(unittest.TestCase):
 
         # Stripping hazards from matrix cells still resolves J1 and J2 in sequence without hitting J1 twice.
         stripped = tuple(replace(c, before_hazard=None, after_hazard=None) for c in res.matrix)
-        self.assertTrue(recheck_v2(ws, order, res.primary_solution.candidate, replace(res, matrix=stripped)).passed)
+        compact = replace(res, matrix=stripped)
+        proof = recheck_v2(ws, order, res.primary_solution.candidate, compact)
+        self.assertTrue(proof.passed)
+        cells = collect_matrix_cells(ws, order, compact, proof)
+        for cell in cells:
+            original = by_ref[cell.target_connector_ref]
+            self.assertEqual(cell.before_hazard.max_severity, original.before_hazard.max_severity)
+            self.assertEqual(cell.after_hazard.max_severity, original.after_hazard.max_severity)
 
         # Tampering J2 compatibility must fail verification specifically on SUB_DUAL.J2.
         bad_j2 = tuple(
@@ -200,12 +208,14 @@ class MatrixAndMultiConnectorTests(unittest.TestCase):
             (HarnessEndV2("A", "P6", "XH-6", "HY", "J1", 6),
              HarnessEndV2("B1", "P4", "XH-4", "SB_DUAL", "J1", 4),
              HarnessEndV2("B2", "P4", "XH-4", "SB_DUAL", "J2", 4)),
-            (ConductorV2("WP", (TerminalRef("A", "1", "J1"), TerminalRef("B1", "1", "J1"), TerminalRef("B2", "1", "J2"))),
+            (ConductorV2("WP", (TerminalRef("A", "1", "J1"), TerminalRef("B1", "1", "J1"), TerminalRef("B2", "1", "J2")),
+                         rated_current_ma=3000),
              ConductorV2("W1", (TerminalRef("A", "2", "J1"), TerminalRef("B1", "2", "J1"))),
              ConductorV2("W2", (TerminalRef("A", "3", "J1"), TerminalRef("B1", "3", "J1"))),
              ConductorV2("W3", (TerminalRef("A", "4", "J1"), TerminalRef("B2", "2", "J2"))),
              ConductorV2("W4", (TerminalRef("A", "5", "J1"), TerminalRef("B2", "3", "J2"))),
-             ConductorV2("WG", (TerminalRef("A", "6", "J1"), TerminalRef("B1", "4", "J1"), TerminalRef("B2", "4", "J2")))),
+             ConductorV2("WG", (TerminalRef("A", "6", "J1"), TerminalRef("B1", "4", "J1"), TerminalRef("B2", "4", "J2")),
+                         rated_current_ma=3000)),
         )
         ws_y = _ws("snap-y-same", (h_y, sb), (hdr6, hsg6, hdr, hsg), (hy_topo,))
         ord_y = WorkOrderV2(

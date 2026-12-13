@@ -80,9 +80,12 @@ def _rc_simulate_assembly(
     # Build cavity specs lookup and crimp counters.
     end_to_conn: dict[str, BoardConnectorV2] = {host_end_id: host_conn, **target_conns_by_end}
     cav_specs_by_end: dict[str, dict[str, CavitySpec]] = {}
+    contact_limits = {}
     for eid, bconn in end_to_conn.items():
         spec = catalog.get(bconn.part_number)
         cav_specs_by_end[eid] = spec.cavity_map() if spec is not None else {}
+        contact_limits[eid] = [(p.rated_current_ma, p.cavity_map())
+                               for p in (spec, catalog.get(ends[eid].housing_part)) if p is not None]
 
     crimp_counts: dict[tuple[str, str], int] = defaultdict(int)
     for cond in harness.conductors:
@@ -128,6 +131,15 @@ def _rc_simulate_assembly(
             if term.parked or term.end_id not in end_to_conn:
                 continue
             bconn = end_to_conn[term.end_id]
+            if term.crimp_part:
+                for name in (bconn.part_number, ends[term.end_id].housing_part):
+                    part = catalog.get(name)
+                    if part and part.terminal_parts and term.crimp_part not in part.terminal_parts:
+                        findings.append(CompatibilityFinding(
+                            "S3", "CRIMP_PART_MISMATCH", f"复核检出 {term.crimp_part} 与 {name} 端子清单不符",
+                            board_id=bconn.board_id, conductor_ids=(cond.conductor_id,),
+                        ))
+                        break
             cspec = cav_specs_by_end[term.end_id].get(term.cavity_id)
             if cspec is not None:
                 if crimp_counts[(term.end_id, term.cavity_id)] > cspec.max_crimps:
@@ -158,96 +170,105 @@ def _rc_simulate_assembly(
                         (cond.conductor_id, cond.twisted_pair_group)
                     )
 
-    # Audit every merged component containing at least one bridging conductor.
+    # Check local shorts too. Only true cross-connector links may satisfy
+    # a target requirement, contribute current capacity or provide a return.
     merged_count = 0
-    active_sig_domains: set[str] = set()
-    connected_gnd_domains: set[str] = set()
-    rail_carry: dict[tuple[str, int], int] = defaultdict(int)
-    rail_src: dict[tuple[str, int], int] = defaultdict(int)
-    rail_src_known: dict[tuple[str, int], bool] = defaultdict(bool)
-    rail_sink: dict[tuple[str, int], int] = defaultdict(int)
-    rail_wired: set[tuple[str, int]] = set()
     wired_roots: set[Any] = set()
+    ground_roots: dict[str, set[Any]] = defaultdict(set)
+    ground_limits: dict[str, int] = defaultdict(int)
+    ground_missing: dict[str, list[str]] = defaultdict(list)
+    required_ma: dict[str, int] = defaultdict(int)
 
-    comps = uf.components()
-    for root, members in comps.items():
-        comp_conds = [cond_by_node[m] for m in members if m in cond_by_node]
-        if not comp_conds:
+    for root, members in uf.components().items():
+        wires = [cond_by_node[m] for m in members if m in cond_by_node]
+        if not wires:
             continue
         merged_count += 1
-        bridging = [c for c in comp_conds if c.conductor_id in bridging_cond_ids]
-        if not bridging:
+        pins = [pin_by_node[m] for m in members if m in pin_by_node]
+        bridges = [c for c in wires if c.conductor_id in bridging_cond_ids]
+        if not bridges and not any(sum(not t.parked and t.end_id in end_to_conn
+                                       and end_to_conn[t.end_id].pin_by_cavity(t.cavity_id) is not None
+                                       for t in c.terminals) > 1 for c in wires):
             continue
-        comp_pins = [pin_by_node[m] for m in members if m in pin_by_node]
-        # Distinct connector endpoints present in this merged electrical net.
-        if len({(p.board_id, p.connector_ref) for p in comp_pins}) >= 2:
-            wired_roots.add(root)
-            net_findings = _rc_audit_merged_net(comp_pins, bridging, board_id=report_board_id)
-            findings.extend(net_findings)
-            if not net_findings:
-                active_here = [p for p in comp_pins if not _rc_is_nc(p)]
-                if active_here:
-                    proto0 = active_here[0].electrical.protocol.strip().upper()
-                    dom0 = active_here[0].electrical.isolation_domain
-                    if proto0 == "GND":
-                        connected_gnd_domains.add(dom0)
-                    elif proto0 == "PWR":
-                        v_nom = next((p.electrical.voltage_nom_mv for p in active_here if p.electrical.voltage_nom_mv is not None), 0)
-                        rkey = (dom0, v_nom)
-                        rail_wired.add(rkey)
-                        active_sig_domains.add(dom0)
-                        for cond in bridging:
-                            caps = [cond.rated_current_ma]
-                            for term in cond.terminals:
-                                if not term.parked and term.end_id in cav_specs_by_end:
-                                    cs = cav_specs_by_end[term.end_id].get(term.cavity_id)
-                                    if cs is not None:
-                                        caps.append(cs.rated_current_ma)
-                            rail_carry[rkey] += min(caps)
-                        for p in active_here:
-                            r = p.electrical.role.strip().lower()
-                            if r in ("source", "bidir_pwr") and p.electrical.current_ma is not None:
-                                rail_src[rkey] += p.electrical.current_ma
-                                rail_src_known[rkey] = True
-                            elif r == "sink" and p.electrical.current_ma is not None:
-                                rail_sink[rkey] += p.electrical.current_ma
-                    elif proto0 not in ("SHIELD", "NC"):
-                        active_sig_domains.add(dom0)
-
-    # Account for any unconnected target power sink pins not pulled into a wired component.
-    seen_unwired_sinks: set[tuple[str, str, str, str]] = set()
-    for t_conn in target_conns_by_end.values():
-        for tp in t_conn.pins:
-            if tp.electrical.protocol.strip().upper() == "PWR" and tp.electrical.role.strip().lower() == "sink":
-                if tp.electrical.current_ma is not None:
-                    pnode = ("PIN", tp.board_id, tp.connector_ref, tp.cavity_id)
-                    if pnode not in seen_unwired_sinks and uf.find(pnode) not in wired_roots:
-                        seen_unwired_sinks.add(pnode)
-                        rkey = (tp.electrical.isolation_domain, tp.electrical.voltage_nom_mv or 0)
-                        rail_sink[rkey] += tp.electrical.current_ma
-
-    # Assembly-wide current, common-ground, diff-pair, and unwired-signal checks.
-    for rkey, sink_ma in sorted(rail_sink.items()):
-        if sink_ma <= 0:
+        problems = _rc_audit_merged_net(pins, wires, board_id=report_board_id)
+        findings.extend(problems)
+        if not bridges or len({(p.board_id, p.connector_ref) for p in pins}) < 2:
             continue
-        if rail_carry.get(rkey, 0) < sink_ma:
+        wired_roots.add(root)
+        pins = [p for p in pins if not _rc_is_nc(p)]
+        if problems or not pins:
+            continue
+        domain = pins[0].electrical.isolation_domain
+        protocol = pins[0].electrical.protocol.strip().upper()
+        if protocol not in ("PWR", "GND"):
+            continue
+        capacity = 0
+        unrated = []
+        for c in bridges:
+            limit = c.rated_current_ma
+            if limit is None:
+                unrated.append(c.conductor_id)
+                continue
+            for t in c.terminals:
+                if t.parked:
+                    continue
+                for part_limit, contacts in contact_limits.get(t.end_id, ()):
+                    contact = contacts.get(t.cavity_id)
+                    if contact and contact.rated_current_ma is not None and part_limit is not None:
+                        limit = min(limit, part_limit, contact.rated_current_ma)
+            capacity += limit
+        if protocol == "GND":
+            if any(p.board_id == host_board_id and p.connector_ref == host_connector_ref for p in pins):
+                ground_roots[domain].add(root)
+                ground_limits[domain] += capacity
+                ground_missing[domain].extend(unrated)
+            continue
+        demand = 0
+        source_ma = None
+        for pin in pins:
+            e = pin.electrical
+            role = e.role.strip().lower()
+            if role == "sink":
+                demand += e.current_ma or 0
+            elif role in ("source", "bidir_pwr") and e.current_ma is not None:
+                source_ma = (source_ma or 0) + e.current_ma
+        required_ma[domain] += demand
+        if demand and unrated:
+            findings.append(CompatibilityFinding("S1", "WIRE_RATING_UNKNOWN", "复核缺少带载供电线的额定电流",
+                                                 board_id=report_board_id, conductor_ids=tuple(unrated)))
+        elif capacity < demand:
             findings.append(CompatibilityFinding("S1", "CURRENT_CAPACITY_EXCEEDED",
-                                                 f"复核检出电源轨 {rkey} 载流不足: {rail_carry.get(rkey, 0)} < {sink_ma} mA",
-                                                 board_id=report_board_id))
-        if rail_src_known.get(rkey, False) and rail_src[rkey] < sink_ma:
+                                                 f"复核检出供电网络载流不足 {capacity} < {demand} mA", board_id=report_board_id))
+        if source_ma is not None and source_ma < demand:
             findings.append(CompatibilityFinding("S1", "POWER_SOURCE_CURRENT_INSUFFICIENT",
-                                                 f"复核检出电源轨 {rkey} 源端能力不足: {rail_src[rkey]} < {sink_ma} mA",
+                                                 f"复核检出源端能力不足 {source_ma} < {demand} mA", board_id=report_board_id))
+
+    for domain, capacity in ground_limits.items():
+        if required_ma[domain] and ground_missing[domain]:
+            findings.append(CompatibilityFinding("S1", "WIRE_RATING_UNKNOWN", "复核缺少带载回流线的额定电流",
+                                                 board_id=report_board_id, conductor_ids=tuple(ground_missing[domain])))
+        elif required_ma[domain] > capacity:
+            findings.append(CompatibilityFinding("S1", "RETURN_CAPACITY_EXCEEDED",
+                                                 f"复核检出 {domain} 地线载流不足 {capacity} < {required_ma[domain]} mA",
                                                  board_id=report_board_id))
 
-    host_gnd_doms = {p.electrical.isolation_domain for p in host_conn.pins if p.electrical.protocol.strip().upper() == "GND"}
-    tgt_gnd_doms = {
-        p.electrical.isolation_domain for tc in target_conns_by_end.values()
-        for p in tc.pins if p.electrical.protocol.strip().upper() == "GND"
-    }
-    for dom in sorted(active_sig_domains):
-        if dom in host_gnd_doms and dom in tgt_gnd_doms and dom not in connected_gnd_domains:
-            findings.append(CompatibilityFinding("S1", "MISSING_COMMON_GROUND",
-                                                 f"复核检出隔离域 {dom} 缺少共地回路", board_id=report_board_id))
+    host_ground = {p.electrical.isolation_domain for p in host_conn.pins if p.electrical.protocol.strip().upper() == "GND"}
+    for conn in target_conns_by_end.values():
+        live: set[str] = set()
+        refs: dict[str, set[Any]] = defaultdict(set)
+        for pin in conn.pins:
+            root = uf.find(("PIN", pin.board_id, pin.connector_ref, pin.cavity_id))
+            dom = pin.electrical.isolation_domain
+            proto = pin.electrical.protocol.strip().upper()
+            if proto == "GND":
+                refs[dom].add(root)
+            elif proto != "SHIELD" and not _rc_is_nc(pin) and root in wired_roots:
+                live.add(dom)
+        for dom in sorted(host_ground & live & refs.keys()):
+            if refs[dom].isdisjoint(ground_roots[dom]):
+                findings.append(CompatibilityFinding("S1", "MISSING_COMMON_GROUND",
+                                                     f"复核检出 {conn.board_id}.{conn.connector_ref} 的 {dom} 缺少共地回路",
+                                                     board_id=conn.board_id, connector_ref=conn.connector_ref))
 
     for (b_id, c_ref, dp_id), items in sorted(diff_pair_wires.items()):
         if len(items) < 2:
@@ -269,15 +290,15 @@ def _rc_simulate_assembly(
             if proto in ("GND", "SHIELD"):
                 continue
             if proto == "PWR":
-                rkey = (tp.electrical.isolation_domain, tp.electrical.voltage_nom_mv or 0)
-                if rkey not in rail_wired and any(not _rc_audit_merged_net((hp, tp), ()) for hp in host_conn.pins):
+                if tp.electrical.role.strip().lower() == "sink" or any(
+                    not _rc_audit_merged_net((hp, tp), ()) for hp in host_conn.pins
+                ):
                     findings.append(CompatibilityFinding("S2", "UNWIRED_POWER_RAIL",
                                                          f"复核检出电源轨 {tp.net_name} 未连通",
                                                          board_id=t_conn.board_id, cavity_ids=(tp.cavity_id,)))
                 continue
-            if any(not _rc_audit_merged_net((hp, tp), ()) for hp in host_conn.pins):
-                findings.append(CompatibilityFinding("S2", "UNWIRED_SIGNAL_PIN",
-                                                     f"复核检出有效信号脚 {tp.cavity_id} ({tp.net_name}) 未连接",
-                                                     board_id=t_conn.board_id, cavity_ids=(tp.cavity_id,)))
+            findings.append(CompatibilityFinding("S2", "UNWIRED_SIGNAL_PIN",
+                                                 f"复核检出有效信号脚 {tp.cavity_id} ({tp.net_name}) 未连接",
+                                                 board_id=t_conn.board_id, cavity_ids=(tp.cavity_id,)))
 
     return merged_count, findings

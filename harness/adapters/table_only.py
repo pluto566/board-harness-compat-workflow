@@ -17,6 +17,7 @@ from ..contracts import (
     to_plain_data,
 )
 from ..io_utils import (
+    ReadOnceStore,
     manifest_id,
     require,
     sha256_bytes,
@@ -28,10 +29,11 @@ from .base import (
     ParsedPin,
     infer_electrical_attr,
 )
+from .inputs import input_bytes
 
 
-def _read_table_rows(source_path: Path) -> tuple[list[dict[str, Any]], str]:
-    raw = source_path.read_bytes()
+def _read_table_rows(source_path: Path, store: ReadOnceStore | None = None) -> tuple[list[dict[str, Any]], str]:
+    raw = input_bytes(source_path, store, "纯针表文件")
     digest = sha256_bytes(raw)
     if source_path.suffix.lower() == ".json":
         obj = strict_json_object(raw, str(source_path))
@@ -127,11 +129,12 @@ class TableOnlyAdapter:
         family: str = "",
         revision: str = "rev1",
         role: str = "daughter",
+        store: ReadOnceStore | None = None,
+        selected_connectors: set[str] | None = None,
         **_: Any,
     ) -> BoardArtifactV2:
         path = Path(source_path)
-        require(path.is_file(), "MISSING_EVIDENCE", str(path), "缺少纯针表文件")
-        rows, digest = _read_table_rows(path)
+        rows, digest = _read_table_rows(path, store)
 
         by_conn: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for row in rows:
@@ -139,6 +142,8 @@ class TableOnlyAdapter:
             if row_board != board_id:
                 continue
             conn = str(row.get("connector") or row.get("connector_ref") or "J1")
+            if selected_connectors is not None and conn not in selected_connectors:
+                continue
             by_conn[conn].append(row)
 
         require(bool(by_conn), "TABLE_SCHEMA", str(path), f"针表中未找到板卡 {board_id!r} 的记录")
@@ -212,6 +217,10 @@ class TableOnlyAdapter:
         artifact_id = manifest_id(
             {
                 "board_id": board_id,
+                "family": family or board_id,
+                "revision": revision,
+                "role": role,
+                "selected_connectors": sorted(selected_connectors) if selected_connectors is not None else None,
                 "source_adapter": self.adapter_name,
                 "evidence_tier": "table_only",
                 "digests": dict(digests_sorted),

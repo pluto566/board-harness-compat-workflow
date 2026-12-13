@@ -24,7 +24,6 @@ from ..io_utils import ConfirmationRequiredV2, strict_json_object
 from ..order_flow import (
     audit_draft_v2,
     build_clarification_checklist,
-    draft_to_state,
     extract_rules_v2,
 )
 from ..recheck import recheck_v2, write_candidate_v2
@@ -160,6 +159,8 @@ def _load_order_for_review(
     order_file = getattr(args, "order_file", None)
     order_id_override = getattr(args, "order_id", None)
 
+    if sum(arg is not None for arg in (case_path, order_text, order_file)) > 1:
+        raise ValueError("--case、--order、--order-file 只能选择一个工单来源")
     if order_file:
         order_text = Path(order_file).read_text(encoding="utf-8")
 
@@ -170,23 +171,35 @@ def _load_order_for_review(
         if schema is None and "required_boards" in raw and "harness" in raw:
             wo, _ = read_eda_order(raw, str(p))
             return wo, None
-        if schema == "order-draft/2" or "targets" in raw or "candidate_harnesses" in raw:
-            state = draft_to_state(raw)[0] if schema == "order-draft/2" else raw
-            oid = order_id_override or str(raw.get("order_id") or p.stem)
-            wo, checklist, _ = build_clarification_checklist(state, workspace, order_id=oid)
-            if wo is None or not checklist.is_complete:
-                return None, checklist
-            return wo, None
-        raise ValueError(f"无法识别的案例/工单文件格式: {p}")
+        oid = order_id_override or str(raw.get("order_id") or p.stem)
+        if schema == "order-draft/2":
+            turns = raw.pop("turns", None)
+            raw.pop("order_id", None)
+            if not isinstance(turns, list) or not turns or not all(isinstance(t, str) and t.strip() for t in turns):
+                # Keep the user's unresolved questions even when an unauditable draft is rejected.
+                pending = list(raw.get("uncertainties") or ())
+                pending.append({
+                    "field": "turns", "detail": "草稿须随附 turns 原文列表，以重新核对引文、锁孔和权限。",
+                })
+                wo, checklist, _ = build_clarification_checklist({"uncertainties": pending}, workspace, order_id=oid)
+            else:
+                report = audit_draft_v2(raw, turns, workspace, rule_comparison=True)
+                wo, checklist, _ = build_clarification_checklist(
+                    report.draft, workspace, order_id=oid, audit_report=report, raw_text="\n".join(turns),
+                )
+        elif schema == "work-order/2" or (schema is None and ("targets" in raw or "candidate_harnesses" in raw)):
+            wo, checklist, _ = build_clarification_checklist(raw, workspace, order_id=oid)
+        else:
+            raise ValueError(f"无法识别的案例/工单文件格式: {p}")
+        return (wo, None) if wo is not None and checklist.is_complete else (None, checklist)
 
     if order_text and order_text.strip():
         clean = order_text.strip()
         oid = order_id_override or "cli-order"
         raw_draft = extract_rules_v2([clean], workspace)
         audit_rep = audit_draft_v2(raw_draft, [clean], workspace, rule_comparison=False)
-        state, _ = draft_to_state(audit_rep.draft)
         wo, checklist, _ = build_clarification_checklist(
-            state,
+            audit_rep.draft,
             workspace,
             order_id=oid,
             audit_report=audit_rep,

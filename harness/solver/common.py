@@ -28,6 +28,7 @@ from ..contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
+from ..contracts.signal_locks import signal_lock_hits
 from .assembly_check import (
     DEFAULT_MAX_Y_BRANCH_COMBOS,
     YBranchComboLimitExceeded,
@@ -79,14 +80,6 @@ def _pin_matches_signals(pin: BoardPinV2, signals: frozenset[str]) -> bool:
         or (bool(pin.electrical.signal_name) and pin.electrical.signal_name.upper() in upper)
         or pin.electrical.bus_group.upper() in upper
     )
-
-
-def _pin_matches_lock(pin: BoardPinV2, signals: tuple[str, ...], nets: tuple[str, ...]) -> bool:
-    if nets and pin.net_name in nets:
-        return True
-    if signals and _pin_matches_signals(pin, frozenset(signals)):
-        return True
-    return False
 
 
 def _connector_cavities(conn: BoardConnectorV2, catalog: dict[str, ConnectorSpec]) -> tuple[str, ...]:
@@ -142,6 +135,7 @@ def _compatible_across_targets(
 
 
 def _compute_end_locks(
+    workspace: WorkspaceEvidenceV2,
     order: WorkOrderV2,
     harness: HarnessTopologyV2,
     host_conn: BoardConnectorV2,
@@ -176,28 +170,13 @@ def _compute_end_locks(
     for cav in order.empty_locks_for_end(end_id):
         forbidden_dest.add(cav)
 
-    signal_locks = [lk for lk in order.locks if lk.kind == "signal"]
-    if signal_locks:
-        for cond in harness.conductors:
-            hc = host_cav_of.get(cond.conductor_id)
-            hp = host_conn.pin_by_cavity(hc) if hc is not None else None
-            ec = end_cav_of.get(cond.conductor_id)
-            matched = False
-            for lk in signal_locks:
-                if hp is not None and _pin_matches_lock(hp, lk.signals, lk.nets):
-                    matched = True
-                elif ec is not None and not is_host_end:
-                    for tc in target_conns:
-                        tp = tc.pin_by_cavity(ec)
-                        if tp is not None and _pin_matches_lock(tp, lk.signals, lk.nets):
-                            matched = True
-                            break
-                if matched:
-                    break
-            if matched:
-                locked_conds.add(cond.conductor_id)
-                if ec is not None:
-                    forbidden_dest.add(ec)
+    for lock in order.locks:
+        if lock.kind != "signal":
+            continue
+        for cid in signal_lock_hits(workspace, order, harness, lock):
+            locked_conds.add(cid)
+            if cid in end_cav_of:
+                forbidden_dest.add(end_cav_of[cid])
 
     if order.protected_signals:
         host_spec = catalog.get(host_conn.part_number)
@@ -398,6 +377,8 @@ def _make_solution(
     moved_terminals = sum(1 for mv in moves if mv.action == "move")
     verdict = "REPIN" if (moved_terminals > 0 or any(mv.action != "move" for mv in moves)) else "PASS"
     tier = _action_tier_for_solution(stock, moves, is_primary_requested=is_primary_requested)
+    if new_topo.conductors != stock.conductors or new_topo.ends != stock.ends:
+        new_topo = replace(new_topo, continuity_tier="unmeasured")
     cand = CandidateWiringV2(
         snapshot_id=workspace.snapshot_id, harness_id=stock.harness_id,
         topology=new_topo, moves=moves, source_order_id=order.order_id,

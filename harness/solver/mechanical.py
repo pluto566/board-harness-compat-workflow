@@ -21,6 +21,44 @@ def check_mechanical_mating(
     findings: list[CompatibilityFinding] = []
     housing_spec = catalog.get(harness_end.housing_part)
     header_spec = catalog.get(board_connector.part_number)
+    if header_spec is None:
+        findings.append(CompatibilityFinding(
+            "S3", "UNKNOWN_HEADER", f"无法核实板端连接器 {board_connector.part_number} 的配对规格",
+            board_id=board_connector.board_id, connector_ref=board_connector.connector_ref,
+        ))
+    if housing_spec is None:
+        findings.append(CompatibilityFinding(
+            "S3", "UNKNOWN_HOUSING", f"无法核实胶壳 {harness_end.housing_part} 的配对规格",
+            board_id=board_connector.board_id, connector_ref=board_connector.connector_ref,
+        ))
+    if housing_spec and harness_end.circuits and harness_end.circuits != housing_spec.circuits:
+        findings.append(CompatibilityFinding(
+            "S3", "CIRCUIT_COUNT_MISMATCH",
+            f"线束端 {harness_end.end_id} 声明 {harness_end.circuits} 孔，与胶壳 {housing_spec.circuits} 孔不符",
+            board_id=board_connector.board_id, connector_ref=board_connector.connector_ref,
+        ))
+    for part in (housing_spec, header_spec):
+        if part is None:
+            continue
+        unrated = tuple(c.cavity_id for c in part.cavities if not c.mechanical_only and c.rated_current_ma is None)
+        if part.rated_voltage_mv is None or part.rated_current_ma is None or unrated:
+            findings.append(CompatibilityFinding(
+                "S3", "CONNECTOR_RATING_UNKNOWN", f"请补齐 {part.part_number} 的额定电压、额定电流及电气孔位载流资料",
+                board_id=board_connector.board_id, connector_ref=board_connector.connector_ref,
+                cavity_ids=unrated,
+            ))
+        if part.rated_voltage_mv is None:
+            continue
+        for pin in board_connector.pins:
+            e = pin.electrical
+            peak = max(abs(v or 0) for v in (e.voltage_min_mv, e.voltage_nom_mv, e.voltage_max_mv))
+            if peak > part.rated_voltage_mv:
+                findings.append(CompatibilityFinding(
+                    "S1", "CONNECTOR_VOLTAGE_EXCEEDED",
+                    f"{pin.net_name} 电压幅值 {peak} mV 超过 {part.part_number} 额定值 {part.rated_voltage_mv} mV",
+                    board_id=board_connector.board_id, connector_ref=board_connector.connector_ref,
+                    cavity_ids=(pin.cavity_id,), net_names=(pin.net_name,),
+                ))
 
     if housing_spec is not None and header_spec is not None:
         mated = (

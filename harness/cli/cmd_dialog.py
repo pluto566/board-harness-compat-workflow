@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from ..contracts import WorkOrderV2, WorkspaceEvidenceV2
 from ..evidence import validate_safe_output_dir
 from ..io_utils import strict_json_loads
 from ..order_flow import (
     DialogSessionV2,
     PatchOp,
+    SolveCallback,
     WhatIfScenario,
-    build_work_order_v2,
     render_confirmation_table,
 )
 from ..reporting import export_review_bundle
@@ -53,6 +54,31 @@ def _parse_patch_args(raw_patches: Sequence[str] | None) -> tuple[PatchOp, ...]:
                 )
             )
     return tuple(ops)
+
+
+def _confirm_with_report(
+    session: DialogSessionV2, order_id: str, from_rev: str, workspace: WorkspaceEvidenceV2,
+    *, report_dir: str | Path | None, solve_fn: SolveCallback,
+    approve_digest: str | None, approve_fn: Callable[[str, str], bool] | None = None,
+) -> tuple[Path, dict, dict | None]:
+    """Export only the exact order, result and proof accepted by the confirmation gate."""
+    review = None
+
+    def solve_once(ws: WorkspaceEvidenceV2, order: WorkOrderV2, candidate_dir: Path | None):
+        nonlocal review
+        result, proof = solve_fn(ws, order, candidate_dir)
+        review = (order, result, proof)
+        return result, proof
+
+    rev_dir, record = session.confirm(
+        order_id, from_rev, workspace, solve_fn=solve_once, approve_digest=approve_digest, approve_fn=approve_fn,
+    )
+    if not report_dir:
+        return rev_dir, record, None
+    order, result, proof = review
+    cells = _compute_order_matrix_cells(workspace, order, result)
+    bundle = export_review_bundle(report_dir, workspace, order, result, proof, cells)
+    return rev_dir, record, bundle
 
 
 def _cmd_dialog(args: argparse.Namespace) -> int:
@@ -169,21 +195,16 @@ def _cmd_dialog(args: argparse.Namespace) -> int:
         if args.report_dir:
             validate_safe_output_dir(args.report_dir)
 
-        rev_dir, rec = session.confirm(
+        rev_dir, rec, bundle_summary = _confirm_with_report(
+            session,
             args.order_id,
             args.from_rev,
             workspace,
+            report_dir=args.report_dir,
             approve_fn=approve_fn,
             approve_digest=args.approve_digest,
             solve_fn=solve_and_recheck,
         )
-        bundle_summary = None
-        if args.report_dir and rec.get("work_order") is not None:
-            order_obj, _ = build_work_order_v2(rec["constraints_state"], workspace, order_id=args.order_id)
-            if order_obj is not None:
-                s_res, r_proof = solve_and_recheck(workspace, order_obj, Path(args.report_dir))
-                m_cells = _compute_order_matrix_cells(workspace, order_obj, s_res)
-                bundle_summary = export_review_bundle(args.report_dir, workspace, order_obj, s_res, r_proof, m_cells)
 
         if args.json:
             _emit_json({"revision_dir": str(rev_dir), "record": rec, "report_bundle": bundle_summary})

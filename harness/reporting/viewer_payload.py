@@ -10,7 +10,7 @@ from ..contracts import (
     HazardAssessment, MatrixCellV2, RecheckProofV2, SolveResultV2,
     WorkOrderV2, WorkspaceEvidenceV2,
 )
-from ..evidence.continuity import workspace_continuity_status
+from ..evidence.continuity import _conductor_declared_links, topology_continuity_status, topology_digest
 from .matrix_report import collect_matrix_cells
 from .sop_planner import format_mv_as_v, format_um_as_mm, resolve_connector_views
 
@@ -82,53 +82,59 @@ def compute_continuity_status(
     harness_id: str,
     topology: HarnessTopologyV2 | None,
 ) -> tuple[str, dict[str, dict[str, Any]]]:
-    """Compute epistemic continuity tier ('unmeasured'|'partial'|'measured') and per-pair readings."""
-    relevant: list[ContinuityMeasurement] = [
-        m for m in workspace.continuity_measurements if m.harness_id == harness_id
-    ]
-    pair_readings: dict[str, dict[str, Any]] = {}
-    for meas in relevant:
-        for ea, ca, eb, cb, mohm in meas.pairs:
-            rec = {
-                "measurement_id": meas.measurement_id, "measured_at": meas.measured_at,
-                "operator": meas.operator, "instrument": meas.instrument,
-                "resistance_mohm": mohm, "all_passed": meas.all_passed,
-            }
-            pair_readings[f"{ea}:{ca}->{eb}:{cb}"] = rec
-            pair_readings[f"{eb}:{cb}->{ea}:{ca}"] = rec
+    """Use only the last receipt for this exact wiring, never merge unrelated readings."""
+    if topology is None:
+        return "unmeasured", {}
+    digest = topology_digest(topology)
+    tier = topology_continuity_status(workspace, topology)
+    last = next((m for m in reversed(workspace.continuity_measurements)
+                 if m.harness_id == harness_id and m.snapshot_id == workspace.snapshot_id
+                 and m.topology_sha256 == digest), None)
+    if not last:
+        return tier, {}
+    readings = {}
+    declared = _conductor_declared_links(topology)
+    verified = set()
+    for ea, ca, eb, cb, mohm in last.pairs:
+        key = frozenset(((ea, ca), (eb, cb)))
+        if key not in declared:
+            continue
+        if mohm is not None and last.max_resistance_mohm is not None and mohm <= last.max_resistance_mohm:
+            verified.add(key)
+        rec = {
+            "measurement_id": last.measurement_id, "measured_at": last.measured_at,
+            "operator": last.operator, "instrument": last.instrument,
+            "resistance_mohm": mohm, "all_passed": last.all_passed,
+        }
+        readings[f"{ea}:{ca}->{eb}:{cb}"] = readings[f"{eb}:{cb}->{ea}:{ca}"] = rec
+    if tier == "failed" or last.open_faults or last.short_faults:
+        return "failed", readings
+    if declared and verified == set(declared) and last.all_passed:
+        return "measured", readings
+    return "partial", readings
 
-    inv_map = workspace.inventory_map()
-    ws_status = workspace_continuity_status(workspace, harness_id) if harness_id in inv_map else "unmeasured"
-    if ws_status != "unmeasured":
-        return ws_status, pair_readings
 
-    if not relevant:
-        if topology is not None and topology.continuity_tier in ("measured", "lab_measured", "partial", "failed"):
-            tier = "measured" if topology.continuity_tier == "lab_measured" else topology.continuity_tier
-            return tier, pair_readings
-        return "unmeasured", pair_readings
-    if any((not m.all_passed) and (m.open_faults or m.short_faults) for m in relevant):
-        return "failed", pair_readings
-
-    expected_pairs: list[str] = []
-    if topology is not None:
-        for cond in topology.conductors:
-            active = [t for t in cond.terminals if not t.parked]
-            if len(active) >= 2:
-                anchor = active[0]
-                for peer in active[1:]:
-                    expected_pairs.append(f"{anchor.end_id}:{anchor.cavity_id}->{peer.end_id}:{peer.cavity_id}")
-
-    if not expected_pairs:
-        return ("measured" if any(m.all_passed for m in relevant) else "partial"), pair_readings
-    measured_count = sum(
-        1 for k in expected_pairs if k in pair_readings and pair_readings[k]["resistance_mohm"] is not None
-    )
-    if measured_count == 0:
-        return "unmeasured", pair_readings
-    if measured_count >= len(expected_pairs) and any(m.all_passed for m in relevant):
-        return "measured", pair_readings
-    return "partial", pair_readings
+def continuity_summary(workspace, order, result) -> dict[str, Any]:
+    primary = result.primary_solution
+    hid = primary.harness_id if primary else next(iter(order.candidate_harnesses), None)
+    if not hid and workspace.inventory:
+        hid = workspace.inventory[0].harness_id
+    before = workspace.inventory_map().get(hid)
+    after = primary.candidate.topology if primary else before
+    out = {}
+    for label, topo in (("before", before), ("after", after)):
+        status, _ = compute_continuity_status(workspace, hid, topo)
+        digest = topology_digest(topo) if topo else None
+        m = next((x for x in reversed(workspace.continuity_measurements)
+                  if x.harness_id == hid and x.snapshot_id == workspace.snapshot_id
+                  and x.topology_sha256 == digest), None)
+        out[f"{label}_continuity_status"] = status
+        out[f"{label}_continuity_coverage"] = {
+            "verified": m.verified_pairs if m else 0,
+            "expected": len(_conductor_declared_links(topo)) if topo else 0,
+            "topology_sha256": digest,
+        }
+    return {**out, "continuity_status": out["after_continuity_status"]}
 
 
 def _serialize_pin(pin: BoardPinV2, spec: ConnectorSpec | None) -> dict[str, Any]:
@@ -303,7 +309,8 @@ def build_viewer_payload(
             "moves": [m.to_dict() for m in sol.moves],
             "compatible_boards": list(sol.compatible_boards),
             "incompatible_boards": list(sol.incompatible_boards),
-            "dual_verified": recheck_proof.dual_verified if recheck_proof else None,
+            "dual_verified": recheck_proof.dual_verified if recheck_proof and sol is primary else None,
+            "continuity_status": topology_continuity_status(workspace, sol.candidate.topology),
         }
         for sol in solve_result.solutions
     ]
@@ -380,10 +387,11 @@ def build_viewer_payload(
             "snapshot_id": workspace.snapshot_id, "source": workspace.source,
             "scope": workspace.scope, "evidence_tier": workspace.evidence_tier,
             "trust_verified": workspace.trust_verified,
-            "continuity_status": continuity_status, "continuity_pairs": pair_readings,
+            **continuity_summary(workspace, order, solve_result), "continuity_pairs": pair_readings,
         },
         "verdict": solve_result.verdict, "reason": solve_result.reason,
         "solver_level": solve_result.solver_level, "default_mode": default_mode,
+        "optimality_proven": solve_result.optimality_proven, "budget_exhausted": solve_result.budget_exhausted,
         "default_face": "mating_face", "default_target_board": default_target_board,
         "boards": boards_data, "target_boards": target_boards_list,
         "housing_specs": housing_specs, "locks_by_end": locks_by_end,

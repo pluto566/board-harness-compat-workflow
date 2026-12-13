@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 from pathlib import Path
 
-from ..contracts import SolveResultV2, WorkOrderV2, WorkspaceEvidenceV2
+from ..contracts import MatrixCellV2, RecheckProofV2, SolveResultV2, WorkOrderV2, WorkspaceEvidenceV2
 from ..evidence import validate_safe_output_dir
 from ..io_utils import atomic_write_bytes, atomic_write_json
+from ..order_flow import ClarificationChecklist
 from ..reporting import (
     render_compat_matrix_csv,
     render_compat_matrix_md,
@@ -15,11 +17,14 @@ from ..reporting import (
 )
 from ..solver import compute_compat_matrix, solve_fleet_cover
 from .common import (
+    EXIT_NEEDS_CONFIRMATION,
     EXIT_OK,
     EXIT_UNSAT,
     _default_connector_refs,
     _emit_json,
+    _load_order_for_review,
     _load_workspace_source,
+    solve_and_recheck,
 )
 
 
@@ -30,8 +35,96 @@ def _split_csv_arg(raw: str | None) -> list[str] | None:
     return items or None
 
 
+def prepare_order_scope(
+    args: argparse.Namespace, workspace: WorkspaceEvidenceV2, default_order: WorkOrderV2 | None,
+    harnesses: list[str] | None,
+) -> tuple[WorkOrderV2 | None, SolveResultV2 | None, RecheckProofV2 | None, ClarificationChecklist | None]:
+    """Solve the complete order independently of pairwise comparisons or a multi-SKU cover."""
+    if default_order is None and all(getattr(args, key, None) is None for key in ("case", "order", "order_file")):
+        return None, None, None, None
+    order, checklist = _load_order_for_review(args, workspace, default_order)
+    if order is None:
+        return None, None, None, checklist
+    if harnesses:
+        if order.candidate_harnesses and not set(harnesses) <= set(order.candidate_harnesses):
+            raise ValueError("筛选线束超出工单指定库存，请先明确更改工单")
+        order = replace(order, candidate_harnesses=tuple(dict.fromkeys(harnesses)))
+    result, proof = solve_and_recheck(
+        workspace, order, backend=getattr(args, "backend", "stdlib_exact"),
+        l3_node_budget=getattr(args, "l3_node_budget", None),
+    )
+    if not proof.passed:
+        raise ValueError(f"工单独立复核失败，已阻断汇总。{proof.detail}")
+    return order, result, proof, None
+
+
+def check_required_pairs(order: WorkOrderV2 | None, pairs: list[tuple[str, str]]) -> None:
+    if order is None:
+        return
+    missing = {(t.host_board_id or order.host_board_id, t.board_id)
+               for t in order.targets if t.requirement == "required"} - set(pairs)
+    if missing:
+        raise ValueError(f"筛选范围缺少工单必选配对: {sorted(missing)}")
+
+
+def scoped_matrix(
+    workspace: WorkspaceEvidenceV2, order: WorkOrderV2 | None, result: SolveResultV2 | None, *,
+    host_boards: list[str] | None, target_boards: list[str] | None,
+    harnesses: tuple[str, ...] | list[str] | None, required_pairs: list[tuple[str, str]] | None,
+    host_connector_ref: str, target_connector_ref: str, host_end_id: str, target_end_id: str,
+    repin_order_template: WorkOrderV2 | None,
+) -> tuple[MatrixCellV2, ...]:
+    """Never project a joint order onto a single branch or discard required pairs."""
+    def selected(host: str, target: str) -> bool:
+        return ((host_boards is None or host in host_boards)
+                and (target_boards is None or target in target_boards))
+
+    if order:
+        check_required_pairs(order, [p for p in required_pairs or () if selected(*p)])
+    if order and result and len({(t.end_id, t.connector_ref) for t in order.targets}) > 1:
+        if (host_connector_ref, target_connector_ref, host_end_id, target_end_id) != _default_connector_refs(workspace, order):
+            raise ValueError("多分支工单不能用统一的端别或连接器覆盖各目标")
+        # Reuse the verified joint assembly, including its real B1/B2 slots.
+        # Other inventory items need their own joint solve, not one solve per daughter.
+        rows = []
+        for hid in harnesses or workspace.inventory_map():
+            checked = result
+            if not result.matrix or result.matrix[0].harness_id != hid:
+                checked, proof = solve_and_recheck(workspace, replace(order, candidate_harnesses=(hid,)))
+                if not proof.passed:
+                    raise ValueError(f"线束 {hid} 的多分支复核失败: {proof.detail}")
+            for cell in checked.matrix:
+                if not selected(cell.host_board_id, cell.target_board_id):
+                    continue
+                if repin_order_template is None:
+                    ok = cell.before_compatible
+                    cell = replace(cell, after_compatible=ok, after_hazard=cell.before_hazard,
+                                   verdict=cell.before_hazard.direct_verdict, regression_risk=False,
+                                   moved_terminals=0 if ok else None, total_cost=0 if ok else None)
+                rows.append(cell)
+        return tuple(rows)
+    return compute_compat_matrix(
+        workspace, host_boards=host_boards, target_boards=target_boards, harnesses=harnesses,
+        required_pairs=required_pairs, host_connector_ref=host_connector_ref,
+        target_connector_ref=target_connector_ref, host_end_id=host_end_id, target_end_id=target_end_id,
+        repin_order_template=repin_order_template,
+    )
+
+
+def _pending_order(args: argparse.Namespace, checklist: ClarificationChecklist) -> int:
+    if args.json:
+        _emit_json({"verdict": "NEEDS_CONFIRMATION", "checklist": checklist.to_dict()})
+    else:
+        print(checklist.render_markdown())
+    return EXIT_NEEDS_CONFIRMATION
+
+
 def _cmd_matrix(args: argparse.Namespace) -> int:
     workspace, default_order = _load_workspace_source(args)
+    harnesses = _split_csv_arg(args.harnesses)
+    default_order, result, proof, pending = prepare_order_scope(args, workspace, default_order, harnesses)
+    if pending:
+        return _pending_order(args, pending)
     h_conn_def, t_conn_def, h_end_def, t_end_def = _default_connector_refs(workspace, default_order)
     h_conn = args.host_conn or h_conn_def
     t_conn = args.target_conn or t_conn_def
@@ -46,11 +139,11 @@ def _cmd_matrix(args: argparse.Namespace) -> int:
             if t.requirement == "required"
         ]
 
-    cells = compute_compat_matrix(
-        workspace,
+    cells = scoped_matrix(
+        workspace, default_order, result,
         host_boards=_split_csv_arg(args.hosts),
         target_boards=_split_csv_arg(args.targets),
-        harnesses=_split_csv_arg(args.harnesses),
+        harnesses=default_order.candidate_harnesses or None if default_order else harnesses,
         required_pairs=req_pairs,
         host_connector_ref=h_conn,
         target_connector_ref=t_conn,
@@ -67,14 +160,14 @@ def _cmd_matrix(args: argparse.Namespace) -> int:
         targets=(),
         title="全量板卡兼容与跨版本误插危害矩阵",
     )
-    placeholder_res = SolveResultV2(
-        verdict="PASS" if any(c.after_compatible for c in cells) else "UNSAT",
+    placeholder_res = result or SolveResultV2(
+        verdict="NEEDS_CONFIRMATION",
         snapshot_id=workspace.snapshot_id,
         order_id=placeholder_order.order_id,
         matrix=cells,
     )
-    md_text = render_compat_matrix_md(workspace, placeholder_order, placeholder_res, None, cells)
-    csv_text = render_compat_matrix_csv(workspace, placeholder_order, placeholder_res, None, cells)
+    md_text = render_compat_matrix_md(workspace, placeholder_order, placeholder_res, proof, cells)
+    csv_text = render_compat_matrix_csv(workspace, placeholder_order, placeholder_res, proof, cells)
 
     written: dict[str, str] = {}
     if args.out_dir:
@@ -89,6 +182,8 @@ def _cmd_matrix(args: argparse.Namespace) -> int:
                 "snapshot_id": workspace.snapshot_id,
                 "evidence_tier": workspace.evidence_tier,
                 "cell_count": len(cells),
+                "verdict": result.verdict if result else None,
+                "compatible_cell_count": sum(c.after_compatible is True for c in cells),
                 "s0_count": sum(
                     1
                     for c in cells
@@ -139,14 +234,19 @@ def _cmd_fleet(args: argparse.Namespace) -> int:
     if args.out:
         validate_safe_output_dir(Path(args.out).parent)
     workspace, default_order = _load_workspace_source(args)
+    harnesses = _split_csv_arg(args.harnesses)
+    default_order, result, proof, pending = prepare_order_scope(args, workspace, default_order, harnesses)
+    if pending:
+        return _pending_order(args, pending)
     h_conn_def, t_conn_def, h_end_def, t_end_def = _default_connector_refs(workspace, default_order)
     h_conn = args.host_conn or h_conn_def
     t_conn = args.target_conn or t_conn_def
     pairs = _parse_pairs(args.pairs, workspace, default_order)
+    check_required_pairs(default_order, pairs)
     cover = solve_fleet_cover(
         workspace,
         pairs,
-        candidate_harnesses=_split_csv_arg(args.harnesses),
+        candidate_harnesses=default_order.candidate_harnesses or None if default_order else harnesses,
         avoid_s0_mismating=bool(args.avoid_s0_mismating),
         host_connector_ref=h_conn,
         target_connector_ref=t_conn,
@@ -161,7 +261,7 @@ def _cmd_fleet(args: argparse.Namespace) -> int:
         targets=(),
         title="多版本最小 SKU 线束族 Set Cover",
     )
-    placeholder_res = SolveResultV2(
+    placeholder_res = result or SolveResultV2(
         verdict="PASS" if cover.feasible else "UNSAT",
         snapshot_id=workspace.snapshot_id,
         order_id=placeholder_order.order_id,
@@ -171,7 +271,7 @@ def _cmd_fleet(args: argparse.Namespace) -> int:
         workspace,
         placeholder_order,
         placeholder_res,
-        None,
+        proof,
         fleet_cover=cover,
     )
 
@@ -188,6 +288,7 @@ def _cmd_fleet(args: argparse.Namespace) -> int:
                 "snapshot_id": workspace.snapshot_id,
                 "evidence_tier": workspace.evidence_tier,
                 "avoid_s0_mismating": bool(args.avoid_s0_mismating),
+                "verdict": result.verdict if result else None,
                 "fleet_cover": cover.to_dict(),
             }
         )

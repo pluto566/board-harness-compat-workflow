@@ -14,7 +14,9 @@
   }
 
   var extraShortPairs = [];
-  var DRAFT_KEY = "harness_sop_draft_v1:" + String(TEMPLATE.order_id || "") + ":" + String(TEMPLATE.snapshot_id || "");
+  var DRAFT_KEY = "harness_sop_draft_v2:" + TEMPLATE.binding_sha256;
+  var readingsForId = "";
+  var unmatchedRow = false;
 
   function readDraft() {
     try {
@@ -48,6 +50,8 @@
       var payload = {
         stepChecks: stepChecks,
         postChecks: postChecks,
+        readingsForId: readingsForId,
+        unmatchedRow: unmatchedRow,
         measurement_id: byId("rc-measurement-id") ? byId("rc-measurement-id").value : "",
         measured_at: byId("rc-measured-at") ? byId("rc-measured-at").value : "",
         operator: byId("rc-operator") ? byId("rc-operator").value : "",
@@ -198,6 +202,22 @@
     };
   }
 
+  // Never promote an earlier PASS after an invalid replacement. Preserve failures
+  // until an operator explicitly corrects them or resets the draft.
+  function invalidateReading(idx, maxRes) {
+    var st = readDeclaredPairState(idx, maxRes);
+    if (st.explicitFail || st.overLimit) return;
+    st.resInput.value = "";
+    document.querySelector('.pair-judge[data-pair-idx="' + idx + '"][value="pass"]').checked = false;
+  }
+
+  function invalidatePriorReadings() {
+    var maxRes = getMaxResInfo().value;
+    TEMPLATE.pairs.forEach(function(_, idx) { invalidateReading(idx, maxRes); });
+    byId("rc-paste-csv").value = "";
+    showFeedback("info", "此前的合格读数已清除，已有故障保留。请按本次实测编号重新填写。");
+  }
+
   function updateStepProgress() {
     var checks = document.querySelectorAll(".step-check");
     var prog = byId("step-progress");
@@ -253,6 +273,7 @@
   }
 
   function refreshLiveSummary() {
+    byId("rc-json-preview").value = "";
     var maxResInfo = getMaxResInfo();
     var maxRes = maxResInfo.value;
     var maxResErrEl = byId("rc-max-res-err");
@@ -289,18 +310,18 @@
 
       if (row) {
         row.classList.remove("row-pass", "row-fail");
-        if (st.passed && !st.overLimit && st.resInfo.ok) {
+        if (st.passed && !st.overLimit && st.resInfo.ok && !st.resInfo.empty) {
           row.classList.add("row-pass");
         } else if (st.explicitFail || st.overLimit || !st.resInfo.ok) {
           row.classList.add("row-fail");
         }
       }
 
-      if (!st.passed) {
+      if (st.explicitFail) {
         autoOpenFaults.push(label + "\uff08\u5b9e\u6d4b\u65ad\u8def/\u672a\u901a\u8fc7\uff09");
       } else if (st.overLimit) {
         autoOpenFaults.push(label + "\uff08\u63a5\u89e6\u7535\u963b " + st.resInfo.value + " m\u03A9 > \u9608\u503c " + maxRes + " m\u03A9\uff09");
-      } else if (st.resInfo.ok) {
+      } else if (st.passed && st.resInfo.ok && !st.resInfo.empty) {
         passCount += 1;
       }
     }
@@ -310,7 +331,7 @@
     var shortPairLabels = extraShortPairs.map(formatShortLabel);
     var allShorts = shortPairLabels.concat(manualShorts);
     var allOpen = autoOpenFaults.concat(extraOpen);
-    var allPassed = total > 0 && allOpen.length === 0 && allShorts.length === 0;
+    var allPassed = !unmatchedRow && maxResInfo.ok && total > 0 && passCount === total && allOpen.length === 0 && allShorts.length === 0;
 
     var autoOpenEl = byId("rc-auto-open-list");
     if (autoOpenEl) {
@@ -334,6 +355,7 @@
   function buildReceipt() {
     var errors = [];
     var firstInvalid = null;
+    if (unmatchedRow) errors.push("粘贴内容有无法定位的测点，请核对后重新粘贴或重置草稿");
 
     function markField(id, label) {
       var el = byId(id);
@@ -370,6 +392,10 @@
 
     for (var i = 0; i < total; i += 1) {
       var st = readDeclaredPairState(i, maxRes);
+      if ((!st.passed && !st.explicitFail) || (st.passed && st.resInfo.empty)) {
+        errors.push("第 " + (i + 1) + " 行未测，须填写阻值并判定，或明确标记断路");
+        if (!firstInvalid) firstInvalid = st.resInput;
+      }
       if (!st.resInfo.ok) {
         errors.push("\u7b2c " + (i + 1) + " \u884c (" + st.base.conductor_id + ") \u5b9e\u6d4b\u963b\u503c\u5fc5\u987b\u4e3a\u975e\u8d1f\u6574\u6570 m\u03A9\u6216\u7559\u7a7a");
         if (st.resInput && !firstInvalid) firstInvalid = st.resInput;
@@ -452,6 +478,8 @@
       measurement_id: measurementId,
       harness_id: String(TEMPLATE.harness_id || ""),
       snapshot_id: String(TEMPLATE.snapshot_id || ""),
+      topology_sha256: TEMPLATE.topology_sha256,
+      binding_sha256: TEMPLATE.binding_sha256,
       order_id: String(TEMPLATE.order_id || ""),
       verdict: String(TEMPLATE.verdict || ""),
       measured_at: measuredAt,
@@ -552,11 +580,16 @@
   }
 
   function handleMarkAllPass() {
-    var radios = document.querySelectorAll('.pair-judge[value="pass"]');
-    radios.forEach(function(r) { r.checked = true; });
+    var threshold = getMaxResInfo();
+    if (!threshold.ok) return showFeedback("err", "请先核对阈值");
+    TEMPLATE.pairs.forEach(function(_, i) {
+      var st = readDeclaredPairState(i, threshold.value);
+      if (st.explicitFail || !st.resInfo.ok || st.resInfo.empty || st.overLimit) return;
+      document.querySelector('.pair-judge[data-pair-idx="' + i + '"][value="pass"]').checked = true;
+    });
     refreshLiveSummary();
     saveDraft();
-    showFeedback("info", "\u5df2\u5c06\u5168\u90e8 " + radios.length + " \u6761\u7aef\u5b50\u5bf9\u6807\u8bb0\u4e3a PASS\uff08\u8bf7\u786e\u8ba4\u64cd\u4f5c\u5458\u3001\u4eea\u8868\u4e0e\u5b9e\u6d4b\u963b\u503c\u540e\u5bfc\u51fa\uff09\u3002");
+    showFeedback("info", "只标记已有合格读数的测点，保留手动失败记录。");
   }
 
   function handleResetDraft() {
@@ -578,6 +611,9 @@
       r.checked = false;
     });
     if (byId("rc-measurement-id")) byId("rc-measurement-id").value = String(TEMPLATE.measurement_id || "");
+    readingsForId = byId("rc-measurement-id").value.trim();
+    unmatchedRow = false;
+    byId("rc-paste-csv").value = "";
     if (byId("rc-measured-at")) byId("rc-measured-at").value = utcNowIso();
     if (byId("rc-operator")) byId("rc-operator").value = String(TEMPLATE.operator || "");
     if (byId("rc-instrument")) byId("rc-instrument").value = String(TEMPLATE.instrument || "");
@@ -623,86 +659,73 @@
   }
 
   function parseResistanceCell(raw) {
-    var cleaned = String(raw || "").trim().replace(/\s*(?:m\u03A9|mohm|\u03A9)$/i, "");
-    return parseStrictNonNegInt(cleaned);
+    // Keep the prefix case-sensitive: MΩ is not mΩ. Convert decimal Ω without rounding.
+    var s = String(raw).trim();
+    var ohms = /^(\d+)(?:\.(\d{1,3}))?\s*(?:Ω|Ω|ohm|Ohm|OHM)$/.exec(s);
+    if (ohms) return parseStrictNonNegInt(ohms[1] + ((ohms[2] || "") + "000").slice(0, 3));
+    return parseStrictNonNegInt(s.replace(/\s*m(?:Ω|Ω|ohm|Ohm|OHM)$/, ""));
+  }
+
+  function matchingRows(cols, pairs) {
+    var indices = [];
+    if (cols.length === 3) {
+      var ec1 = normEndCavToken(cols[0]);
+      var ec2 = normEndCavToken(cols[1]);
+      if (!ec1 || !ec2) return [];
+      pairs.forEach(function(p, idx) {
+        var a = p.end_a.toUpperCase() + ":" + p.cavity_a;
+        var b = p.end_b.toUpperCase() + ":" + p.cavity_b;
+        if ((a === ec1 && b === ec2) || (a === ec2 && b === ec1)) indices.push(idx);
+      });
+    } else if (cols.length === 2) {
+      pairs.forEach(function(p, idx) {
+        if (p.conductor_id.toUpperCase() === cols[0].toUpperCase()) indices.push(idx);
+      });
+      var row = Number(cols[0]) - 1;
+      if (/^\d+$/.test(cols[0]) && row >= 0 && row < pairs.length && indices.indexOf(row) < 0) {
+        indices.push(row);
+      }
+    }
+    return indices;
   }
 
   function handleApplyCsvRes() {
-    var ta = byId("rc-paste-csv");
-    if (!ta) return;
-    var lines = splitLines(ta.value);
-    if (!lines.length) {
-      showFeedback("err", "\u8bf7\u5148\u7c98\u8d34 CSV \u6216\u5236\u8868\u7b26\u963b\u503c\u6570\u636e\u3002");
-      return;
-    }
-    var pairs = TEMPLATE.pairs || [];
-    var maxRes = getMaxResInfo().value;
-    var filled = 0;
-    var unmatched = [];
-
-    lines.forEach(function(line) {
-      var cols = line.split(/[\t,;]+/).map(function(c) { return c.trim(); }).filter(function(c) { return c.length > 0; });
-      if (cols.length < 2) {
-        unmatched.push(line);
+    var lines = splitLines(byId("rc-paste-csv").value);
+    var limit = getMaxResInfo();
+    if (!limit.ok || !lines.length) return showFeedback("err", "请核对阈值和粘贴内容。");
+    var pending = new Map();
+    var errors = [];
+    unmatchedRow = false;
+    lines.forEach(function(line, n) {
+      var cols = line.split(/[\t,;]/).map(function(c) { return c.trim(); });
+      var info = parseResistanceCell(cols[cols.length - 1]);
+      var indices = matchingRows(cols, TEMPLATE.pairs);
+      if (indices.length !== 1 || !info.ok || info.empty || pending.has(indices[0])) {
+        errors.push("第 " + (n + 1) + " 行");
+        if (!indices.length) unmatchedRow = true;
+        indices.forEach(function(idx) { pending.set(idx, null); });
         return;
       }
-      var resInfo = parseResistanceCell(cols[cols.length - 1]);
-      if (!resInfo.ok || resInfo.empty || resInfo.value === null) {
-        if (/^(#|id|\u5e8f\u53f7|\u5bfc\u7ebf|wire|conductor|end)/i.test(cols[0])) return;
-        unmatched.push(line);
-        return;
-      }
-      var matchedIndices = [];
-      if (cols.length >= 3) {
-        var ec1 = normEndCavToken(cols[0]);
-        var ec2 = normEndCavToken(cols[1]);
-        if (ec1 && ec2) {
-          pairs.forEach(function(p, idx) {
-            var pa = String(p.end_a || "").toUpperCase() + ":" + String(p.cavity_a || "");
-            var pb = String(p.end_b || "").toUpperCase() + ":" + String(p.cavity_b || "");
-            if ((pa === ec1 && pb === ec2) || (pa === ec2 && pb === ec1)) {
-              matchedIndices.push(idx);
-            }
-          });
-        }
-      }
-      if (!matchedIndices.length) {
-        var keyUpper = cols[0].toUpperCase();
-        pairs.forEach(function(p, idx) {
-          if (String(p.conductor_id || "").toUpperCase() === keyUpper) {
-            matchedIndices.push(idx);
-          }
-        });
-      }
-      if (!matchedIndices.length && /^\d+$/.test(cols[0])) {
-        var rowNum = Number(cols[0]);
-        if (rowNum >= 1 && rowNum <= pairs.length) {
-          matchedIndices.push(rowNum - 1);
-        }
-      }
-      if (!matchedIndices.length) {
-        unmatched.push(line);
-        return;
-      }
-      matchedIndices.forEach(function(idx) {
-        var inp = document.querySelector('.pair-res[data-pair-idx="' + idx + '"]');
-        if (inp) inp.value = String(resInfo.value);
-        var judgeVal = resInfo.value <= maxRes ? "pass" : "fail";
-        var radio = document.querySelector('.pair-judge[data-pair-idx="' + idx + '"][value="' + judgeVal + '"]');
-        if (radio) radio.checked = true;
-        filled += 1;
-      });
+      pending.set(indices[0], info.value);
     });
-
+    var filled = 0;
+    pending.forEach(function(value, idx) {
+      if (value === null) return invalidateReading(idx, limit.value);
+      var st = readDeclaredPairState(idx, limit.value);
+      if ((st.explicitFail || st.overLimit) && value <= limit.value) {
+        errors.push("第 " + (idx + 1) + " 个测点已有失败记录");
+        return;
+      }
+      st.resInput.value = String(value);
+      var verdict = value <= limit.value ? "pass" : "fail";
+      document.querySelector('.pair-judge[data-pair-idx="' + idx + '"][value="' + verdict + '"]').checked = true;
+      filled += 1;
+    });
     refreshLiveSummary();
     saveDraft();
-    if (filled > 0) {
-      var msg = "\u5df2\u89e3\u6790\u5e76\u586b\u5165 " + filled + " \u6761\u5b9e\u6d4b\u963b\u503c\u5e76\u81ea\u52a8\u5224\u5b9a PASS/FAIL";
-      if (unmatched.length) msg += "\uff08" + unmatched.length + " \u884c\u672a\u5339\u914d\uff09";
-      showFeedback("ok", msg);
-    } else {
-      showFeedback("err", "\u672a\u80fd\u5339\u914d\u4efb\u4f55\u7aef\u5b50\u5bf9\uff0c\u8bf7\u68c0\u67e5 CSV/\u5236\u8868\u7b26\u683c\u5f0f\u3002");
-    }
+    var msg = "已填写 " + filled + " 对测点（mΩ）。";
+    if (errors.length) msg += errors.join("、") + " 未写入。请核对单位、重复行和两端孔位，分支线必须指定两个测点。";
+    showFeedback(errors.length ? "err" : "ok", msg);
   }
 
   function handleAddShortPair() {
@@ -745,6 +768,17 @@
     if (draft) {
       applyDraft(draft);
     }
+    var measurementId = byId("rc-measurement-id");
+    readingsForId = measurementId.value.trim();
+    if (draft && draft.readingsForId !== readingsForId) invalidatePriorReadings();
+    unmatchedRow = Boolean(draft && draft.unmatchedRow);
+    if (unmatchedRow) showFeedback("err", "草稿中有无法定位的测点，请核对后重新粘贴或重置草稿。");
+    measurementId.addEventListener("input", function() {
+      if (readingsForId === measurementId.value.trim()) return;
+      readingsForId = measurementId.value.trim();
+      invalidatePriorReadings();
+      refreshLiveSummary();
+    });
 
     var measuredAtEl = byId("rc-measured-at");
     if (measuredAtEl) {
