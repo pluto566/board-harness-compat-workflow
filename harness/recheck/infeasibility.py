@@ -15,6 +15,7 @@ from .circuit import _rc_simulate_assembly
 from .matrix_check import _rc_verify_y_branch_combos
 from .rules import RecheckErrorV2, _rc_check_mechanical
 from .span_check import _rc_check_move_span, _rc_connector_cavities
+from .unsat_stage import _rc_substantiate_unsat_stage
 
 _MAX_COMBINATIONS = 4096
 
@@ -146,8 +147,6 @@ def verify_infeasibility(
         hall = True
     if (cert.stage == "HARD_PHYSICAL") != bool(hall):
         raise RecheckErrorV2("硬物理不可行证书与 Hall 见证覆盖不符")
-    if cert.stage == "ELECTRICAL_REDLINE" and not cert.findings:
-        raise RecheckErrorV2("电气红线诊断缺少具体冲突")
     if not cert.diagnosed_harness_id or cert.order_sha256 != sha256_bytes(json_bytes(order.to_dict())):
         raise RecheckErrorV2("虚假 UNSAT 被拦截: 不可行证书未绑定当前工单和线束")
     by_end = defaultdict(list)
@@ -162,4 +161,8 @@ def verify_infeasibility(
     for hid in ids:
         if not _check_stock(workspace, order, workspace.get_harness(hid), by_end, cap):
             verified = None
+    _rc_substantiate_unsat_stage(
+        workspace, order, ids, diagnosed, cert, by_end, cap,
+        compatible_fn=_compatible, can_rewire_fn=_can_rewire,
+    )
     return hall, verified

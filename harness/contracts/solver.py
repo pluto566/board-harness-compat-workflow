@@ -324,6 +324,9 @@ class RecheckProofV2(_ContractBase):
     detail: str = ""
     schema: str = SCHEMA_RECHECK_PROOF_V2
     infeasibility_verified: bool | None = None
+    feasibility_verified: bool | None = None
+    optimality_verified: bool | None = None
+    proof_scope: str = ""
 
     def __post_init__(self) -> None:
         _check_non_empty_str("snapshot_id", self.snapshot_id)
@@ -336,6 +339,19 @@ class RecheckProofV2(_ContractBase):
         _check_int("s3_findings_count", self.s3_findings_count, min_value=0)
         _check_opt_int("moves_verified", self.moves_verified, min_value=0)
         _check_opt_int("cost_verified", self.cost_verified, min_value=0)
+        if self.proof_scope:
+            _check_choice(
+                "proof_scope",
+                self.proof_scope,
+                (
+                    "optimal_certified",
+                    "feasible_only",
+                    "infeasibility_certified",
+                    "diagnostic_only",
+                    "confirmation_required",
+                    "failed",
+                ),
+            )
 
 
 @dataclass(frozen=True)

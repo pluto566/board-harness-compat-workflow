@@ -42,6 +42,14 @@ from .matrix_check import (
     _rc_verify_y_branch_combos,
 )
 from .rules import RecheckErrorV2, _rc_hazard_class, _rc_max_sev
+from .solution_check import (
+    OptimalityRefutedError,
+    _rc_compute_optimality_status,
+    _rc_refute_false_optimality,
+    _rc_verify_secondary_solutions,
+    _rc_verify_solution_fields,
+    _rc_verify_solver_level_and_scope,
+)
 
 
 def write_candidate_v2(path: Path, candidate: CandidateWiringV2) -> str:
@@ -192,6 +200,7 @@ def recheck_v2(
             snapshot_id=workspace.snapshot_id,
             verdict=solve_result.verdict,
             detail=msg,
+            proof_scope="failed",
             **kwargs,
         )
 
@@ -205,12 +214,13 @@ def recheck_v2(
             raise RecheckErrorV2("预算耗尽与求解层级或最优性声明冲突")
         required_targets = tuple(t for t in order.targets if t.requirement == "required")
         if solve_result.verdict == "NEEDS_CONFIRMATION":
-            if candidate_path_or_obj is not None or solve_result.solutions:
-                raise RecheckErrorV2("NEEDS_CONFIRMATION 结论不得携带候选线序")
+            if candidate_path_or_obj is not None or solve_result.solutions or solve_result.unsat_certificate is not None:
+                raise RecheckErrorV2("NEEDS_CONFIRMATION 结论不得携带候选线序或不可行证书")
             return RecheckProofV2(
                 passed=True,
                 snapshot_id=workspace.snapshot_id,
                 verdict="NEEDS_CONFIRMATION",
+                proof_scope="confirmation_required",
                 detail="待确认工单无候选线序，阻断状态复核通过",
             )
 
@@ -250,6 +260,7 @@ def recheck_v2(
                 matrix_verified=True,
                 before_hazards=tuple(before_hazards),
                 infeasibility_verified=infeasibility,
+                proof_scope="infeasibility_certified" if infeasibility else "diagnostic_only",
                 detail=("已独立核实全部指定库存均不可行。" if infeasibility else
                         "已核对不可行诊断与矩阵，独立复核未覆盖全部合法变更，未独立证明无解。"),
             )
@@ -311,6 +322,7 @@ def recheck_v2(
                     candidate_bytes=cand_bytes,
                     moves_verified=moves_verified,
                     cost_verified=cost_verified,
+                    proof_scope="failed",
                     detail=(
                         f"Y 分支多端必选目标笛卡尔积组合数 {overflow} 超过独立复核上限 "
                         f"{max_y_branch_combos}，已显式降级为 NEEDS_CONFIRMATION（未静默跳过跨分支验证）"
@@ -330,13 +342,16 @@ def recheck_v2(
             )
 
         _rc_verify_action_list(stock, candidate, primary, order)
+        _rc_verify_solver_level_and_scope(order, stock, required_targets, solve_result)
         dual_verified: bool | None = None
         if solve_result.solver_level == "L1" and solve_result.optimality_proven and primary.dual_certificate is None:
-            raise RecheckErrorV2("L1 最优性声明缺少对偶证书")
+            raise OptimalityRefutedError("L1 最优性声明缺少对偶证书")
         if primary.dual_certificate is not None:
             dual_verified = _rc_verify_dual_certificate(
                 workspace, order, stock, candidate.topology, required_targets, primary.dual_certificate
             )
+        elif solve_result.optimality_proven:
+            _rc_refute_false_optimality(workspace, order, stock, required_targets, primary)
 
         before_hazards = []
         after_hazards = []
@@ -366,8 +381,13 @@ def recheck_v2(
             after_hazards, _rc_joint_y_hazard_findings(workspace, order, candidate.topology)
         )
 
-        _rc_verify_matrix(workspace, order, stock, solve_result)
+        matrix_boards = _rc_verify_matrix(workspace, order, stock, solve_result)
         _verify_hazard_summaries(solve_result, stock, before_hazards, after_hazards)
+        _rc_verify_solution_fields(order, stock, primary, matrix_boards=matrix_boards)
+        _rc_verify_secondary_solutions(
+            workspace, order, required_targets, solve_result, max_y_branch_combos=max_y_branch_combos,
+        )
+        optimality_verified, proof_scope = _rc_compute_optimality_status(workspace, order, primary, dual_verified)
 
         return RecheckProofV2(
             passed=True,
@@ -388,8 +408,13 @@ def recheck_v2(
             matrix_verified=True,
             before_hazards=tuple(before_hazards),
             after_hazards=tuple(after_hazards),
+            feasibility_verified=True,
+            optimality_verified=optimality_verified,
+            proof_scope=proof_scope,
             detail="候选身份、动作、锁孔、代价、必选装配和矩阵复核通过。"
                    + ("已独立验证匹配对偶证书。" if dual_verified else "未独立验证全局最优性。"),
         )
+    except OptimalityRefutedError as exc:
+        return _fail(str(exc), optimality_verified=False)
     except RecheckErrorV2 as exc:
         return _fail(str(exc))

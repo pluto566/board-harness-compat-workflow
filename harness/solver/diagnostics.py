@@ -5,10 +5,13 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 
+from dataclasses import replace
+
 from ..contracts import (
     CompatibilityFinding,
     HallWitness,
     HarnessTopologyV2,
+    LockConstraint,
     RelaxationSuggestion,
     TargetSpec,
     UnsatCertificate,
@@ -22,6 +25,7 @@ from .common import (
 )
 from .flow import min_cost_bipartite_matching
 from .l1_bipartite import _build_l1_bipartite
+from .l3_bnb import _solve_l3_y_branch
 from .mechanical import check_mechanical_mating
 from .relaxation import (
     _adapter_jumper_hint,
@@ -116,127 +120,133 @@ def diagnose_unsat(
         )
 
     stock = mech_ok_harnesses[0]
-    target_end = target_ends[0]
-    target_conns = [
-        workspace.get_board(ts.board_id).get_connector(ts.connector_ref)
-        for ts in required_targets
-        if ts.end_id == target_end
-    ]
-    targets_on_end = [ts for ts in required_targets if ts.end_id == target_end]
+    refs_per_board: dict[str, set[str]] = defaultdict(set)
+    for ts in order.targets:
+        refs_per_board[ts.board_id].add(ts.connector_ref)
+    ends_per_board_conn: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for ts in required_targets:
+        ends_per_board_conn[(ts.board_id, ts.connector_ref)].add(ts.end_id)
 
-    # --- STAGE 1: Hard Physical Feasibility (strip all soft policy constraints) ---
-    conds, rlabels, hard_edges, r2c = _build_l1_bipartite(
-        workspace, order, stock, host_conn, target_conns, target_end,
-        is_host_movable=False, ignore_soft_policy=True,
-    )
-    hard_res = min_cost_bipartite_matching(len(conds), len(rlabels), hard_edges, canonical_lex=True)
-
-    if not hard_res.feasible:
-        left_ids = tuple(conds[u].conductor_id for u in hard_res.hall_left)
-        right_cavs = tuple(r2c[v] for v in hard_res.hall_right if r2c[v] is not None)
-
-        # QuickXplain over target (board_id, connector_ref) slots to isolate minimal conflict subset.
-        refs_per_board: dict[str, set[str]] = defaultdict(set)
-        for ts in order.targets:
-            refs_per_board[ts.board_id].add(ts.connector_ref)
-
-        slot_keys: list[str] = []
-        ts_by_slot: dict[str, TargetSpec] = {}
-        for ts in targets_on_end:
-            key = f"{ts.board_id}.{ts.connector_ref}" if len(refs_per_board[ts.board_id]) > 1 else ts.board_id
-            if key not in ts_by_slot:
-                slot_keys.append(key)
-                ts_by_slot[key] = ts
-
-        def _slots_hard_consistent(sub_slots: list[str]) -> bool:
-            if not sub_slots:
-                return True
-            sub_conns = [
-                workspace.get_board(ts_by_slot[k].board_id).get_connector(ts_by_slot[k].connector_ref)
-                for k in sub_slots
-            ]
-            c_sub, rl_sub, e_sub, _ = _build_l1_bipartite(
-                workspace, order, stock, host_conn, sub_conns, target_end,
-                is_host_movable=False, ignore_soft_policy=True,
-            )
-            return min_cost_bipartite_matching(len(c_sub), len(rl_sub), e_sub).feasible
-
-        min_conflict = (
-            tuple(quickxplain([], slot_keys, _slots_hard_consistent))
-            if len(slot_keys) > 1
-            else tuple(slot_keys)
-        )
-        if len(min_conflict) < len(slot_keys) and min_conflict:
-            min_conns = [
-                workspace.get_board(ts_by_slot[k].board_id).get_connector(ts_by_slot[k].connector_ref)
-                for k in min_conflict
-            ]
-            min_conds, min_rlabels, min_edges, min_r2c = _build_l1_bipartite(
-                workspace, order, stock, host_conn, min_conns, target_end,
-                is_host_movable=False, ignore_soft_policy=True,
-            )
-            min_res = min_cost_bipartite_matching(len(min_conds), len(min_rlabels), min_edges, canonical_lex=True)
-            if not min_res.feasible and min_res.hall_left:
-                left_ids = tuple(min_conds[u].conductor_id for u in min_res.hall_left)
-                right_cavs = tuple(min_r2c[v] for v in min_res.hall_right if min_r2c[v] is not None)
-
-        witness_reason = (
-            f"导线集 {list(left_ids)}（共 {len(left_ids)} 根）在目标板 {list(min_conflict)} 下"
-            f"仅共有 {len(right_cavs)} 个可用目标孔位 {list(right_cavs)}（|N(S)| < |S|）"
-        )
-        witness = HallWitness(
-            left_set=left_ids,
-            right_neighbors=right_cavs,
-            target_boards=min_conflict,
-            reason=witness_reason,
-        )
-
-        conflict_specs = [ts_by_slot[b] for b in min_conflict if b in ts_by_slot]
-        raw_mcs: list[tuple[int, str, str, tuple[str, ...], str | None, int | None]] = [
-            (
-                order.cost_model.new_harness_cost,
-                "SPLIT_HARNESS_FAMILY",
-                f"将冲突版本 {list(min_conflict)} 拆分为独立线束（每组兼容版本单独配线）",
-                tuple(f"TARGET_GROUP:{b}" for b in min_conflict),
-                None,
-                None,
-            ),
-            (
-                order.cost_model.adapter_board_cost,
-                "ADAPTER_BOARD",
-                _adapter_jumper_hint(workspace, order, stock, host_conn, conflict_specs),
-                tuple(f"TARGET_GROUP:{b}" for b in min_conflict),
-                None,
-                None,
-            ),
+    # --- STAGE 1: Hard Physical Feasibility across EVERY required end (strip all soft policy) ---
+    hard_topo = stock
+    for end_id in target_ends:
+        targets_on_end = [ts for ts in required_targets if ts.end_id == end_id]
+        target_conns = [
+            workspace.get_board(ts.board_id).get_connector(ts.connector_ref) for ts in targets_on_end
         ]
-        raw_mcs.sort(key=lambda item: (item[0], item[1]))
-        relaxations_tuple = tuple(
-            RelaxationSuggestion(
-                rank=idx,
-                kind=kind,
-                description=desc,
-                relaxed_constraints=rc,
-                estimated_cost=cost,
-                resulting_verdict="PASS",
-                suggested_harness_id=hid,
-                suggested_moves=smoves,
+        conds, rlabels, hard_edges, r2c = _build_l1_bipartite(
+            workspace, order, stock, host_conn, target_conns, end_id,
+            is_host_movable=False, ignore_soft_policy=True,
+        )
+        hard_res = min_cost_bipartite_matching(len(conds), len(rlabels), hard_edges, canonical_lex=True)
+
+        if not hard_res.feasible:
+            left_ids = tuple(conds[u].conductor_id for u in hard_res.hall_left)
+            right_cavs = tuple(r2c[v] for v in hard_res.hall_right if r2c[v] is not None)
+
+            slot_keys: list[str] = []
+            ts_by_slot: dict[str, TargetSpec] = {}
+            for ts in targets_on_end:
+                if len(ends_per_board_conn[(ts.board_id, ts.connector_ref)]) > 1:
+                    key = f"{ts.board_id}.{ts.connector_ref}[{ts.end_id}]"
+                elif len(refs_per_board[ts.board_id]) > 1:
+                    key = f"{ts.board_id}.{ts.connector_ref}"
+                else:
+                    key = ts.board_id
+                if key not in ts_by_slot:
+                    slot_keys.append(key)
+                    ts_by_slot[key] = ts
+
+            def _slots_hard_consistent(sub_slots: list[str]) -> bool:
+                if not sub_slots:
+                    return True
+                sub_conns = [
+                    workspace.get_board(ts_by_slot[k].board_id).get_connector(ts_by_slot[k].connector_ref)
+                    for k in sub_slots
+                ]
+                c_sub, rl_sub, e_sub, _ = _build_l1_bipartite(
+                    workspace, order, stock, host_conn, sub_conns, end_id,
+                    is_host_movable=False, ignore_soft_policy=True,
+                )
+                return min_cost_bipartite_matching(len(c_sub), len(rl_sub), e_sub).feasible
+
+            min_conflict = (
+                tuple(quickxplain([], slot_keys, _slots_hard_consistent))
+                if len(slot_keys) > 1
+                else tuple(slot_keys)
             )
-            for idx, (cost, kind, desc, rc, hid, smoves) in enumerate(raw_mcs, 1)
-        )
-        return UnsatCertificate(
-            stage="HARD_PHYSICAL",
-            diagnosed_harness_id=stock.harness_id,
-            reason=f"硬物理拓扑冲突：{witness_reason}",
-            hall_witnesses=(witness,),
-            minimal_conflict_boards=min_conflict,
-            relaxations=relaxations_tuple,
-        )
+            if len(min_conflict) < len(slot_keys) and min_conflict:
+                min_conns = [
+                    workspace.get_board(ts_by_slot[k].board_id).get_connector(ts_by_slot[k].connector_ref)
+                    for k in min_conflict
+                ]
+                min_conds, min_rlabels, min_edges, min_r2c = _build_l1_bipartite(
+                    workspace, order, stock, host_conn, min_conns, end_id,
+                    is_host_movable=False, ignore_soft_policy=True,
+                )
+                min_res = min_cost_bipartite_matching(len(min_conds), len(min_rlabels), min_edges, canonical_lex=True)
+                if not min_res.feasible and min_res.hall_left:
+                    left_ids = tuple(min_conds[u].conductor_id for u in min_res.hall_left)
+                    right_cavs = tuple(min_r2c[v] for v in min_res.hall_right if min_r2c[v] is not None)
+
+            witness_reason = (
+                f"导线集 {list(left_ids)}（共 {len(left_ids)} 根）在目标板 {list(min_conflict)} 下"
+                f"仅共有 {len(right_cavs)} 个可用目标孔位 {list(right_cavs)}（|N(S)| < |S|）"
+            )
+            witness = HallWitness(
+                left_set=left_ids,
+                right_neighbors=right_cavs,
+                target_boards=min_conflict,
+                reason=witness_reason,
+            )
+
+            conflict_specs = [ts_by_slot[b] for b in min_conflict if b in ts_by_slot]
+            raw_mcs: list[tuple[int, str, str, tuple[str, ...], str | None, int | None]] = [
+                (
+                    order.cost_model.new_harness_cost,
+                    "SPLIT_HARNESS_FAMILY",
+                    f"将冲突版本 {list(min_conflict)} 拆分为独立线束（每组兼容版本单独配线）",
+                    tuple(f"TARGET_GROUP:{b}" for b in min_conflict),
+                    None,
+                    None,
+                ),
+                (
+                    order.cost_model.adapter_board_cost,
+                    "ADAPTER_BOARD",
+                    _adapter_jumper_hint(workspace, order, stock, host_conn, conflict_specs),
+                    tuple(f"TARGET_GROUP:{b}" for b in min_conflict),
+                    None,
+                    None,
+                ),
+            ]
+            raw_mcs.sort(key=lambda item: (item[0], item[1]))
+            relaxations_tuple = tuple(
+                RelaxationSuggestion(
+                    rank=idx,
+                    kind=kind,
+                    description=desc,
+                    relaxed_constraints=rc,
+                    estimated_cost=cost,
+                    resulting_verdict="PASS",
+                    suggested_harness_id=hid,
+                    suggested_moves=smoves,
+                )
+                for idx, (cost, kind, desc, rc, hid, smoves) in enumerate(raw_mcs, 1)
+            )
+            return UnsatCertificate(
+                stage="HARD_PHYSICAL",
+                diagnosed_harness_id=stock.harness_id,
+                reason=f"硬物理拓扑冲突：{witness_reason}",
+                hall_witnesses=(witness,),
+                minimal_conflict_boards=min_conflict,
+                relaxations=relaxations_tuple,
+            )
+
+        assert hard_res.assignment is not None
+        hard_cav_map = {conds[u].conductor_id: r2c[v] for u, v in enumerate(hard_res.assignment)}
+        hard_topo = _apply_single_end_assignment(hard_topo, end_id, hard_cav_map)
 
     # Check if hard-physical matching violated assembly-level electrical redlines (e.g. current capacity / missing GND).
-    assert hard_res.assignment is not None
-    hard_cav_map = {conds[u].conductor_id: r2c[v] for u, v in enumerate(hard_res.assignment)}
-    hard_topo = _apply_single_end_assignment(stock, target_end, hard_cav_map)
     asm_findings = _assembly_findings_for_targets(
         workspace, order, hard_topo, required_targets, max_y_branch_combos=max_y_branch_combos
     )
@@ -263,14 +273,45 @@ def diagnose_unsat(
         )
 
     # --- STAGE 2: Soft Policy Conflict (QuickXplain MUS + Elastic MCS) ---
-    atoms = _collect_soft_atoms(order, target_end)
+    target_end = target_ends[0]
+    targets_on_end = [ts for ts in required_targets if ts.end_id == target_end]
+    target_conns = [workspace.get_board(ts.board_id).get_connector(ts.connector_ref) for ts in targets_on_end]
 
-    def _atoms_consistent(sub_atoms: list[str]) -> bool:
-        test_order = _soft_order_with_atoms(order, target_end, set(sub_atoms))
-        ok, _, _ = _is_l1_feasible_for_order(
-            workspace, test_order, stock, host_conn, target_conns, targets_on_end, target_end
-        )
-        return ok
+    if len(target_ends) > 1:
+        atoms = list(dict.fromkeys(a for eid in target_ends for a in _collect_soft_atoms(order, eid)))
+
+        def _multi_end_order(sub_atoms: set[str]) -> WorkOrderV2:
+            base = _soft_order_with_atoms(order, target_ends[0], sub_atoms)
+            movable = set(base.movable_ends)
+            extra_locks = list(base.locks)
+            for eid in target_ends[1:]:
+                if f"FIXED_END:{eid}" not in sub_atoms:
+                    movable.add(eid)
+                phys = tuple(c for c in sorted(order.physical_locks_for_end(eid)) if f"LOCK_PHYSICAL:{eid}:{c}" in sub_atoms)
+                if phys:
+                    extra_locks.append(LockConstraint(kind="physical", end_id=eid, cavities=phys))
+                emp = tuple(c for c in sorted(order.empty_locks_for_end(eid)) if f"LOCK_EMPTY:{eid}:{c}" in sub_atoms)
+                if emp:
+                    extra_locks.append(LockConstraint(kind="empty", end_id=eid, cavities=emp))
+            return replace(base, movable_ends=frozenset(movable), locks=tuple(extra_locks))
+
+        def _atoms_consistent(sub_atoms: list[str]) -> bool:
+            test_order = _multi_end_order(set(sub_atoms))
+            return bool(
+                _solve_l3_y_branch(
+                    workspace, test_order, stock, host_conn, required_targets,
+                    is_primary_requested=True, max_y_branch_combos=max_y_branch_combos,
+                )
+            )
+    else:
+        atoms = _collect_soft_atoms(order, target_end)
+
+        def _atoms_consistent(sub_atoms: list[str]) -> bool:
+            test_order = _soft_order_with_atoms(order, target_end, set(sub_atoms))
+            ok, _, _ = _is_l1_feasible_for_order(
+                workspace, test_order, stock, host_conn, target_conns, targets_on_end, target_end
+            )
+            return ok
 
     mus: tuple[str, ...] = ()
     if atoms and _atoms_consistent([]) and not _atoms_consistent(atoms):

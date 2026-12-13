@@ -44,7 +44,7 @@ class UnassignedEndActionsTests(unittest.TestCase):
         candidate = replace(sol.candidate, moves=(op,), topology=topo)
         count = int(action == "move")
         solution = replace(sol, candidate=candidate, moves=(op,), verdict="REPIN", total_cost=cost,
-                           moved_terminals=count, action_tier=4 if action == "add" else 2, dual_certificate=None)
+                           moved_terminals=count, action_tier=4 if action in ("add", "park") else 2, dual_certificate=None)
         matrix = tuple(replace(cell, verdict="REPIN", moved_terminals=count, total_cost=cost) for cell in result.matrix)
         changed = replace(result, solutions=(solution,), matrix=matrix, verdict="REPIN",
                           solver_level="L3", optimality_proven=False)

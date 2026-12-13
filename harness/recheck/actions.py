@@ -7,8 +7,14 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from ..contracts import (
+    ACTION_TIER_ADD_OR_PARK_WIRE,
+    ACTION_TIER_REHOUSE,
+    ACTION_TIER_REPIN_BOTH,
+    ACTION_TIER_REPIN_SINGLE_END,
+    ACTION_TIER_REUSE,
+    ACTION_TIER_SELECT_STOCK,
     BoardConnectorV2, CandidateWiringV2, ConductorV2, ConnectorSpec, HarnessEndV2, HarnessTopologyV2,
-    LockConstraint, SolveSolutionV2, TargetSpec, WorkOrderV2, WorkspaceEvidenceV2,
+    LockConstraint, MoveOperation, SolveSolutionV2, TargetSpec, WorkOrderV2, WorkspaceEvidenceV2,
 )
 from .rules import RecheckErrorV2, _rc_pair_ok, _rc_pin_matches_signals
 from .span_check import _rc_check_move_span
@@ -296,3 +302,51 @@ def _rc_verify_action_list(
         raise RecheckErrorV2("动作清单与拓扑变化不一致")
     if expected and topo.continuity_tier != "unmeasured":
         raise RecheckErrorV2("改动线序不得沿用原库存通断状态")
+
+
+def _rc_expected_action_tier(order: WorkOrderV2, harness_id: str, moves: Sequence[MoveOperation]) -> int:
+    """Independently compute the expected engineering action tier from order and verified moves."""
+    primary_req = order.candidate_harnesses[0] if order.candidate_harnesses else None
+    is_primary_req = (primary_req is None) or (harness_id == primary_req)
+    if any(m.action == "rehouse" for m in moves):
+        return ACTION_TIER_REHOUSE
+    if any(m.action in ("add", "park", "remove") for m in moves):
+        return ACTION_TIER_ADD_OR_PARK_WIRE
+    if not moves:
+        return ACTION_TIER_REUSE if is_primary_req else ACTION_TIER_SELECT_STOCK
+    moved_ends = {m.end_id for m in moves if m.action == "move"}
+    return ACTION_TIER_REPIN_SINGLE_END if len(moved_ends) <= 1 else ACTION_TIER_REPIN_BOTH
+
+
+def _rc_cycle_complexity(stock: HarnessTopologyV2, candidate_topo: HarnessTopologyV2) -> int:
+    """Independently count terminal permutation cycles per end from stock -> candidate_topo."""
+    old_map = stock.conductor_map()
+    new_map = candidate_topo.conductor_map()
+    per_end_disp: dict[str, dict[str, str]] = defaultdict(dict)
+    for cid in sorted(new_map):
+        if cid not in old_map:
+            continue
+        old_by_end = {t.end_id: t for t in old_map[cid].terminals}
+        new_by_end = {t.end_id: t for t in new_map[cid].terminals}
+        for end_id in sorted(set(old_by_end) & set(new_by_end)):
+            ot, nt = old_by_end[end_id], new_by_end[end_id]
+            if not nt.parked and not ot.parked and ot.cavity_id != nt.cavity_id:
+                per_end_disp[end_id][ot.cavity_id] = nt.cavity_id
+    cycles = 0
+    for _, disp in sorted(per_end_disp.items()):
+        visited: set[str] = set()
+        for start in sorted(disp):
+            if start in visited:
+                continue
+            trail: list[str] = []
+            trail_idx: dict[str, int] = {}
+            cur: str | None = start
+            while cur is not None and cur in disp and cur not in visited:
+                if cur in trail_idx:
+                    cycles += 1
+                    break
+                trail_idx[cur] = len(trail)
+                trail.append(cur)
+                cur = disp[cur]
+            visited.update(trail)
+    return cycles

@@ -247,13 +247,21 @@ def _is_l1_feasible_for_order(
         return False, 0, 0
     only_host = (order.host_end_id in order.movable_ends) and (target_end not in order.movable_ends)
     movable_end = order.host_end_id if only_host else target_end
-    sols, _, _ = _solve_l1_single_end(
+    sols, _, escalate = _solve_l1_single_end(
         workspace, order, stock, host_conn, target_conns, required_targets,
         movable_end, is_host_movable=only_host, is_primary_requested=True,
     )
-    if not sols:
-        return False, 0, 0
-    return True, sols[0].moved_terminals, sols[0].total_cost
+    if sols:
+        return True, sols[0].moved_terminals, sols[0].total_cost
+    if escalate:
+        outcome = _solve_l3_constrained_bnb(
+            workspace, order, stock, host_conn, target_conns, required_targets, target_end,
+            is_primary_requested=True,
+        )
+        if outcome.solutions:
+            s0 = outcome.solutions[0]
+            return True, s0.moved_terminals, s0.total_cost
+    return False, 0, 0
 
 
 def _collect_soft_policy_mcs(

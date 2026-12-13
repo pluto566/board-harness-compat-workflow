@@ -218,7 +218,10 @@ def _rc_verify_hall_witness(
     required = [t for t in order.targets if t.requirement == "required"]
     matches: set[TargetSpec] = set()
     for label in witness.target_boards:
-        relevant = {t for t in required if label in (t.board_id, f"{t.board_id}.{t.connector_ref}")}
+        relevant = {
+            t for t in required
+            if label in (t.board_id, f"{t.board_id}.{t.connector_ref}", f"{t.board_id}.{t.connector_ref}[{t.end_id}]")
+        }
         if not relevant:
             raise RecheckErrorV2(f"Hall 见证集引用非必选目标 {label!r}")
         matches.update(relevant)
