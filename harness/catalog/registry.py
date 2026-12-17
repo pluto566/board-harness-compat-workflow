@@ -167,10 +167,13 @@ def _parse_catalog_spec(item: dict[str, Any], source: str) -> ConnectorSpec:
 class ConnectorCatalog:
     """Immutable-style connector catalog supporting MPN/LCSC/footprint lookup and mating checks."""
 
+    _builtin_instance: "ConnectorCatalog | None" = None
+
     def __init__(self, specs: tuple[ConnectorSpec, ...] | list[ConnectorSpec]) -> None:
         self._by_part: dict[str, ConnectorSpec] = {}
         self._by_lcsc: dict[str, ConnectorSpec] = {}
         self._by_alias: dict[str, ConnectorSpec] = {}
+        self._digest_cache: str | None = None
         for spec in specs:
             self._register(spec)
 
@@ -184,7 +187,9 @@ class ConnectorCatalog:
 
     @classmethod
     def builtin(cls) -> "ConnectorCatalog":
-        return cls(build_builtin_specs())
+        if cls._builtin_instance is None:
+            cls._builtin_instance = cls(build_builtin_specs())
+        return cls._builtin_instance
 
     def with_specs(self, extra_specs: list[ConnectorSpec] | tuple[ConnectorSpec, ...]) -> "ConnectorCatalog":
         merged = dict(self._by_part)
@@ -212,6 +217,10 @@ class ConnectorCatalog:
     def lookup(self, query: str | None) -> ConnectorSpec | None:
         if not query or not isinstance(query, str):
             return None
+        base = query.strip().upper()
+        hit = self._by_part.get(base) or self._by_lcsc.get(base) or self._by_alias.get(base)
+        if hit is not None:
+            return hit
         for key in _candidate_keys(query):
             hit = self._by_part.get(key) or self._by_lcsc.get(key) or self._by_alias.get(key)
             if hit is not None:
@@ -311,4 +320,6 @@ class ConnectorCatalog:
         )
 
     def digest(self) -> str:
-        return manifest_id([spec.to_dict() for spec in self.list_parts()])
+        if self._digest_cache is None:
+            self._digest_cache = manifest_id([spec.to_dict() for spec in self.list_parts()])
+        return self._digest_cache

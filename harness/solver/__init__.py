@@ -1,66 +1,53 @@
 """Deterministic V2 combinatorial solver, electrical algebra, diagnostics & matrix."""
 
-from .board_diff import diff_board_revisions, finalize_board_diff_report
-from .diagnostics import diagnose_unsat, quickxplain
-from .electrical import (
-    check_cavity_mechanical,
-    check_mechanical_mating,
-    evaluate_assembly_rules,
-    evaluate_board_pair_hazard,
-    evaluate_net_compatibility,
-    evaluate_wiring_hazards,
-    hazard_class_from_severity,
-    max_severity,
-    pins_compatible,
-)
-from .engine import (
-    SolverBackend,
-    StdlibExactBackend,
-    build_moves_and_cycles,
-    get_backend,
-    move_cost_for_conductor,
-    register_backend,
-    solve_v2,
-)
-from .flow import (
-    FlowResult,
-    MatchingResult,
-    SetCoverResult,
-    exact_set_cover,
-    min_cost_bipartite_matching,
-    min_cost_max_flow,
-    murty_top_k_matching,
-)
-from .matrix import compute_compat_matrix, solve_fleet_cover
+from __future__ import annotations
 
-__all__ = [
-    "FlowResult",
-    "MatchingResult",
-    "SetCoverResult",
-    "SolverBackend",
-    "StdlibExactBackend",
-    "build_moves_and_cycles",
-    "check_cavity_mechanical",
-    "check_mechanical_mating",
-    "compute_compat_matrix",
-    "diagnose_unsat",
-    "diff_board_revisions",
-    "evaluate_assembly_rules",
-    "evaluate_board_pair_hazard",
-    "evaluate_net_compatibility",
-    "evaluate_wiring_hazards",
-    "exact_set_cover",
-    "finalize_board_diff_report",
-    "get_backend",
-    "hazard_class_from_severity",
-    "max_severity",
-    "min_cost_bipartite_matching",
-    "min_cost_max_flow",
-    "move_cost_for_conductor",
-    "murty_top_k_matching",
-    "pins_compatible",
-    "quickxplain",
-    "register_backend",
-    "solve_fleet_cover",
-    "solve_v2",
-]
+import importlib
+from typing import Any
+
+_LAZY_MOD: dict[str, str] = {
+    "diff_board_revisions": ".board_diff",
+    "finalize_board_diff_report": ".board_diff",
+    "diagnose_unsat": ".diagnostics",
+    "quickxplain": ".diagnostics",
+    "check_cavity_mechanical": ".electrical",
+    "check_mechanical_mating": ".electrical",
+    "evaluate_assembly_rules": ".electrical",
+    "evaluate_board_pair_hazard": ".electrical",
+    "evaluate_net_compatibility": ".electrical",
+    "evaluate_wiring_hazards": ".electrical",
+    "hazard_class_from_severity": ".electrical",
+    "max_severity": ".electrical",
+    "pins_compatible": ".electrical",
+    "SolverBackend": ".engine",
+    "StdlibExactBackend": ".engine",
+    "build_moves_and_cycles": ".engine",
+    "get_backend": ".engine",
+    "move_cost_for_conductor": ".engine",
+    "register_backend": ".engine",
+    "solve_v2": ".engine",
+    "FlowResult": ".flow",
+    "MatchingResult": ".flow",
+    "SetCoverResult": ".flow",
+    "exact_set_cover": ".flow",
+    "min_cost_bipartite_matching": ".flow",
+    "min_cost_max_flow": ".flow",
+    "murty_top_k_matching": ".flow",
+    "compute_compat_matrix": ".matrix",
+    "solve_fleet_cover": ".matrix",
+}
+
+__all__ = sorted(_LAZY_MOD)
+
+
+def __getattr__(name: str) -> Any:
+    mod_name = _LAZY_MOD.get(name)
+    if mod_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    val = getattr(importlib.import_module(mod_name, __name__), name)
+    globals()[name] = val
+    return val
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

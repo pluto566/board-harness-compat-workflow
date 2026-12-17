@@ -102,7 +102,7 @@ def compute_compat_matrix(
                     after_h: HazardAssessment | None = None
                     after_compat: bool | None = None
                     if prim is not None:
-                        after_h = evaluate_board_pair_hazard(
+                        after_h = res.after_hazards[0] if res.after_hazards else evaluate_board_pair_hazard(
                             workspace,
                             host_id,
                             target_id,
@@ -240,18 +240,23 @@ def solve_fleet_cover(
 
     for h_obj in harness_objs:
         indiv_ok: set[int] = set()
+        h_haz_cache: dict[tuple[str, str, str, str, str, str], HazardAssessment] = {}
         for idx, (host_b, host_c, target_b, target_c, host_e, target_e) in enumerate(slots):
-            haz = evaluate_board_pair_hazard(
-                workspace,
-                host_b,
-                target_b,
-                h_obj,
-                host_connector_ref=host_c,
-                target_connector_ref=target_c,
-                host_end_id=host_e,
-                target_end_id=target_e,
-                state="before",
-            )
+            hkey = (host_b, host_c, target_b, target_c, host_e, target_e)
+            haz = h_haz_cache.get(hkey)
+            if haz is None:
+                haz = evaluate_board_pair_hazard(
+                    workspace,
+                    host_b,
+                    target_b,
+                    h_obj,
+                    host_connector_ref=host_c,
+                    target_connector_ref=target_c,
+                    host_end_id=host_e,
+                    target_end_id=target_e,
+                    state="before",
+                )
+                h_haz_cache[hkey] = haz
             if haz.compatible:
                 indiv_ok.add(idx)
 
@@ -298,17 +303,21 @@ def solve_fleet_cover(
                 for target_c, target_e in target_ce_pairs:
                     if target_e not in h_ends or target_c not in t_conns:
                         continue
-                    haz = evaluate_board_pair_hazard(
-                        workspace,
-                        host_id,
-                        target_id,
-                        h_obj,
-                        host_connector_ref=host_c,
-                        target_connector_ref=target_c,
-                        host_end_id=host_e,
-                        target_end_id=target_e,
-                        state="before",
-                    )
+                    hkey = (host_id, host_c, target_id, target_c, host_e, target_e)
+                    haz = h_haz_cache.get(hkey)
+                    if haz is None:
+                        haz = evaluate_board_pair_hazard(
+                            workspace,
+                            host_id,
+                            target_id,
+                            h_obj,
+                            host_connector_ref=host_c,
+                            target_connector_ref=target_c,
+                            host_end_id=host_e,
+                            target_end_id=target_e,
+                            state="before",
+                        )
+                        h_haz_cache[hkey] = haz
                     pluggable = not any(f.severity == "S3" for f in haz.findings)
                     if pluggable and haz.max_severity == "S0":
                         s0_seen.add((h_obj.harness_id, host_id, target_id))

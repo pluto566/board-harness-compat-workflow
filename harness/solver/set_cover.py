@@ -20,47 +20,49 @@ class SetCoverResult(NamedTuple):
 def _reduce_set_cover(
     uncovered: int,
     active: list[tuple[int, int, int]],
+    universe_size: int,
 ) -> tuple[int, list[tuple[int, int, int]], list[tuple[int, int]]] | None:
     """Apply exact fixpoint reductions: masking, forced columns, column & row dominance."""
     forced: list[tuple[int, int]] = []
     cur = active
 
     while uncovered:
-        # 1. Restrict subset masks to remaining uncovered elements.
         masked: list[tuple[int, int, int]] = []
+        union_m = 0
         for orig_idx, mask, cost in cur:
             m = mask & uncovered
             if m:
                 masked.append((orig_idx, m, cost))
+                union_m |= m
+        if union_m != uncovered:
+            return None
         cur = masked
 
-        # 2. Essential / forced columns (elements covered by only 1 subset).
-        coverers: dict[int, list[int]] = {}
-        tmp = uncovered
-        while tmp:
-            lsb = tmp & -tmp
-            e = lsb.bit_length() - 1
-            coverers[e] = []
-            tmp ^= lsb
-
+        # 2. Essential / forced columns using integer bitmasks of covering column positions.
+        cov_bits = [0] * universe_size
         for pos, (_, mask, _) in enumerate(cur):
+            bit_pos = 1 << pos
             m = mask
             while m:
                 lsb = m & -m
-                coverers[lsb.bit_length() - 1].append(pos)
+                cov_bits[lsb.bit_length() - 1] |= bit_pos
                 m ^= lsb
 
-        forced_pos: set[int] = set()
-        for cov in coverers.values():
-            if not cov:
+        forced_mask = 0
+        tmp = uncovered
+        while tmp:
+            lsb = tmp & -tmp
+            cm = cov_bits[lsb.bit_length() - 1]
+            if cm == 0:
                 return None
-            if len(cov) == 1:
-                forced_pos.add(cov[0])
+            if (cm & (cm - 1)) == 0:
+                forced_mask |= cm
+            tmp ^= lsb
 
-        if forced_pos:
+        if forced_mask:
             next_cur: list[tuple[int, int, int]] = []
             for pos, item in enumerate(cur):
-                if pos in forced_pos:
+                if forced_mask & (1 << pos):
                     orig_idx, mask, cost = item
                     forced.append((orig_idx, cost))
                     uncovered &= ~mask
@@ -72,26 +74,30 @@ def _reduce_set_cover(
         # 3. Column dominance: drop subset a if exists b with a.mask <= b.mask and b.cost <= a.cost.
         cur.sort(key=lambda item: (item[2], -item[1].bit_count(), item[0]))
         kept_cols: list[tuple[int, int, int]] = []
+        kept_masks: list[int] = []
         for item in cur:
             a_mask = item[1]
             dominated = False
-            for _, b_mask, _ in kept_cols:
+            for b_mask in kept_masks:
                 if (a_mask & b_mask) == a_mask:
                     dominated = True
                     break
             if not dominated:
                 kept_cols.append(item)
+                kept_masks.append(a_mask)
         if len(kept_cols) < len(cur):
             cur = kept_cols
             continue
 
-        # 4. Row dominance: drop element e2 if cov(e1) <= cov(e2) (every cover of e1 covers e2).
+        # 4. Row dominance: drop element e2 if cov(e1) <= cov(e2).
         elem_cov: list[tuple[int, int, int]] = []
-        for e, cov in coverers.items():
-            cmask = 0
-            for pos in cov:
-                cmask |= 1 << pos
-            elem_cov.append((cmask.bit_count(), e, cmask))
+        tmp = uncovered
+        while tmp:
+            lsb = tmp & -tmp
+            e = lsb.bit_length() - 1
+            cm = cov_bits[e]
+            elem_cov.append((cm.bit_count(), e, cm))
+            tmp ^= lsb
         elem_cov.sort()
 
         kept_covs: list[int] = []
@@ -152,7 +158,7 @@ def exact_set_cover(
         missing = tuple(e for e in range(universe_size) if not (union_all & (1 << e)))
         return SetCoverResult(False, None, None, missing)
 
-    reduced = _reduce_set_cover(full_mask, initial_items)
+    reduced = _reduce_set_cover(full_mask, initial_items, universe_size)
     if reduced is None:
         return SetCoverResult(False, None, None, ())
     rem_root, root_cands_raw, forced = reduced
@@ -163,9 +169,11 @@ def exact_set_cover(
         return SetCoverResult(True, base_indices, base_cost, ())
 
     # Composite integer weight: primary = exact cost, secondary = fewer subsets (+1 per subset).
-    # Because every subset has composite weight >= 1, Branch-and-Bound can strictly prune on >=.
     mult = len(root_cands_raw) + 1
-    root_cands = [(idx, mask, cost * mult + 1) for idx, mask, cost in root_cands_raw]
+    root_cands = sorted(
+        [(idx, mask, cost * mult + 1) for idx, mask, cost in root_cands_raw],
+        key=lambda item: (item[2], -item[1].bit_count(), item[0]),
+    )
     cost_by_idx = {idx: cost for idx, _, cost in initial_items}
 
     # Greedy primal upper bound for tight initial pruning.
@@ -204,45 +212,62 @@ def exact_set_cover(
     ) -> None:
         nonlocal best_w, best_sol
 
-        # Unit-propagation loop: restrict masks, prune expensive singletons, force unique coverers.
+        # Active stays sorted by (w, ...) ascending so lowest-bit coverer always has minimum weight!
         active = cands
         while rem:
             filtered: list[tuple[int, int, int]] = []
+            union_m = 0
+            limit_w = best_w - cur_w
             for orig_idx, mask, w in active:
-                if cur_w + w >= best_w:
-                    continue
+                if w >= limit_w:
+                    break  # active is sorted by w ascending!
                 m = mask & rem
                 if m:
                     filtered.append((orig_idx, m, w))
+                    union_m |= m
+            if union_m != rem:
+                return
             active = filtered
 
-            elem_cands: list[tuple[int, list[tuple[int, int, int]]]] = []
+            # Build per-element cover bitmask in a single pass over active candidates.
+            n_act = len(active)
+            cov_bits: dict[int, int] = {}
+            for pos in range(n_act):
+                bit_pos = 1 << pos
+                m = active[pos][1]
+                while m:
+                    lsb = m & -m
+                    e = lsb.bit_length() - 1
+                    cov_bits[e] = cov_bits.get(e, 0) | bit_pos
+                    m ^= lsb
+
+            forced_mask = 0
+            elem_info: list[tuple[int, int, int, int]] = []  # (cov_cnt, -min_w, e, cmask)
             tmp = rem
-            forced_items: list[tuple[int, int, int]] = []
-            seen_forced: set[int] = set()
             while tmp:
                 lsb = tmp & -tmp
                 e = lsb.bit_length() - 1
-                cov = [item for item in active if item[1] & lsb]
-                if not cov:
-                    return
-                if len(cov) == 1:
-                    item = cov[0]
-                    if item[0] not in seen_forced:
-                        seen_forced.add(item[0])
-                        forced_items.append(item)
+                cm = cov_bits[e]
+                if (cm & (cm - 1)) == 0:
+                    forced_mask |= cm
                 else:
-                    elem_cands.append((e, cov))
+                    min_pos = (cm & -cm).bit_length() - 1
+                    elem_info.append((cm.bit_count(), -active[min_pos][2], e, cm))
                 tmp ^= lsb
 
-            if forced_items:
-                for orig_idx, mask, w in forced_items:
+            if forced_mask:
+                fm = forced_mask
+                while fm:
+                    lsb = fm & -fm
+                    p_idx = lsb.bit_length() - 1
+                    orig_idx, mask, w = active[p_idx]
                     cur_w += w
                     if cur_w >= best_w:
                         return
                     cur_sel = (*cur_sel, orig_idx)
                     rem &= ~mask
-                active = [item for item in active if item[0] not in seen_forced]
+                    fm ^= lsb
+                active = [active[pos] for pos in range(n_act) if not (forced_mask & (1 << pos))]
                 continue
 
             # Admissible lower bound 1: fractional volume ceiling (exact integers).
@@ -257,35 +282,51 @@ def exact_set_cover(
             if cur_w + lb_vol >= best_w:
                 return
 
-            # Admissible lower bound 2: disjoint dual packing over uncovered elements.
-            elem_cands.sort(key=lambda pair: (len(pair[1]), pair[0]))
-            avail = rem
-            lb_pack = 0
-            for e, cov in elem_cands:
-                if not (avail & (1 << e)):
-                    continue
-                lb_pack += min(item[2] for item in cov)
-                if cur_w + lb_pack >= best_w:
-                    return
-                union_m = 0
-                for item in cov:
-                    union_m |= item[1]
-                avail &= ~union_m
+            # Admissible lower bound 2: exact integer dual ascent (strictly dominates disjoint packing).
+            elem_info.sort()
+            slacks = [item[2] for item in active]
+            lb_dual = 0
+            for _, _, _, cm in elem_info:
+                c_tmp = cm
+                ms = best_w
+                while c_tmp:
+                    c_lsb = c_tmp & -c_tmp
+                    s_val = slacks[c_lsb.bit_length() - 1]
+                    if s_val < ms:
+                        ms = s_val
+                        if ms == 0:
+                            break
+                    c_tmp ^= c_lsb
+                if ms > 0:
+                    lb_dual += ms
+                    if cur_w + lb_dual >= best_w:
+                        return
+                    c_tmp = cm
+                    while c_tmp:
+                        c_lsb = c_tmp & -c_tmp
+                        slacks[c_lsb.bit_length() - 1] -= ms
+                        c_tmp ^= c_lsb
 
-            # Choose MRV pivot element (fewest coverers, breaking ties by highest min cover weight).
-            pivot_cov = min(
-                elem_cands,
-                key=lambda pair: (len(pair[1]), -min(item[2] for item in pair[1]), pair[0]),
-            )[1]
-            pivot_cov.sort(key=lambda item: (item[2] * scale // item[1].bit_count(), item[2], item[0]))
+            # MRV pivot is elem_info[0] (already sorted by (cov_cnt, -min_w, e)!).
+            pivot_cm = elem_info[0][3]
+            pivot_positions: list[int] = []
+            c_tmp = pivot_cm
+            while c_tmp:
+                c_lsb = c_tmp & -c_tmp
+                pivot_positions.append(c_lsb.bit_length() - 1)
+                c_tmp ^= c_lsb
+            pivot_positions.sort(
+                key=lambda p: (active[p][2] * scale // active[p][1].bit_count(), active[p][2], active[p][0])
+            )
 
-            remaining_pool = list(active)
-            for item in pivot_cov:
-                orig_idx, mask, w = item
-                remaining_pool = [cand for cand in remaining_pool if cand[0] != orig_idx]
+            excluded_mask = 0
+            for p_idx in pivot_positions:
+                orig_idx, mask, w = active[p_idx]
+                excluded_mask |= 1 << p_idx
                 if cur_w + w >= best_w:
                     continue
-                _dfs(rem & ~mask, cur_w + w, (*cur_sel, orig_idx), remaining_pool)
+                rem_pool = [active[pos] for pos in range(n_act) if not (excluded_mask & (1 << pos))]
+                _dfs(rem & ~mask, cur_w + w, (*cur_sel, orig_idx), rem_pool)
             return
 
         if cur_w < best_w:

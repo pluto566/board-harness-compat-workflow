@@ -26,9 +26,9 @@ def cavity_span_distance(
     if orig_cav == dest_cav:
         return 0
     if conn_spec is not None:
-        cmap = conn_spec.cavity_map()
-        if orig_cav in cmap and dest_cav in cmap:
-            c1, c2 = cmap[orig_cav], cmap[dest_cav]
+        c1 = conn_spec.cavity_by_id(orig_cav)
+        c2 = conn_spec.cavity_by_id(dest_cav)
+        if c1 is not None and c2 is not None:
             return abs(c1.row - c2.row) + abs(c1.col - c2.col)
     if orig_cav.isdigit() and dest_cav.isdigit():
         return abs(int(orig_cav) - int(dest_cav))
@@ -53,13 +53,15 @@ def cavity_within_span(
     """Return True iff moving orig_cav -> dest_cav satisfies eff_limit across connector specs."""
     if eff_limit is None or orig_cav == dest_cav:
         return True
-    matched_specs = [
-        sp for sp in conn_specs
-        if sp is not None and (cmap := sp.cavity_map()) is not None and orig_cav in cmap and dest_cav in cmap
-    ]
-    if matched_specs:
-        return all(
-            cavity_span_distance(orig_cav, dest_cav, sp, ordered_cavs) <= eff_limit
-            for sp in matched_specs
-        )
+    matched = False
+    for sp in conn_specs:
+        if sp is not None:
+            c1 = sp.cavity_by_id(orig_cav)
+            c2 = sp.cavity_by_id(dest_cav)
+            if c1 is not None and c2 is not None:
+                matched = True
+                if abs(c1.row - c2.row) + abs(c1.col - c2.col) > eff_limit:
+                    return False
+    if matched:
+        return True
     return cavity_span_distance(orig_cav, dest_cav, None, ordered_cavs) <= eff_limit

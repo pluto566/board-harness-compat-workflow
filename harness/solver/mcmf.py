@@ -58,71 +58,88 @@ def _run_ssp(
     sink: int,
     pi: list[int],
 ) -> int:
-    """Push maximum flow from source to sink along minimum-cost paths using Johnson potentials.
-
-    Updates `graph` and `pi` in place, keeping cost + pi[u] - pi[v] >= 0 globally
-    invariant across all residual edges after every augmentation.
-    """
+    """Push maximum flow from source to sink using Primal-Dual (Dijkstra + tight-graph DFS)."""
     pushed = 0
+    dist = [0] * num_nodes
+    seen = [0] * num_nodes
+    vis = [0] * num_nodes
+    gen = 0
+    vis_gen = 0
+    heappush = heapq.heappush
+    heappop = heapq.heappop
+
+    def _dfs_tight(u: int, limit: int, iters: list[int]) -> int:
+        if u == sink:
+            return limit
+        vis[u] = vis_gen
+        gu = graph[u]
+        pu = pi[u]
+        deg = len(gu)
+        idx = iters[u]
+        while idx < deg:
+            edge = gu[idx]
+            cap = edge[2]
+            if cap > 0:
+                v = edge[0]
+                if vis[v] != vis_gen and edge[3] + pu - pi[v] == 0:
+                    f = _dfs_tight(v, limit if limit < cap else cap, iters)
+                    if f > 0:
+                        edge[2] -= f
+                        graph[v][edge[1]][2] += f
+                        iters[u] = idx
+                        return f
+            idx += 1
+        iters[u] = idx
+        return 0
+
     while True:
-        dist: dict[int, int] = {source: 0}
-        settled: dict[int, int] = {}
-        parent_node: dict[int, int] = {}
-        parent_edge: dict[int, int] = {}
+        gen += 1
+        seen[source] = gen
+        dist[source] = 0
+        settled: list[tuple[int, int]] = []
         heap: list[tuple[int, int]] = [(0, source)]
 
         reached_sink = False
         delta = 0
         while heap:
-            d, u = heapq.heappop(heap)
+            d, u = heappop(heap)
             if d != dist[u]:
                 continue
-            settled[u] = d
+            settled.append((u, d))
             if u == sink:
                 reached_sink = True
                 delta = d
                 break
             pu = pi[u]
-            for idx, edge in enumerate(graph[u]):
+            for edge in graph[u]:
                 if edge[2] <= 0:
                     continue
                 v = edge[0]
-                rc = edge[3] + pu - pi[v]
-                nd = d + rc
-                prev = dist.get(v)
-                if prev is None or nd < prev:
+                nd = d + edge[3] + pu - pi[v]
+                if seen[v] != gen or nd < dist[v]:
+                    seen[v] = gen
                     dist[v] = nd
-                    parent_node[v] = u
-                    parent_edge[v] = idx
-                    heapq.heappush(heap, (nd, v))
+                    heappush(heap, (nd, v))
 
         if not reached_sink:
             break
 
-        # Shift settled nodes with d < delta by -(delta - d); keeps pi globally valid.
-        for u, d in settled.items():
-            if d < delta:
-                pi[u] -= delta - d
+        if delta > 0:
+            for u, d in settled:
+                if d < delta:
+                    pi[u] -= delta - d
 
-        # Determine bottleneck capacity along augmenting path.
-        bottleneck: int | None = None
-        cur = sink
-        while cur != source:
-            prev_u = parent_node[cur]
-            e = graph[prev_u][parent_edge[cur]]
-            if bottleneck is None or e[2] < bottleneck:
-                bottleneck = e[2]
-            cur = prev_u
-
-        assert bottleneck is not None and bottleneck > 0
-        cur = sink
-        while cur != source:
-            prev_u = parent_node[cur]
-            e = graph[prev_u][parent_edge[cur]]
-            e[2] -= bottleneck
-            graph[cur][e[1]][2] += bottleneck
-            cur = prev_u
-        pushed += bottleneck
+        # Push ALL augmenting flow along the 0-reduced-cost tight subgraph before next Dijkstra.
+        iters = [0] * num_nodes
+        while True:
+            max_src = sum(e[2] for e in graph[source] if e[2] > 0)
+            if max_src <= 0:
+                break
+            vis_gen += 1
+            f = _dfs_tight(source, max_src, iters)
+            if f == 0:
+                break
+            pushed += f
 
     return pushed
 

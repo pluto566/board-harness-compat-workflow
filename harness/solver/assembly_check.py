@@ -70,10 +70,7 @@ def _cavity_mech_findings_for_combo(
 ) -> list[CompatibilityFinding]:
     """Check per-cavity max_crimps, AWG range, and known cavity IDs across all active ends."""
     end_to_conn: dict[str, BoardConnectorV2] = {host_end_id: host_conn, **target_conns_by_end}
-    cav_specs_by_end = {
-        eid: (catalog[bconn.part_number].cavity_map() if bconn.part_number in catalog else {})
-        for eid, bconn in end_to_conn.items()
-    }
+    spec_by_end = {eid: catalog.get(bconn.part_number) for eid, bconn in end_to_conn.items()}
     crimp_counts: dict[tuple[str, str], int] = defaultdict(int)
     for cond in topology.conductors:
         for term in cond.terminals:
@@ -85,21 +82,23 @@ def _cavity_mech_findings_for_combo(
         for term in cond.terminals:
             if term.parked or term.end_id not in end_to_conn:
                 continue
-            bconn = end_to_conn[term.end_id]
-            c_specs = cav_specs_by_end[term.end_id]
-            cspec = c_specs.get(term.cavity_id)
+            spec = spec_by_end[term.end_id]
+            if spec is None or not spec.cavities:
+                continue
+            cspec = spec.cavity_by_id(term.cavity_id)
             if cspec is not None:
-                out.extend(
-                    check_cavity_mechanical(
-                        cond,
-                        cspec,
-                        crimp_counts[(term.end_id, term.cavity_id)],
-                        board_id=bconn.board_id,
-                        connector_ref=bconn.connector_ref,
-                        cavity_id=term.cavity_id,
-                    )
+                mf = check_cavity_mechanical(
+                    cond,
+                    cspec,
+                    crimp_counts[(term.end_id, term.cavity_id)],
+                    board_id=end_to_conn[term.end_id].board_id,
+                    connector_ref=end_to_conn[term.end_id].connector_ref,
+                    cavity_id=term.cavity_id,
                 )
-            elif c_specs:
+                if mf:
+                    out.extend(mf)
+            else:
+                bconn = end_to_conn[term.end_id]
                 out.append(
                     CompatibilityFinding(
                         severity="S3",

@@ -25,6 +25,7 @@ from ..contracts import (
     SolveResultV2,
     SolveSolutionV2,
     TargetSpec,
+    TerminalRef,
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
@@ -36,7 +37,7 @@ from .assembly_check import (
     _cavity_max_crimps_multi,
     _cavity_max_crimps_single,
 )
-from .electrical import pins_compatible
+from .net_eval import _pins_compatible_bool
 
 
 class SolverBackend(Protocol):
@@ -85,11 +86,12 @@ def _pin_matches_signals(pin: BoardPinV2, signals: frozenset[str]) -> bool:
 def _connector_cavities(conn: BoardConnectorV2, catalog: dict[str, ConnectorSpec]) -> tuple[str, ...]:
     spec = catalog.get(conn.part_number)
     if spec is not None and spec.cavities:
-        ids = [c.cavity_id for c in spec.cavities if not c.mechanical_only]
-        for pin in conn.pins:
-            if pin.cavity_id not in ids:
-                ids.append(pin.cavity_id)
-        return tuple(ids)
+        base: tuple[str, ...] = spec._non_mech_cavity_ids  # type: ignore[attr-defined]
+        base_set = set(base)
+        extras = [pin.cavity_id for pin in conn.pins if pin.cavity_id not in base_set]
+        if not extras:
+            return base
+        return base + tuple(dict.fromkeys(extras))
     return tuple(pin.cavity_id for pin in conn.pins)
 
 
@@ -102,34 +104,24 @@ def _compatible_across_targets(
     catalog: dict[str, ConnectorSpec],
 ) -> bool:
     """True iff `host_pin` mated to `target_cavity` on EVERY target board has 0 S0..S3 findings."""
-    h_cspec = host_spec.cavity_map().get(host_pin.cavity_id) if host_spec is not None else None
+    h_cspec = host_spec.cavity_by_id(host_pin.cavity_id) if host_spec is not None else None
+    awg = conductor.awg
+    if h_cspec is not None and (
+        h_cspec.max_crimps < 1
+        or (h_cspec.min_awg <= h_cspec.max_awg and not (h_cspec.min_awg <= awg <= h_cspec.max_awg))
+    ):
+        return False
     h_elec = host_pin.electrical
-    h_proto = h_elec.protocol.strip().upper()
-    h_nc = h_proto == "NC" or h_elec.role.strip().lower() == "nc"
+    h_nc = h_elec._proto_u == "NC" or h_elec._role_l == "nc"  # type: ignore[attr-defined]
     for t_conn in target_conns:
         tp = t_conn.pin_by_cavity(target_cavity)
         if tp is None:
             if not h_nc:
                 return False
             continue
-        t_elec = tp.electrical
-        t_proto = t_elec.protocol.strip().upper()
-        t_nc = t_proto == "NC" or t_elec.role.strip().lower() == "nc"
-        if h_nc != t_nc:
-            return False
-        if not h_nc:
-            if h_elec.isolation_domain != t_elec.isolation_domain:
-                return False
-            shared_mux = h_elec.pinmux_group is not None and h_elec.pinmux_group == t_elec.pinmux_group
-            if h_proto != t_proto and not shared_mux:
-                return False
-            if h_proto not in ("PWR", "GND", "SHIELD") and h_elec.bus_group != t_elec.bus_group and not shared_mux:
-                return False
         t_spec = catalog.get(t_conn.part_number)
-        t_cspec = t_spec.cavity_map().get(target_cavity) if t_spec is not None else None
-        specs = tuple(s for s in (h_cspec, t_cspec) if s is not None)
-        ok, _ = pins_compatible(host_pin, tp, conductor=conductor, cavity_specs=specs, board_id=t_conn.board_id)
-        if not ok:
+        t_cspec = t_spec.cavity_by_id(target_cavity) if t_spec is not None else None
+        if not _pins_compatible_bool(host_pin, tp, awg=awg, h_cspec=None, t_cspec=t_cspec):
             return False
     return True
 
@@ -233,8 +225,8 @@ def build_moves_and_cycles(
     order: WorkOrderV2,
 ) -> tuple[tuple[MoveOperation, ...], int, int]:
     """Compute ordered MoveOperations, cycle_complexity and total_cost from stock -> new_topology."""
-    old_map = stock.conductor_map()
-    new_map = new_topology.conductor_map()
+    old_map = stock._cond_index  # type: ignore[attr-defined]
+    new_map = new_topology._cond_index  # type: ignore[attr-defined]
 
     raw_moves: list[tuple[str, str, str, str | None, str | None, int]] = []
     # Track displacement graphs per end: from_cav -> (cond_id, to_cav)
@@ -248,6 +240,8 @@ def build_moves_and_cycles(
                 raw_moves.append((cid, term.end_id, "add", None, term.cavity_id, term_cost))
             continue
         old_c = old_map[cid]
+        if old_c is new_c or old_c.terminals == new_c.terminals:
+            continue
         old_by_end = {t.end_id: t for t in old_c.terminals}
         new_by_end = {t.end_id: t for t in new_c.terminals}
         for end_id in sorted(set(old_by_end) | set(new_by_end)):
@@ -316,19 +310,35 @@ def _apply_single_end_assignment(
 ) -> HarnessTopologyV2:
     """Return a new HarnessTopologyV2 with `end_id` terminals updated per conductor."""
     new_conductors: list[ConductorV2] = []
+    any_changed = False
     for cond in stock.conductors:
-        if cond.conductor_id not in cav_by_conductor:
+        cid = cond.conductor_id
+        if cid not in cav_by_conductor:
             new_conductors.append(cond)
             continue
-        target_cav = cav_by_conductor[cond.conductor_id]
-        new_terms = tuple(
-            (replace(term, parked=True) if target_cav is None else replace(term, cavity_id=target_cav, parked=False))
-            if term.end_id == end_id
-            else term
-            for term in cond.terminals
-        )
-        new_conductors.append(replace(cond, terminals=new_terms))
-    return replace(stock, conductors=tuple(new_conductors))
+        target_cav = cav_by_conductor[cid]
+        cond_changed = False
+        new_terms: list[TerminalRef] = []
+        for term in cond.terminals:
+            if term.end_id != end_id:
+                new_terms.append(term)
+            elif target_cav is None:
+                if term.parked:
+                    new_terms.append(term)
+                else:
+                    cond_changed = True
+                    new_terms.append(TerminalRef(term.end_id, term.cavity_id, term.connector_ref, term.crimp_part, True))
+            elif not term.parked and term.cavity_id == target_cav:
+                new_terms.append(term)
+            else:
+                cond_changed = True
+                new_terms.append(TerminalRef(term.end_id, target_cav, term.connector_ref, term.crimp_part, False))
+        if cond_changed:
+            any_changed = True
+            new_conductors.append(cond.with_terminals(tuple(new_terms)))
+        else:
+            new_conductors.append(cond)
+    return stock.with_conductors(tuple(new_conductors)) if any_changed else stock
 
 
 def _action_tier_for_solution(
@@ -378,7 +388,10 @@ def _make_solution(
     verdict = "REPIN" if (moved_terminals > 0 or any(mv.action != "move" for mv in moves)) else "PASS"
     tier = _action_tier_for_solution(stock, moves, is_primary_requested=is_primary_requested)
     if new_topo.conductors != stock.conductors or new_topo.ends != stock.ends:
-        new_topo = replace(new_topo, continuity_tier="unmeasured")
+        new_topo = HarnessTopologyV2(
+            new_topo.harness_id, new_topo.ends, new_topo.conductors, new_topo.source,
+            "unmeasured", new_topo.stock_qty, new_topo.unit_cost_cents, new_topo.schema,
+        )
     cand = CandidateWiringV2(
         snapshot_id=workspace.snapshot_id, harness_id=stock.harness_id,
         topology=new_topo, moves=moves, source_order_id=order.order_id,

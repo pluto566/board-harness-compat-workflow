@@ -18,6 +18,8 @@ from .base import (
 class ElectricalAttr(_ContractBase):
     """Electrical, protocol, voltage domain, current and isolation properties of a pin."""
 
+    __slots__ = ("_proto_u", "_role_l", "_dir_l", "_pull_l")
+
     bus_group: str
     protocol: str
     role: str
@@ -49,6 +51,10 @@ class ElectricalAttr(_ContractBase):
                 raise ValueError(
                     f"voltage_min_mv ({self.voltage_min_mv}) 不能大于 voltage_max_mv ({self.voltage_max_mv})"
                 )
+        object.__setattr__(self, "_proto_u", self.protocol.strip().upper())
+        object.__setattr__(self, "_role_l", self.role.strip().lower())
+        object.__setattr__(self, "_dir_l", self.direction.strip().lower() if self.direction else "")
+        object.__setattr__(self, "_pull_l", self.pull_type.strip().lower() if self.pull_type else "")
 
 
 @dataclass(frozen=True)
@@ -86,6 +92,8 @@ class BoardPinV2(_ContractBase):
 class BoardConnectorV2(_ContractBase):
     """Connector instance mounted on a board with verified placement and pinout."""
 
+    __slots__ = ("_pin_index",)
+
     board_id: str
     connector_ref: str
     part_number: str
@@ -107,23 +115,23 @@ class BoardConnectorV2(_ContractBase):
         _check_int("rotation_deg", self.rotation_deg)
         _check_int("x_um", self.x_um)
         _check_int("y_um", self.y_um)
-        cavities = [p.cavity_id for p in self.pins]
-        if len(cavities) != len(set(cavities)):
+        pin_index = {p.cavity_id: p for p in self.pins}
+        if len(pin_index) != len(self.pins):
             raise ValueError(f"{self.board_id}.{self.connector_ref} 存在重复 cavity_id")
+        object.__setattr__(self, "_pin_index", pin_index)
 
     def pin_map(self) -> dict[str, BoardPinV2]:
-        return {p.cavity_id: p for p in self.pins}
+        return dict(self._pin_index)  # type: ignore[attr-defined]
 
     def pin_by_cavity(self, cavity_id: str) -> BoardPinV2 | None:
-        for pin in self.pins:
-            if pin.cavity_id == cavity_id:
-                return pin
-        return None
+        return self._pin_index.get(cavity_id)  # type: ignore[attr-defined]
 
 
 @dataclass(frozen=True)
 class BoardArtifactV2(_ContractBase):
     """Content-addressed verified evidence artifact for a single board revision."""
+
+    __slots__ = ("_conn_index",)
 
     artifact_id: str
     board_id: str
@@ -144,17 +152,18 @@ class BoardArtifactV2(_ContractBase):
         _check_non_empty_str("board_id", self.board_id)
         _check_non_empty_str("family", self.family)
         _check_non_empty_str("revision", self.revision)
-        refs = [c.connector_ref for c in self.connectors]
-        if len(refs) != len(set(refs)):
+        conn_index = {c.connector_ref: c for c in self.connectors}
+        if len(conn_index) != len(self.connectors):
             raise ValueError(f"{self.board_id} 存在重复 connector_ref")
+        object.__setattr__(self, "_conn_index", conn_index)
 
     def connector_map(self) -> dict[str, BoardConnectorV2]:
-        return {c.connector_ref: c for c in self.connectors}
+        return dict(self._conn_index)  # type: ignore[attr-defined]
 
     def get_connector(self, connector_ref: str) -> BoardConnectorV2:
-        for conn in self.connectors:
-            if conn.connector_ref == connector_ref:
-                return conn
+        conn = self._conn_index.get(connector_ref)  # type: ignore[attr-defined]
+        if conn is not None:
+            return conn
         raise KeyError(f"板卡 {self.board_id} 不存在连接器 {connector_ref}")
 
     def nets_dict(self) -> dict[str, tuple[str, ...]]:

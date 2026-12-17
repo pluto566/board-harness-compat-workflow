@@ -257,6 +257,27 @@ def _solve_l2_dual_or_flow(
                 flow_edges.append((add_node, g_off + g, block_caps[g], order.cost_model.add_wire_cost))
                 flow_lbs.append(0)
 
+    a_grp_sets = [set(a_grp) for a_grp, _ in blocks]
+    b_grp_sets = [set(b_grp) for _, b_grp in blocks]
+    grp_has_free_a = [
+        any(a not in forbidden_a and max_crimps_a.get(a, 1) > 0 for a in a_grp)
+        for a_grp, _ in blocks
+    ]
+    grp_has_free_b = [
+        any(b not in forbidden_b and max_crimps_b.get(b, 1) > 0 for b in b_grp)
+        for _, b_grp in blocks
+    ]
+    # All conductors in L2 share identical AWG, so block mechanical compatibility is uniform across conductors.
+    grp_mech_ok = [
+        not any(a in host_cav_specs and check_cavity_mechanical(rep_cond, host_cav_specs[a]) for a in a_grp)
+        and not any(
+            b in tmap and check_cavity_mechanical(rep_cond, tmap[b])
+            for tmap in target_cav_specs_list
+            for b in b_grp
+        )
+        for a_grp, b_grp in blocks
+    ]
+
     for i, cond in enumerate(conductors):
         a0 = orig_a[cond.conductor_id]
         b0 = orig_b[cond.conductor_id]
@@ -265,18 +286,16 @@ def _solve_l2_dual_or_flow(
         cost_a = move_cost_for_conductor(order.cost_model, cond, host_end)
         cost_b = move_cost_for_conductor(order.cost_model, cond, target_end)
 
-        for g, (a_grp, b_grp) in enumerate(blocks):
-            in_a = a0 in set(a_grp)
-            in_b = b0 in set(b_grp)
+        for g in range(num_g):
+            if not grp_mech_ok[g]:
+                continue
+            in_a = a0 in a_grp_sets[g]
+            in_b = b0 in b_grp_sets[g]
             if (lock_a_w and not in_a) or (lock_b_w and not in_b):
                 continue
-            if not in_a and not any(a not in forbidden_a and max_crimps_a.get(a, 1) > 0 for a in a_grp):
+            if not in_a and not grp_has_free_a[g]:
                 continue
-            if not in_b and not any(b not in forbidden_b and max_crimps_b.get(b, 1) > 0 for b in b_grp):
-                continue
-            if any(a in host_cav_specs and check_cavity_mechanical(cond, host_cav_specs[a]) for a in a_grp):
-                continue
-            if any(b in tmap and check_cavity_mechanical(cond, tmap[b]) for tmap in target_cav_specs_list for b in b_grp):
+            if not in_b and not grp_has_free_b[g]:
                 continue
             edge_cost = (0 if in_a else big + cost_a) + (0 if in_b else big + cost_b)
             w_to_g_idx[(i, g)] = len(flow_edges)

@@ -177,8 +177,14 @@ def _sh_cavities(circuits: int) -> tuple[CavitySpec, ...]:
     return elec + tabs
 
 
+_BUILTIN_SPECS_CACHE: tuple[ConnectorSpec, ...] | None = None
+
+
 def build_builtin_specs() -> list[ConnectorSpec]:
     """Build built-in connector specifications (JST XH/PH/SH, Molex Micro-Fit 3.0, IDC, unkeyed headers)."""
+    global _BUILTIN_SPECS_CACHE
+    if _BUILTIN_SPECS_CACHE is not None:
+        return list(_BUILTIN_SPECS_CACHE)
     specs: list[ConnectorSpec] = []
 
     # 1. JST XH Series (2..10 circuits, 2.50 mm pitch, pin 1 on right at boss_right)
@@ -361,4 +367,5 @@ def build_builtin_specs() -> list[ConnectorSpec]:
     from .builtins_ext import build_builtin_ext_specs
 
     specs.extend(build_builtin_ext_specs())
-    return specs
+    _BUILTIN_SPECS_CACHE = tuple(specs)
+    return list(_BUILTIN_SPECS_CACHE)

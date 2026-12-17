@@ -100,65 +100,81 @@ def parse_protel2_netlist(
         lines = data.decode("utf-8").splitlines()
     except UnicodeDecodeError as exc:
         raise ConfirmationRequiredV2("NETLIST_SYNTAX", source, f"网表需要 UTF-8 文本: {exc}") from exc
-    require(bool(lines) and lines[0].strip() == "PROTEL NETLIST 2.0", "NETLIST_SYNTAX", f"{source}:1", "缺少 Protel2 网表头")
+    if not lines or lines[0].strip() != "PROTEL NETLIST 2.0":
+        raise ConfirmationRequiredV2("NETLIST_SYNTAX", f"{source}:1", "缺少 Protel2 网表头")
 
     opener: str | None = None
-    block: list[tuple[str, str]] = []
-    blocks: list[tuple[str, list[tuple[str, str]]]] = []
+    expected_close = ""
+    block: list[tuple[int, str]] = []
+    blocks: list[tuple[str, list[tuple[int, str]]]] = []
     for lineno, raw in enumerate(lines[1:], 2):
         line = raw.strip()
         if not line:
             continue
-        loc = f"{source}:{lineno}"
         if opener is None:
-            require(line in ("[", "("), "NETLIST_SYNTAX", loc, f"未知网表块起始符号 {line!r}")
-            opener = line
-        elif (opener, line) in (("[", "]"), ("(", ")")):
+            if line == "[":
+                opener, expected_close = "[", "]"
+            elif line == "(":
+                opener, expected_close = "(", ")"
+            else:
+                raise ConfirmationRequiredV2("NETLIST_SYNTAX", f"{source}:{lineno}", f"未知网表块起始符号 {line!r}")
+        elif line == expected_close:
             blocks.append((opener, block))
             opener, block = None, []
+        elif line in ("[", "]", "(", ")"):
+            raise ConfirmationRequiredV2("NETLIST_SYNTAX", f"{source}:{lineno}", "网表块界限冲突")
         else:
-            require(line not in ("[", "]", "(", ")"), "NETLIST_SYNTAX", loc, "网表块界限冲突")
-            block.append((loc, line))
-    require(opener is None, "NETLIST_SYNTAX", source, "网表块未闭合")
+            block.append((lineno, line))
+    if opener is not None:
+        raise ConfirmationRequiredV2("NETLIST_SYNTAX", source, "网表块未闭合")
 
     components: dict[str, dict[str, str]] = {}
     net_by_pin: dict[tuple[str, str], str] = {}
     nets_mut: dict[str, list[tuple[str, str]]] = {}
+    member_match = PROTEL_MEMBER_RE.match
 
     for kind, rows in blocks:
-        require(bool(rows), "NETLIST_SYNTAX", source, "空网表块")
-        first_loc, first = rows[0]
+        if not rows:
+            raise ConfirmationRequiredV2("NETLIST_SYNTAX", source, "空网表块")
+        first_ln, first = rows[0]
         if kind == "[":
             props: dict[str, str] = {}
             idx = 0
-            while idx < len(rows):
-                key_loc, key = rows[idx]
+            n_rows = len(rows)
+            while idx < n_rows:
+                key = rows[idx][1]
                 if key == "*":
                     break
-                val = rows[idx + 1][1] if idx + 1 < len(rows) and rows[idx + 1][1] != "*" else ""
+                val = rows[idx + 1][1] if idx + 1 < n_rows and rows[idx + 1][1] != "*" else ""
                 props[key] = val
                 idx += 2
             designator = props.get("DESIGNATOR") or props.get("Designator") or ""
-            require(bool(designator), "NETLIST_SYNTAX", first_loc, "器件块缺少 DESIGNATOR")
-            require(designator not in components, "DUPLICATE_COMPONENT", first_loc, f"重复器件 {designator}")
+            if not designator:
+                raise ConfirmationRequiredV2("NETLIST_SYNTAX", f"{source}:{first_ln}", "器件块缺少 DESIGNATOR")
+            if designator in components:
+                raise ConfirmationRequiredV2("DUPLICATE_COMPONENT", f"{source}:{first_ln}", f"重复器件 {designator}")
             components[designator] = props
             continue
 
         net_name = first
-        require(net_name not in nets_mut, "DUPLICATE_NET", first_loc, f"重复网络 {net_name}")
-        require(len(rows) >= 2, "EMPTY_NET", first_loc, f"网络 {net_name} 无成员")
+        if net_name in nets_mut:
+            raise ConfirmationRequiredV2("DUPLICATE_NET", f"{source}:{first_ln}", f"重复网络 {net_name}")
+        if len(rows) < 2:
+            raise ConfirmationRequiredV2("EMPTY_NET", f"{source}:{first_ln}", f"网络 {net_name} 无成员")
         members: list[tuple[str, str]] = []
-        for mem_loc, line in rows[1:]:
-            match = PROTEL_MEMBER_RE.match(line)
-            require(match is not None, "NETLIST_SYNTAX", mem_loc, f"无法解析网表成员 {line!r}")
+        for mem_ln, line in rows[1:]:
+            match = member_match(line)
+            if match is None:
+                raise ConfirmationRequiredV2("NETLIST_SYNTAX", f"{source}:{mem_ln}", f"无法解析网表成员 {line!r}")
             des, pin_num = match.group(1), match.group(2)
             key = (des, pin_num)
-            require(
-                key not in net_by_pin,
-                "DUPLICATE_NET_PIN",
-                mem_loc,
-                f"{des}.{pin_num} 已出现在网络 {net_by_pin.get(key)}，又出现在 {net_name}",
-            )
+            prev_net = net_by_pin.get(key)
+            if prev_net is not None:
+                raise ConfirmationRequiredV2(
+                    "DUPLICATE_NET_PIN",
+                    f"{source}:{mem_ln}",
+                    f"{des}.{pin_num} 已出现在网络 {prev_net}，又出现在 {net_name}",
+                )
             net_by_pin[key] = net_name
             members.append(key)
         nets_mut[net_name] = members

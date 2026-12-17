@@ -28,7 +28,7 @@ def _rc_spare_slot(
         spec = catalog.get(conn.part_number)
         if not spec or not spec.cavities:
             continue
-        slot = spec.cavity_map().get(dest)
+        slot = spec.cavity_by_id(dest)
         if not slot or slot.mechanical_only or slot.max_crimps < 1:
             return False
         if slot.min_awg <= slot.max_awg and not (slot.min_awg <= cond.awg <= slot.max_awg):
@@ -45,7 +45,7 @@ def _rc_verify_dual_certificate(
     cert: DualCertificate,
 ) -> bool:
     """Independently verify O(|E|) complementary slackness of DualCertificate."""
-    catalog = workspace.connector_catalog_map()
+    catalog = workspace._catalog_index  # type: ignore[attr-defined]
     host_conn = workspace.get_board(order.host_board_id).get_connector(order.host_connector_ref)
     host_spec = catalog.get(host_conn.part_number)
 
@@ -59,7 +59,7 @@ def _rc_verify_dual_certificate(
     movable_end = order.host_end_id if is_host_movable else target_end
     target_conns = [workspace.get_board(t.board_id).get_connector(t.connector_ref) for t in required_targets]
     end_allowed = movable_end in order.movable_ends
-    stock_map = stock.conductor_map()
+    stock_map = stock._cond_index  # type: ignore[attr-defined]
     park_enabled = order.allow_park_wire and end_allowed
 
     # The submitted certificate must not define its own optimization problem.
@@ -105,7 +105,7 @@ def _rc_verify_dual_certificate(
         right_index_by_key[item] = j
 
     # Check dual_v <= 0 and unmatched right keys have dual_v == 0.
-    cand_map = candidate_topo.conductor_map()
+    cand_map = candidate_topo._cond_index  # type: ignore[attr-defined]
     matched_right_indices: set[int] = set()
     assigned_j_for_i: dict[int, int] = {}
 
@@ -134,6 +134,10 @@ def _rc_verify_dual_certificate(
     # Verify dual_u[i] + dual_v[j] <= cost(i, j) on ALL legal edges, and == on assigned edges!
     primal_sum = 0
     matched_edges = 0
+    pair_cache: dict[tuple[str, str, int], bool] = {}
+    order_span = order.max_cavity_span
+    host_pin_by_cav = host_conn.pin_by_cavity
+
     for i, (cid, _) in enumerate(parsed_left):
         cond = stock_map[cid]
         orig_term = next(t for t in cond.terminals if t.end_id == movable_end and not t.parked)
@@ -146,6 +150,9 @@ def _rc_verify_dual_certificate(
         wire_locked = (not end_allowed) or (cid in locked_c)
         unit_cost = _rc_move_cost(order, cond, movable_end)
         du = cert.dual_u[i]
+        has_span = order_span is not None or cond.max_cavity_span is not None
+        fixed_hp = host_pin_by_cav(other_cav) if (other_cav is not None and not is_host_movable) else None
+        awg = cond.awg
 
         for j, (rkind, rval) in enumerate(parsed_right):
             if rkind == "PARK":
@@ -160,18 +167,33 @@ def _rc_verify_dual_certificate(
                     continue
                 if cand_cav != orig_cav and cand_cav in forb_dest:
                     continue
-                if not _rc_span_ok(cond, order, orig_cav, cand_cav, is_host_movable, host_spec, target_conns, parsed_right, catalog):
+                if has_span and cand_cav != orig_cav and not _rc_span_ok(
+                    cond, order, orig_cav, cand_cav, is_host_movable, host_spec, target_conns, parsed_right, catalog
+                ):
                     continue
                 if cond.is_floating:
                     if not _rc_spare_slot(cond, cand_cav, conns, catalog):
                         continue
                 elif is_host_movable:
-                    hp = host_conn.pin_by_cavity(cand_cav)
-                    if hp is None or not _rc_pair_ok(hp, target_conns, other_cav, cond, host_spec, catalog):
+                    assert other_cav is not None
+                    ck = (cand_cav, other_cav, awg)
+                    ok = pair_cache.get(ck)
+                    if ok is None:
+                        hp = host_pin_by_cav(cand_cav)
+                        ok = hp is not None and _rc_pair_ok(hp, target_conns, other_cav, cond, host_spec, catalog)
+                        pair_cache[ck] = ok
+                    if not ok:
                         continue
                 else:
-                    hp = host_conn.pin_by_cavity(other_cav)
-                    if hp is None or not _rc_pair_ok(hp, target_conns, cand_cav, cond, host_spec, catalog):
+                    if fixed_hp is None:
+                        continue
+                    assert other_cav is not None
+                    ck = (other_cav, cand_cav, awg)
+                    ok = pair_cache.get(ck)
+                    if ok is None:
+                        ok = _rc_pair_ok(fixed_hp, target_conns, cand_cav, cond, host_spec, catalog)
+                        pair_cache[ck] = ok
+                    if not ok:
                         continue
                 edge_cost = 0 if cand_cav == orig_cav else big + unit_cost
 

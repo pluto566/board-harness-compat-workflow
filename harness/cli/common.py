@@ -3,14 +3,9 @@
 from __future__ import annotations
 
 import argparse
-import json
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any
-
-from cases.benchmarks import load_scenario
-from cases.benchmarks.verified_eda import M1_BENCHMARK_CASES, load_eda_workspace, read_eda_order
 
 from ..contracts import (
     MatrixCellV2,
@@ -19,43 +14,23 @@ from ..contracts import (
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
-from ..evidence import load_workspace_manifest
 from ..io_utils import ConfirmationRequiredV2, strict_json_object
-from ..order_flow import (
-    audit_draft_v2,
-    build_clarification_checklist,
-    extract_rules_v2,
+from .exit_codes import (
+    EXIT_BENCHMARK_FAIL,
+    EXIT_ERROR,
+    EXIT_NEEDS_CONFIRMATION,
+    EXIT_OK,
+    EXIT_UNSAT,
+    VERDICT_EXIT_CODES,
+    _emit_error,
+    _emit_json,
 )
-from ..recheck import recheck_v2, write_candidate_v2
-from ..solver import (
-    compute_compat_matrix,
-    evaluate_board_pair_hazard,
-    solve_v2,
+
+M1_BENCHMARK_CASES = (
+    ("cases/case01_reuse.json", "PASS"),
+    ("cases/case02_repin.json", "REPIN"),
+    ("cases/case03_unsat.json", "UNSAT"),
 )
-
-EXIT_OK = 0
-EXIT_BENCHMARK_FAIL = 1
-EXIT_ERROR = 2
-EXIT_UNSAT = 3
-EXIT_NEEDS_CONFIRMATION = 4
-
-VERDICT_EXIT_CODES: dict[str, int] = {
-    "PASS": EXIT_OK,
-    "REPIN": EXIT_OK,
-    "UNSAT": EXIT_UNSAT,
-    "NEEDS_CONFIRMATION": EXIT_NEEDS_CONFIRMATION,
-}
-
-def _emit_json(payload: Any) -> None:
-    print(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False))
-
-
-def _emit_error(message: str, *, as_json: bool = False, code: str = "CLI_ERROR") -> int:
-    if as_json:
-        _emit_json({"ok": False, "error_code": code, "error": message})
-    else:
-        print(f"[ERROR:{code}] {message}", file=sys.stderr)
-    return EXIT_ERROR
 
 
 def solve_and_recheck(
@@ -67,6 +42,9 @@ def solve_and_recheck(
     l3_node_budget: int | None = None,
 ) -> tuple[SolveResultV2, RecheckProofV2]:
     """Run deterministic solve_v2, atomically persist candidate.json, and certify with recheck_v2."""
+    from ..recheck import recheck_v2, write_candidate_v2
+    from ..solver import solve_v2
+
     solve_result = solve_v2(workspace, order, backend=backend, l3_node_budget=l3_node_budget)
     primary = solve_result.primary_solution
     if primary is None:
@@ -114,8 +92,10 @@ def _load_workspace_source(
         raise ValueError("--scenario 与 --workspace 不可同时指定")
 
     if scenario:
+        from cases.benchmarks import load_scenario
         return load_scenario(scenario)
     if ws_manifest:
+        from ..evidence.workspace import load_workspace_manifest
         cache_dir = Path(args.cache_dir) if getattr(args, "cache_dir", None) else None
         trust_root = Path(args.trust_root) if getattr(args, "trust_root", None) else None
         loaded = load_workspace_manifest(
@@ -124,6 +104,7 @@ def _load_workspace_source(
             trust_root=trust_root,
         )
         return loaded.workspace, None
+    from cases.benchmarks.verified_eda import load_eda_workspace
     return load_eda_workspace(trusted_id=getattr(args, "trusted_id", None)), None
 
 
@@ -172,8 +153,11 @@ def _load_order_for_review(
         raw = strict_json_object(p.read_bytes(), str(p))
         schema = raw.get("schema")
         if schema is None and "required_boards" in raw and "harness" in raw:
+            from cases.benchmarks.verified_eda import read_eda_order
             wo, _ = read_eda_order(raw, str(p))
             return wo, None
+        from ..order_flow.audit import audit_draft_v2
+        from ..order_flow.clarify import build_clarification_checklist
         oid = order_id_override or str(raw.get("order_id") or p.stem)
         if schema == "order-draft/2":
             turns = raw.pop("turns", None)
@@ -197,6 +181,9 @@ def _load_order_for_review(
         return (wo, None) if wo is not None and checklist.is_complete else (None, checklist)
 
     if order_text and order_text.strip():
+        from ..order_flow.audit import audit_draft_v2
+        from ..order_flow.clarify import build_clarification_checklist
+        from ..order_flow.extractor_rule import extract_rules_v2
         clean = order_text.strip()
         oid = order_id_override or "cli-order"
         raw_draft = extract_rules_v2([clean], workspace)
@@ -241,6 +228,7 @@ def _compute_order_matrix_cells(
 
     req_pairs = [((t.host_board_id or order.host_board_id), t.board_id) for t in order.targets if t.requirement == "required"]
     if primary is None or active_base is None:
+        from ..solver.matrix import compute_compat_matrix
         return compute_compat_matrix(
             workspace,
             host_boards=[order.host_board_id],
@@ -252,6 +240,7 @@ def _compute_order_matrix_cells(
             target_end_id=t_end,
         )
 
+    from ..solver.electrical import evaluate_board_pair_hazard
     # Evaluate primary solution candidate across ALL daughter boards (to surface regression & cross-plug S0!)
     daughter_ids = [
         b.board_id
@@ -305,6 +294,7 @@ def _compute_order_matrix_cells(
     # Append other inventory harnesses (before-only baseline) for cross-harness comparison
     other_hids = [h.harness_id for h in workspace.inventory if h.harness_id != primary.harness_id]
     if other_hids:
+        from ..solver.matrix import compute_compat_matrix
         other_cells = compute_compat_matrix(
             workspace,
             host_boards=[order.host_board_id],

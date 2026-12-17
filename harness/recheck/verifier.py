@@ -231,6 +231,7 @@ def recheck_v2(
                 raise RecheckErrorV2("UNSAT 结论不得输出候选线序或可行解")
             stock_id = order.candidate_harnesses[0] if order.candidate_harnesses else workspace.inventory[0].harness_id
             stock = workspace.get_harness(stock_id)
+            sim_cache: dict[Any, tuple[int, list[CompatibilityFinding]]] = {}
             before_hazards: list[HazardAssessment] = []
             for t in order.targets:
                 host_b = t.host_board_id or order.host_board_id
@@ -238,7 +239,7 @@ def recheck_v2(
                 tc = workspace.get_board(t.board_id).get_connector(t.connector_ref)
                 _, fds = _rc_simulate_assembly(
                     workspace, host_b, host_c, order.host_end_id,
-                    {t.end_id: tc}, stock, report_board_id=t.board_id,
+                    {t.end_id: tc}, stock, report_board_id=t.board_id, _sim_cache=sim_cache,
                 )
                 sev = _rc_max_sev(fds)
                 before_hazards.append(HazardAssessment(t.board_id, t.connector_ref, stock.harness_id, "before",
@@ -250,7 +251,7 @@ def recheck_v2(
             hall_verified, infeasibility = verify_infeasibility(
                 workspace, order, stock, solve_result, max_y_branch_combos,
             )
-            _rc_verify_matrix(workspace, order, stock, solve_result)
+            _rc_verify_matrix(workspace, order, stock, solve_result, _sim_cache=sim_cache)
             _verify_hazard_summaries(solve_result, stock, before_hazards)
             return RecheckProofV2(
                 passed=True,
@@ -292,6 +293,7 @@ def recheck_v2(
         )
 
         # Independent Union-Find circuit simulation on all required targets (supports Y-branch!).
+        sim_cache = {}
         by_end_req: dict[str, list[TargetSpec]] = defaultdict(list)
         for t in required_targets:
             by_end_req[t.end_id].append(t)
@@ -305,7 +307,7 @@ def recheck_v2(
                 tc = workspace.get_board(t.board_id).get_connector(t.connector_ref)
                 mc, fds = _rc_simulate_assembly(
                     workspace, host_b, host_c, order.host_end_id,
-                    {t.end_id: tc}, candidate.topology, report_board_id=t.board_id,
+                    {t.end_id: tc}, candidate.topology, report_board_id=t.board_id, _sim_cache=sim_cache,
                 )
                 total_merged += mc
                 all_findings.extend(fds)
@@ -361,14 +363,14 @@ def recheck_v2(
             tc = workspace.get_board(t.board_id).get_connector(t.connector_ref)
             _, f_b = _rc_simulate_assembly(
                 workspace, host_b, host_c, order.host_end_id,
-                {t.end_id: tc}, stock, report_board_id=t.board_id,
+                {t.end_id: tc}, stock, report_board_id=t.board_id, _sim_cache=sim_cache,
             )
             sb = _rc_max_sev(f_b)
             before_hazards.append(HazardAssessment(t.board_id, t.connector_ref, stock.harness_id, "before",
                                                    len(f_b) == 0, sb, _rc_hazard_class(sb), tuple(f_b)))
             _, f_a = _rc_simulate_assembly(
                 workspace, host_b, host_c, order.host_end_id,
-                {t.end_id: tc}, candidate.topology, report_board_id=t.board_id,
+                {t.end_id: tc}, candidate.topology, report_board_id=t.board_id, _sim_cache=sim_cache,
             )
             sa = _rc_max_sev(f_a)
             after_hazards.append(HazardAssessment(t.board_id, t.connector_ref, stock.harness_id, "after",
@@ -381,7 +383,7 @@ def recheck_v2(
             after_hazards, _rc_joint_y_hazard_findings(workspace, order, candidate.topology)
         )
 
-        matrix_boards = _rc_verify_matrix(workspace, order, stock, solve_result)
+        matrix_boards = _rc_verify_matrix(workspace, order, stock, solve_result, _sim_cache=sim_cache)
         _verify_hazard_summaries(solve_result, stock, before_hazards, after_hazards)
         _rc_verify_solution_fields(order, stock, primary, matrix_boards=matrix_boards)
         _rc_verify_secondary_solutions(

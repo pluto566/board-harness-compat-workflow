@@ -150,9 +150,11 @@ def _elastic_min_unlock(
     host_conn: BoardConnectorV2,
     target_conns: Sequence[BoardConnectorV2],
     target_end: str,
+    *,
+    _compat_cache: dict[tuple[str, str, int], bool] | None = None,
 ) -> tuple[list[str], int, int] | None:
     """Use elastic penalty edges in L1 matching to find the exact minimum set of locks to relax."""
-    catalog = workspace.connector_catalog_map()
+    catalog = workspace._catalog_index  # type: ignore[attr-defined]
     locked_conds, forbidden_dest = _compute_end_locks(
         workspace, order, stock, host_conn, target_conns, target_end, is_host_end=False, catalog=catalog
     )
@@ -162,7 +164,7 @@ def _elastic_min_unlock(
     # Build unconstrained hard-physical graph, then add high elastic penalty to lock violations.
     conds, rlabels, hard_edges, r2c = _build_l1_bipartite(
         workspace, order, stock, host_conn, target_conns, target_end,
-        is_host_movable=False, ignore_soft_policy=True,
+        is_host_movable=False, ignore_soft_policy=True, _compat_cache=_compat_cache,
     )
     penalty = 100_000
     orig_cav_by_u = {
@@ -227,6 +229,8 @@ def _is_l1_feasible_for_order(
     target_conns: Sequence[BoardConnectorV2],
     required_targets: Sequence[TargetSpec],
     target_end: str,
+    *,
+    _compat_cache: dict[tuple[str, str, int], bool] | None = None,
 ) -> tuple[bool, int, int]:
     both_movable = (order.host_end_id in order.movable_ends) and (target_end in order.movable_ends)
     if both_movable:
@@ -250,6 +254,7 @@ def _is_l1_feasible_for_order(
     sols, _, escalate = _solve_l1_single_end(
         workspace, order, stock, host_conn, target_conns, required_targets,
         movable_end, is_host_movable=only_host, is_primary_requested=True,
+        _compat_cache=_compat_cache,
     )
     if sols:
         return True, sols[0].moved_terminals, sols[0].total_cost
@@ -273,9 +278,11 @@ def _collect_soft_policy_mcs(
     target_conns: Sequence[BoardConnectorV2],
     targets_on_end: Sequence[TargetSpec],
     target_end: str,
+    *,
+    _compat_cache: dict[tuple[str, str, int], bool] | None = None,
 ) -> tuple[RelaxationSuggestion, ...]:
     """Generate and rank all soft-policy MCS relaxation suggestions."""
-    catalog = workspace.connector_catalog_map()
+    catalog = workspace._catalog_index  # type: ignore[attr-defined]
     mcs_entries: list[tuple[int, int, str, str, tuple[str, ...], str, str | None, int | None]] = []
 
     # MCS 1: Check all other inventory harnesses in workspace for zero-move direct PASS.
@@ -283,15 +290,17 @@ def _collect_soft_policy_mcs(
     for inv_h in workspace.inventory:
         if inv_h.harness_id in checked_hids:
             continue
-        if order.host_end_id not in inv_h.end_map() or target_end not in inv_h.end_map():
+        inv_ends = inv_h._end_index  # type: ignore[attr-defined]
+        if order.host_end_id not in inv_ends or target_end not in inv_ends:
             continue
-        if check_mechanical_mating(inv_h.end_map()[order.host_end_id], host_conn, catalog):
+        if check_mechanical_mating(inv_ends[order.host_end_id], host_conn, catalog):
             continue
-        if any(check_mechanical_mating(inv_h.end_map()[target_end], tc, catalog) for tc in target_conns):
+        if any(check_mechanical_mating(inv_ends[target_end], tc, catalog) for tc in target_conns):
             continue
         fixed_order = replace(order, candidate_harnesses=(inv_h.harness_id,), movable_ends=frozenset(), top_k=1)
         ok, mv, _ = _is_l1_feasible_for_order(
-            workspace, fixed_order, inv_h, host_conn, target_conns, targets_on_end, target_end
+            workspace, fixed_order, inv_h, host_conn, target_conns, targets_on_end, target_end,
+            _compat_cache=_compat_cache,
         )
         if ok and mv == 0:
             mcs_entries.append((
@@ -304,7 +313,8 @@ def _collect_soft_policy_mcs(
     if order.max_moved is not None:
         relaxed_o = replace(order, max_moved=None, top_k=1)
         ok, mv, cst = _is_l1_feasible_for_order(
-            workspace, relaxed_o, stock, host_conn, target_conns, targets_on_end, target_end
+            workspace, relaxed_o, stock, host_conn, target_conns, targets_on_end, target_end,
+            _compat_cache=_compat_cache,
         )
         if ok:
             mcs_entries.append((
@@ -317,7 +327,8 @@ def _collect_soft_policy_mcs(
     if order.max_cavity_span is not None:
         relaxed_o = replace(order, max_cavity_span=None, top_k=1)
         ok, mv, cst = _is_l1_feasible_for_order(
-            workspace, relaxed_o, stock, host_conn, target_conns, targets_on_end, target_end
+            workspace, relaxed_o, stock, host_conn, target_conns, targets_on_end, target_end,
+            _compat_cache=_compat_cache,
         )
         if ok:
             mcs_entries.append((
@@ -330,7 +341,8 @@ def _collect_soft_policy_mcs(
     if target_end not in order.movable_ends:
         relaxed_o = replace(order, movable_ends=order.movable_ends | {target_end}, max_moved=None, top_k=1)
         ok, mv, cst = _is_l1_feasible_for_order(
-            workspace, relaxed_o, stock, host_conn, target_conns, targets_on_end, target_end
+            workspace, relaxed_o, stock, host_conn, target_conns, targets_on_end, target_end,
+            _compat_cache=_compat_cache,
         )
         if ok:
             mcs_entries.append((
@@ -340,7 +352,9 @@ def _collect_soft_policy_mcs(
             ))
 
     # MCS 4: Elastic minimal cavity unlock.
-    unlock = _elastic_min_unlock(workspace, order, stock, host_conn, target_conns, target_end)
+    unlock = _elastic_min_unlock(
+        workspace, order, stock, host_conn, target_conns, target_end, _compat_cache=_compat_cache
+    )
     if unlock is not None:
         unlocked_atoms, mv, cst = unlock
         mcs_entries.append((
@@ -355,7 +369,8 @@ def _collect_soft_policy_mcs(
             order, allow_fix_miswired_protected=True, movable_ends=order.movable_ends | {target_end}, top_k=1
         )
         ok, mv, cst = _is_l1_feasible_for_order(
-            workspace, relaxed_o, stock, host_conn, target_conns, targets_on_end, target_end
+            workspace, relaxed_o, stock, host_conn, target_conns, targets_on_end, target_end,
+            _compat_cache=_compat_cache,
         )
         if ok:
             mcs_entries.append((

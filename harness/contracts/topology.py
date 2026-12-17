@@ -71,6 +71,13 @@ class ConductorV2(_ContractBase):
     def terminals_on_end(self, end_id: str) -> tuple[TerminalRef, ...]:
         return tuple(t for t in self.terminals if t.end_id == end_id)
 
+    def with_terminals(self, terminals: tuple[TerminalRef, ...]) -> ConductorV2:
+        return ConductorV2(
+            self.conductor_id, terminals, self.awg, self.rated_current_ma, self.length_mm,
+            self.twisted_pair_group, self.shield_of, self.repin_cost_weight,
+            self.wire_color, self.signal_hint, self.max_cavity_span,
+        )
+
 
 @dataclass(frozen=True)
 class HarnessEndV2(_ContractBase):
@@ -94,6 +101,8 @@ class HarnessEndV2(_ContractBase):
 class HarnessTopologyV2(_ContractBase):
     """Complete multi-end, multi-branch cable harness topology."""
 
+    __slots__ = ("_end_index", "_cond_index")
+
     harness_id: str
     ends: tuple[HarnessEndV2, ...]
     conductors: tuple[ConductorV2, ...]
@@ -105,24 +114,31 @@ class HarnessTopologyV2(_ContractBase):
 
     def __post_init__(self) -> None:
         _check_non_empty_str("harness_id", self.harness_id)
-        end_ids = [e.end_id for e in self.ends]
-        if len(end_ids) != len(set(end_ids)):
+        end_index = {e.end_id: e for e in self.ends}
+        if len(end_index) != len(self.ends):
             raise ValueError(f"{self.harness_id} 存在重复 end_id")
-        cond_ids = [c.conductor_id for c in self.conductors]
-        if len(cond_ids) != len(set(cond_ids)):
+        cond_index = {c.conductor_id: c for c in self.conductors}
+        if len(cond_index) != len(self.conductors):
             raise ValueError(f"{self.harness_id} 存在重复 conductor_id")
-        valid_ends = set(end_ids)
         for cond in self.conductors:
             for term in cond.terminals:
-                if term.end_id not in valid_ends:
+                if term.end_id not in end_index:
                     raise ValueError(
                         f"{self.harness_id}.{cond.conductor_id} 引用未声明端别 {term.end_id!r}"
                     )
         _check_opt_int("stock_qty", self.stock_qty, min_value=0)
         _check_opt_int("unit_cost_cents", self.unit_cost_cents, min_value=0)
+        object.__setattr__(self, "_end_index", end_index)
+        object.__setattr__(self, "_cond_index", cond_index)
 
     def end_map(self) -> dict[str, HarnessEndV2]:
-        return {e.end_id: e for e in self.ends}
+        return dict(self._end_index)  # type: ignore[attr-defined]
 
     def conductor_map(self) -> dict[str, ConductorV2]:
-        return {c.conductor_id: c for c in self.conductors}
+        return dict(self._cond_index)  # type: ignore[attr-defined]
+
+    def with_conductors(self, conductors: tuple[ConductorV2, ...]) -> HarnessTopologyV2:
+        return HarnessTopologyV2(
+            self.harness_id, self.ends, conductors, self.source,
+            self.continuity_tier, self.stock_qty, self.unit_cost_cents, self.schema,
+        )

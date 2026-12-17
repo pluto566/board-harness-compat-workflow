@@ -24,6 +24,7 @@ def _build_order_matrix(
     primary_sol: SolveSolutionV2 | None,
     *,
     fallback_verdict: str = "UNSAT",
+    _pair_cache: dict[tuple[int, str, str, str, str, str, str], HazardAssessment] | None = None,
 ) -> tuple[MatrixCellV2, ...]:
     """Build before/after compatibility matrix across all target connectors and sibling boards."""
     req_slots = {
@@ -73,34 +74,46 @@ def _build_order_matrix(
                 continue
             slots = [(order.host_board_id, order.host_connector_ref, conn_ref, default_end, False)]
 
+        stock_id = id(stock)
+        after_id = id(after_topo) if after_topo is not None else 0
         for host_b, host_c, conn_ref, end_id, is_req in slots:
             if conn_ref not in b_conns or (end_id not in stock_ends and not is_req):
                 continue
-            before_h = evaluate_board_pair_hazard(
-                workspace,
-                host_b,
-                board.board_id,
-                stock,
-                host_connector_ref=host_c,
-                target_connector_ref=conn_ref,
-                host_end_id=order.host_end_id,
-                target_end_id=end_id,
-                state="before",
-            )
-            after_h: HazardAssessment | None = None
-            after_compat: bool | None = None
-            if after_topo is not None:
-                after_h = evaluate_board_pair_hazard(
+            b_key = (stock_id, host_b, host_c, board.board_id, conn_ref, end_id, "before")
+            before_h = _pair_cache.get(b_key) if _pair_cache is not None else None
+            if before_h is None:
+                before_h = evaluate_board_pair_hazard(
                     workspace,
                     host_b,
                     board.board_id,
-                    after_topo,
+                    stock,
                     host_connector_ref=host_c,
                     target_connector_ref=conn_ref,
                     host_end_id=order.host_end_id,
                     target_end_id=end_id,
-                    state="after",
+                    state="before",
                 )
+                if _pair_cache is not None:
+                    _pair_cache[b_key] = before_h
+            after_h: HazardAssessment | None = None
+            after_compat: bool | None = None
+            if after_topo is not None:
+                a_key = (after_id, host_b, host_c, board.board_id, conn_ref, end_id, "after")
+                after_h = _pair_cache.get(a_key) if _pair_cache is not None else None
+                if after_h is None:
+                    after_h = evaluate_board_pair_hazard(
+                        workspace,
+                        host_b,
+                        board.board_id,
+                        after_topo,
+                        host_connector_ref=host_c,
+                        target_connector_ref=conn_ref,
+                        host_end_id=order.host_end_id,
+                        target_end_id=end_id,
+                        state="after",
+                    )
+                    if _pair_cache is not None:
+                        _pair_cache[a_key] = after_h
                 after_compat = after_h.compatible
             regression = bool(before_h.compatible and after_compat is False and not is_req)
             cells.append(

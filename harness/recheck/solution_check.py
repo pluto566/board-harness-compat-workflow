@@ -6,21 +6,10 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import replace
 
-from ..contracts import (
-    HarnessTopologyV2,
-    SolveResultV2,
-    SolveSolutionV2,
-    TargetSpec,
-    WorkOrderV2,
-    WorkspaceEvidenceV2,
-)
+from ..contracts import HarnessTopologyV2, SolveResultV2, SolveSolutionV2, TargetSpec, TerminalRef, WorkOrderV2, WorkspaceEvidenceV2
 from .actions import (
-    _rc_cycle_complexity,
-    _rc_end_locks,
-    _rc_expected_action_tier,
-    _rc_move_cost,
-    _rc_verify_action_list,
-    _rc_verify_moves_locks_cost,
+    _rc_cycle_complexity, _rc_end_locks, _rc_expected_action_tier,
+    _rc_move_cost, _rc_verify_action_list, _rc_verify_moves_locks_cost,
 )
 from .certificates import _rc_spare_slot, _rc_verify_dual_certificate
 from .circuit import _rc_simulate_assembly
@@ -171,27 +160,37 @@ def _rc_verify_secondary_solutions(
 
 
 def _rc_apply_pair_assignment(
-    stock: HarnessTopologyV2,
-    host_end: str,
-    target_end: str,
-    chosen: dict[str, tuple[str | None, str | None]],
+    stock: HarnessTopologyV2, host_end: str, target_end: str, chosen: dict[str, tuple[str | None, str | None]],
 ) -> HarnessTopologyV2:
     new_wires = []
     for cond in stock.conductors:
-        if cond.conductor_id not in chosen:
+        pair = chosen.get(cond.conductor_id)
+        if pair is None:
             new_wires.append(cond)
             continue
-        ca, cb = chosen[cond.conductor_id]
+        ca, cb = pair
+        changed = False
         new_terms = []
         for t in cond.terminals:
-            if t.end_id == host_end:
-                new_terms.append(replace(t, parked=True) if ca is None else replace(t, cavity_id=ca, parked=False))
-            elif t.end_id == target_end:
-                new_terms.append(replace(t, parked=True) if cb is None else replace(t, cavity_id=cb, parked=False))
-            else:
+            dst = ca if t.end_id == host_end else (cb if t.end_id == target_end else ...)
+            if dst is ...:
                 new_terms.append(t)
-        new_wires.append(replace(cond, terminals=tuple(new_terms)))
-    return replace(stock, conductors=tuple(new_wires), continuity_tier="unmeasured")
+            elif dst is None:
+                if t.parked:
+                    new_terms.append(t)
+                else:
+                    changed = True
+                    new_terms.append(TerminalRef(t.end_id, t.cavity_id, t.connector_ref, t.crimp_part, True))
+            elif not t.parked and t.cavity_id == dst:
+                new_terms.append(t)
+            else:
+                changed = True
+                new_terms.append(TerminalRef(t.end_id, dst, t.connector_ref, t.crimp_part, False))
+        new_wires.append(cond.with_terminals(tuple(new_terms)) if changed else cond)
+    return HarnessTopologyV2(
+        stock.harness_id, stock.ends, tuple(new_wires), stock.source,
+        "unmeasured", stock.stock_qty, stock.unit_cost_cents, stock.schema,
+    )
 
 
 def _rc_refute_false_optimality(
@@ -256,6 +255,7 @@ def _rc_refute_false_optimality(
     primary_steps = primary.moved_terminals + primary_parks
 
     domains: list[list[tuple[str | None, str | None, int, int, int, int]]] = []
+    pair_cache: dict[tuple[str, str, int], bool] = {}
     for cond in conductors:
         a0 = next((t.cavity_id for t in cond.terminals if t.end_id == host_end and not t.parked), None)
         b0 = next((t.cavity_id for t in cond.terminals if t.end_id == target_end and not t.parked), None)
@@ -265,7 +265,7 @@ def _rc_refute_false_optimality(
         cb = _rc_move_cost(order, cond, target_end)
 
         def _span_valid(eid: str, src: str | None, dst: str | None) -> bool:
-            if src is None or dst is None or src == dst:
+            if src is None or dst is None or src == dst or (order.max_cavity_span is None and cond.max_cavity_span is None):
                 return True
             try:
                 _rc_check_move_span(order, cond, eid, src, dst, host_conn, by_end_conns, stock, catalog)
@@ -284,6 +284,7 @@ def _rc_refute_false_optimality(
             )
         )
         opts: list[tuple[str | None, str | None, int, int, int, int]] = []
+        awg = cond.awg
         for a in cand_a:
             if a is not None and _cap_a(a) <= 0:
                 continue
@@ -296,8 +297,16 @@ def _rc_refute_false_optimality(
                     conns = (host_conn,) if a is not None else target_conns
                     if slot is None or not _rc_spare_slot(cond, slot, conns, catalog):
                         continue
-                elif hp is None or b is None or not _rc_pair_ok(hp, target_conns, b, cond, host_spec, catalog):
+                elif hp is None or b is None:
                     continue
+                else:
+                    ck = (a, b, awg)
+                    ok = pair_cache.get(ck)
+                    if ok is None:
+                        ok = _rc_pair_ok(hp, target_conns, b, cond, host_spec, catalog)
+                        pair_cache[ck] = ok
+                    if not ok:
+                        continue
                 ma = 0 if a == a0 else 1
                 mb = 0 if b == b0 else 1
                 opts.append((a, b, ma * ca + mb * cb, ma, mb, ma + mb))

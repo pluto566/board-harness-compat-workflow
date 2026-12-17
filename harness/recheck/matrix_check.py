@@ -150,7 +150,12 @@ def _check_hazard(hazard, board, ref, stock, state, findings):
 
 
 def _rc_verify_matrix(
-    workspace: WorkspaceEvidenceV2, order: WorkOrderV2, stock: HarnessTopologyV2, result: SolveResultV2,
+    workspace: WorkspaceEvidenceV2,
+    order: WorkOrderV2,
+    stock: HarnessTopologyV2,
+    result: SolveResultV2,
+    *,
+    _sim_cache: dict | None = None,
 ) -> tuple[set[str], set[str]]:
     remaining = _expected_matrix_slots(workspace, order, stock)
     sol = result.primary_solution
@@ -167,7 +172,9 @@ def _rc_verify_matrix(
                 or cell.total_cost != (sol.total_cost if sol else None)):
             raise RecheckErrorV2(f"{prefix} 判定或代价不一致")
         tc = workspace.get_board(board).get_connector(ref)
-        _, before = _rc_simulate_assembly(workspace, hb, hc, order.host_end_id, {end: tc}, stock, report_board_id=board)
+        _, before = _rc_simulate_assembly(
+            workspace, hb, hc, order.host_end_id, {end: tc}, stock, report_board_id=board, _sim_cache=_sim_cache,
+        )
         _check_hazard(cell.before_hazard, board, ref, stock, "before", before)
         if cell.before_compatible != (not before):
             raise RecheckErrorV2(f"{prefix} 改前兼容性不一致")
@@ -175,8 +182,10 @@ def _rc_verify_matrix(
             if cell.after_compatible is not None or cell.after_hazard is not None or cell.regression_risk:
                 raise RecheckErrorV2(f"{prefix} 无解时不应有改后状态")
             continue
-        _, after = _rc_simulate_assembly(workspace, hb, hc, order.host_end_id, {end: tc},
-                                         sol.candidate.topology, report_board_id=board)
+        _, after = _rc_simulate_assembly(
+            workspace, hb, hc, order.host_end_id, {end: tc},
+            sol.candidate.topology, report_board_id=board, _sim_cache=_sim_cache,
+        )
         _check_hazard(cell.after_hazard, board, ref, stock, "after", after)
         if cell.after_compatible != (not after) or (cell.required and after):
             raise RecheckErrorV2(f"{prefix} 改后兼容性不一致或必选目标不兼容")

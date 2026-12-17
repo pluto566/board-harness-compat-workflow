@@ -33,6 +33,8 @@ _OHM_VALUE_RE = re.compile(
     r"^\s*(\d+(?:\.\d+)?)\s*(m|k|M)?\s*(?:R|Ω|OHM)?(?:\s*/.*)?$",
     re.IGNORECASE,
 )
+_RESISTOR_DES_RE = re.compile(r"^(?:R(?:N|_|\d)|PULL_)", re.IGNORECASE)
+_ZERO_OHM_RE = re.compile(r"0(?:\.0+)?\s*(?:R|Ω|OHM)?", re.IGNORECASE)
 _MAX_SERIES_RESISTOR_MOHM = 1_000_000  # <= 1 kOhm (0R, current-limiting, shunt)
 
 
@@ -151,11 +153,9 @@ def trace_connector_pin(
                     other = next((p for p in connected_pins if p.pin_number != pnum), None)
                     other_net = graph.net_by_pin.get((des, other.pin_number), "") if other else ""
                     other_is_rail = _is_power_or_ground_net(other_net) if other_net else False
-                    is_resistor = bool(re.match(r"^(?:R(?:N|_|\d)|PULL_)", des, re.IGNORECASE))
+                    is_resistor = bool(_RESISTOR_DES_RE.match(des))
                     mohm = _parse_resistor_mohm(raw_val) if is_resistor else None
-                    is_zero_ohm = (mohm == 0) if mohm is not None else bool(
-                        re.fullmatch(r"0(?:\.0+)?\s*(?:R|Ω|OHM)?", raw_val, re.IGNORECASE)
-                    )
+                    is_zero_ohm = (mohm == 0) if mohm is not None else bool(_ZERO_OHM_RE.fullmatch(raw_val))
                     if is_resistor:
                         if mohm is not None and mohm > _MAX_SERIES_RESISTOR_MOHM:
                             bypassed_comps.add(des)

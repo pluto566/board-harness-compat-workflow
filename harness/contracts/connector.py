@@ -105,6 +105,8 @@ class ViewTransform(_ContractBase):
 class ConnectorSpec(_ContractBase):
     """Canonical manufacturer connector specification with geometry, views and provenance."""
 
+    __slots__ = ("_cavity_index", "_unrated_cavities", "_non_mech_cavity_ids", "_cavity_current_limits")
+
     part_number: str
     manufacturer: str
     series: str
@@ -134,15 +136,39 @@ class ConnectorSpec(_ContractBase):
         _check_int("circuits", self.circuits, min_value=1)
         _check_opt_int("rated_voltage_mv", self.rated_voltage_mv, min_value=0)
         _check_opt_int("rated_current_ma", self.rated_current_ma, min_value=0)
-        ids = [c.cavity_id for c in self.cavities]
-        if len(ids) != len(set(ids)):
+        cav_index = {c.cavity_id: c for c in self.cavities}
+        if len(cav_index) != len(self.cavities):
             raise ValueError(f"{self.part_number} 的 cavities 存在重复 cavity_id")
+        object.__setattr__(self, "_cavity_index", cav_index)
+        object.__setattr__(
+            self,
+            "_unrated_cavities",
+            tuple(c.cavity_id for c in self.cavities if not c.mechanical_only and c.rated_current_ma is None),
+        )
+        object.__setattr__(
+            self,
+            "_non_mech_cavity_ids",
+            tuple(c.cavity_id for c in self.cavities if not c.mechanical_only),
+        )
+        part_ma = self.rated_current_ma
+        if part_ma is not None:
+            cav_lims = {
+                c.cavity_id: (part_ma if part_ma <= c.rated_current_ma else c.rated_current_ma)
+                for c in self.cavities
+                if c.rated_current_ma is not None
+            }
+        else:
+            cav_lims = {}
+        object.__setattr__(self, "_cavity_current_limits", cav_lims)
 
     def cavity_map(self) -> dict[str, CavitySpec]:
-        return {c.cavity_id: c for c in self.cavities}
+        return dict(self._cavity_index)  # type: ignore[attr-defined]
+
+    def cavity_by_id(self, cavity_id: str) -> CavitySpec | None:
+        return self._cavity_index.get(cavity_id)  # type: ignore[attr-defined]
 
     def cavity_ids(self) -> tuple[str, ...]:
-        return tuple(c.cavity_id for c in self.cavities)
+        return tuple(self._cavity_index)  # type: ignore[attr-defined]
 
     def find_view(
         self,
@@ -150,6 +176,8 @@ class ConnectorSpec(_ContractBase):
         key_orientation: str,
         reference_edge: str = "left",
     ) -> ViewTransform | None:
+        if not self.views:
+            return None
         for view in self.views:
             if (
                 view.face == face

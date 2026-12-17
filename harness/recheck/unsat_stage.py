@@ -11,6 +11,7 @@ from ..contracts import (
     HarnessTopologyV2,
     LockConstraint,
     TargetSpec,
+    TerminalRef,
     WorkOrderV2,
     WorkspaceEvidenceV2,
 )
@@ -125,12 +126,16 @@ def _rc_kuhn_match_end(
 
     by_end_conns = {target_end: list(target_conns)}
     adj: list[list[int]] = [[] for _ in conductors]
+    pair_cache: dict[tuple[str, str, int], bool] = {}
+    order_span = order.max_cavity_span
     for u, cond in enumerate(conductors):
         orig_term = next(t for t in cond.terminals if t.end_id == target_end and not t.parked)
         orig_cav = orig_term.cavity_id
         wire_locked = enforce_soft_policy and ((not end_allowed) or (cond.conductor_id in locked_c))
         h_term = next((t for t in cond.terminals if t.end_id == order.host_end_id and not t.parked), None)
         hp = host_conn.pin_by_cavity(h_term.cavity_id) if h_term is not None else None
+        has_span = order_span is not None or cond.max_cavity_span is not None
+        awg = cond.awg
         for v, (kind, val) in enumerate(right_slots):
             if kind == "PARK":
                 if not wire_locked and val == cond.conductor_id:
@@ -143,7 +148,7 @@ def _rc_kuhn_match_end(
                     continue
                 if val != orig_cav and val in forb_dest:
                     continue
-                if val != orig_cav:
+                if has_span and val != orig_cav:
                     try:
                         _rc_check_move_span(order, cond, target_end, orig_cav, val, host_conn, by_end_conns, stock, catalog)
                     except RecheckErrorV2:
@@ -151,8 +156,15 @@ def _rc_kuhn_match_end(
             if cond.is_floating:
                 if _rc_spare_slot(cond, val, target_conns, catalog):
                     adj[u].append(v)
-            elif hp is not None and _rc_pair_ok(hp, target_conns, val, cond, host_spec, catalog):
-                adj[u].append(v)
+            elif hp is not None:
+                assert h_term is not None
+                ck = (h_term.cavity_id, val, awg)
+                ok = pair_cache.get(ck)
+                if ok is None:
+                    ok = _rc_pair_ok(hp, target_conns, val, cond, host_spec, catalog)
+                    pair_cache[ck] = ok
+                if ok:
+                    adj[u].append(v)
 
     match_r: dict[int, int] = {}
 
@@ -173,19 +185,34 @@ def _rc_kuhn_match_end(
     assign_u = {u: right_slots[v] for v, u in match_r.items()}
     by_cid = {conductors[u].conductor_id: assign_u[u] for u in range(len(conductors))}
     new_wires = []
+    any_changed = False
     for c in stock.conductors:
         if c.conductor_id not in by_cid:
             new_wires.append(c)
             continue
         kind, val = by_cid[c.conductor_id]
-        terms = tuple(
-            (replace(t, parked=True) if kind == "PARK" else replace(t, cavity_id=val, parked=False))
-            if t.end_id == target_end
-            else t
-            for t in c.terminals
-        )
-        new_wires.append(replace(c, terminals=terms))
-    return replace(stock, conductors=tuple(new_wires))
+        c_changed = False
+        new_t = []
+        for t in c.terminals:
+            if t.end_id != target_end:
+                new_t.append(t)
+            elif kind == "PARK":
+                if t.parked:
+                    new_t.append(t)
+                else:
+                    c_changed = True
+                    new_t.append(TerminalRef(t.end_id, t.cavity_id, t.connector_ref, t.crimp_part, True))
+            elif not t.parked and t.cavity_id == val:
+                new_t.append(t)
+            else:
+                c_changed = True
+                new_t.append(TerminalRef(t.end_id, val, t.connector_ref, t.crimp_part, False))
+        if c_changed:
+            any_changed = True
+            new_wires.append(c.with_terminals(tuple(new_t)))
+        else:
+            new_wires.append(c)
+    return stock.with_conductors(tuple(new_wires)) if any_changed else stock
 
 
 def _rc_hard_physical_all_ends(

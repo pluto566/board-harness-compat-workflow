@@ -129,14 +129,17 @@ def diagnose_unsat(
 
     # --- STAGE 1: Hard Physical Feasibility across EVERY required end (strip all soft policy) ---
     hard_topo = stock
+    stage1_cache: dict[str, dict[tuple[str, str, int], bool]] = {}
     for end_id in target_ends:
         targets_on_end = [ts for ts in required_targets if ts.end_id == end_id]
         target_conns = [
             workspace.get_board(ts.board_id).get_connector(ts.connector_ref) for ts in targets_on_end
         ]
+        end_compat_cache: dict[tuple[str, str, int], bool] = {}
+        stage1_cache[end_id] = end_compat_cache
         conds, rlabels, hard_edges, r2c = _build_l1_bipartite(
             workspace, order, stock, host_conn, target_conns, end_id,
-            is_host_movable=False, ignore_soft_policy=True,
+            is_host_movable=False, ignore_soft_policy=True, _compat_cache=end_compat_cache,
         )
         hard_res = min_cost_bipartite_matching(len(conds), len(rlabels), hard_edges, canonical_lex=True)
 
@@ -305,11 +308,13 @@ def diagnose_unsat(
             )
     else:
         atoms = _collect_soft_atoms(order, target_end)
+        shared_compat = stage1_cache.get(target_end, {})
 
         def _atoms_consistent(sub_atoms: list[str]) -> bool:
             test_order = _soft_order_with_atoms(order, target_end, set(sub_atoms))
             ok, _, _ = _is_l1_feasible_for_order(
-                workspace, test_order, stock, host_conn, target_conns, targets_on_end, target_end
+                workspace, test_order, stock, host_conn, target_conns, targets_on_end, target_end,
+                _compat_cache=shared_compat,
             )
             return ok
 
@@ -318,7 +323,8 @@ def diagnose_unsat(
         mus = tuple(quickxplain([], atoms, _atoms_consistent))
 
     final_relaxations = _collect_soft_policy_mcs(
-        workspace, order, harnesses, stock, host_conn, target_conns, targets_on_end, target_end
+        workspace, order, harnesses, stock, host_conn, target_conns, targets_on_end, target_end,
+        _compat_cache=stage1_cache.get(target_end),
     )
 
     reason = "硬物理拓扑可行，但与当前工单策略约束冲突"
