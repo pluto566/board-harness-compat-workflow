@@ -13,17 +13,7 @@ from typing import NamedTuple
 
 
 class MatchingResult(NamedTuple):
-    """Result of minimum-cost left-perfect bipartite matching.
-
-    When feasible is True:
-      - assignment[u] == v is the matched right vertex for each left vertex u.
-      - dual_u[u] + dual_v[v] <= cost(u, v) for every input edge (u, v).
-      - dual_u[u] + dual_v[assignment[u]] == cost(u, assignment[u]) for all u.
-      - dual_v[v] <= 0 for all v, and dual_v[v] == 0 for every unmatched v.
-    When feasible is False:
-      - (hall_left, hall_right) is an exact Hall witness with
-        len(hall_right) < len(hall_left) and N(hall_left) == hall_right.
-    """
+    """Result of minimum-cost left-perfect bipartite matching."""
 
     feasible: bool
     assignment: tuple[int, ...] | None
@@ -48,36 +38,63 @@ def _lex_canonicalize_matching(
     match_r: list[int],
     dual_u: list[int],
     dual_v: list[int],
+    *,
+    locked_l: set[int] | None = None,
+    locked_r_init: set[int] | None = None,
+    excluded: frozenset[tuple[int, int]] | None = None,
 ) -> None:
-    """Transform an optimal matching into the lexicographically smallest one.
+    """Transform an optimal matching into the lexicographically smallest one inside E_0."""
+    has_locks = bool(locked_l)
+    has_exc = bool(excluded)
+    tight_adj: list[list[int]] = []
+    needs_work = False
+    for u in range(num_left):
+        if has_locks and u in locked_l:  # type: ignore[operator]
+            tight_adj.append([])
+            continue
+        du = dual_u[u]
+        if has_exc:
+            row = [
+                v for v, c in adj[u]
+                if du + dual_v[v] == c
+                and (not locked_r_init or v not in locked_r_init)
+                and (u, v) not in excluded  # type: ignore[operator]
+            ]
+        else:
+            row = [v for v, c in adj[u] if du + dual_v[v] == c]
+        tight_adj.append(row)
+        if row and row[0] < match_l[u]:
+            needs_work = True
+    if not needs_work:
+        return
 
-    Operates strictly inside the tight subgraph E_0 = {(u, v): dual_u[u] + dual_v[v] == cost}
-    using a unified residual BFS over G_0 union {T_0} so optimal cost and dual
-    certificates remain unchanged.
-    """
-    tight_adj: list[list[int]] = [
-        [v for v, c in adj[u] if dual_u[u] + dual_v[v] == c]
-        for u in range(num_left)
-    ]
-    # Node encoding in unified BFS:
-    #   0 .. num_left - 1                  -> left vertex u
-    #   num_left .. num_left + num_right-1 -> right vertex r
-    #   t0 = num_left + num_right          -> virtual zero-potential sink T_0
     t0 = num_left + num_right
     locked_r = [False] * num_right
+    if locked_r_init:
+        for r in locked_r_init:
+            locked_r[r] = True
+    zero_dual_r = [r for r in range(num_right) if dual_v[r] == 0 and not locked_r[r]]
+    vis = [0] * (t0 + 1)
+    parent = [-1] * (t0 + 1)
+    gen = 0
 
     for i in range(num_left):
+        if has_locks and i in locked_l:  # type: ignore[operator]
+            continue
         j_cur = match_l[i]
-        for j in tight_adj[i]:
+        row_i = tight_adj[i]
+        if not row_i or row_i[0] >= j_cur:
+            locked_r[j_cur] = True
+            continue
+        for j in row_i:
             if j >= j_cur:
                 break
             if locked_r[j]:
                 continue
             u1 = match_r[j]
-            if u1 != -1 and u1 <= i:
+            if u1 != -1 and (u1 <= i or (has_locks and u1 in locked_l)):  # type: ignore[operator]
                 continue
 
-            # Fast path: j is unmatched and j_cur has dual_v == 0.
             if u1 == -1 and dual_v[j_cur] == 0:
                 match_l[i] = j
                 match_r[j] = i
@@ -87,20 +104,22 @@ def _lex_canonicalize_matching(
 
             src = t0 if u1 == -1 else u1
             dst = (num_left + j_cur) if dual_v[j_cur] < 0 else t0
-            parent: dict[int, int] = {src: -1}
-            queue: deque[int] = deque([src])
+            gen += 1
+            vis[src] = gen
+            parent[src] = -1
+            queue: deque[int] = deque((src,))
             found = False
 
             while queue and not found:
                 node = queue.popleft()
                 if node < num_left:
-                    # Unlocked left vertex u > i -> forward tight edges to unlocked right r != j.
                     cur_m = match_l[node]
                     for r in tight_adj[node]:
                         if r == cur_m or r == j or locked_r[r]:
                             continue
                         rn = num_left + r
-                        if rn not in parent:
+                        if vis[rn] != gen:
+                            vis[rn] = gen
                             parent[rn] = node
                             if rn == dst:
                                 found = True
@@ -109,8 +128,8 @@ def _lex_canonicalize_matching(
                 elif node < t0:
                     r = node - num_left
                     if r == j_cur or match_r[r] == -1:
-                        # Unmatched right vertex with dual_v == 0 connects to T_0.
-                        if dual_v[r] == 0 and t0 not in parent:
+                        if dual_v[r] == 0 and vis[t0] != gen:
+                            vis[t0] = gen
                             parent[t0] = node
                             if t0 == dst:
                                 found = True
@@ -118,17 +137,19 @@ def _lex_canonicalize_matching(
                             queue.append(t0)
                     else:
                         u_back = match_r[r]
-                        if u_back > i and u_back not in parent:
+                        if u_back > i and not (has_locks and u_back in locked_l) and vis[u_back] != gen:  # type: ignore[operator]
+                            vis[u_back] = gen
                             parent[u_back] = node
                             queue.append(u_back)
                 else:
-                    # T_0 -> every unlocked matched right vertex r != j_cur with dual_v == 0.
-                    for r in range(num_right):
+                    for r in zero_dual_r:
                         if r == j or r == j_cur or locked_r[r]:
                             continue
-                        if dual_v[r] == 0 and match_r[r] > i:
+                        mr = match_r[r]
+                        if mr > i and not (has_locks and mr in locked_l):  # type: ignore[operator]
                             rn = num_left + r
-                            if rn not in parent:
+                            if vis[rn] != gen:
+                                vis[rn] = gen
                                 parent[rn] = t0
                                 if rn == dst:
                                     found = True
@@ -136,16 +157,15 @@ def _lex_canonicalize_matching(
                                 queue.append(rn)
 
             if found:
-                # Reconstruct and apply augmenting path from src to dst.
                 path: list[int] = []
                 cur = dst
                 while cur != -1:
                     path.append(cur)
                     cur = parent[cur]
                 path.reverse()
-
                 j_cur_entered = False
-                for a, b in zip(path, path[1:]):
+                for idx_p in range(len(path) - 1):
+                    a, b = path[idx_p], path[idx_p + 1]
                     if a < num_left and num_left <= b < t0:
                         r = b - num_left
                         match_l[a] = r
@@ -153,9 +173,7 @@ def _lex_canonicalize_matching(
                         if r == j_cur:
                             j_cur_entered = True
                     elif a == t0 and num_left <= b < t0:
-                        r = b - num_left
-                        match_r[r] = -1
-
+                        match_r[b - num_left] = -1
                 match_l[i] = j
                 match_r[j] = i
                 if not j_cur_entered:
@@ -166,6 +184,27 @@ def _lex_canonicalize_matching(
         locked_r[j_cur] = True
 
 
+def _build_adj(
+    num_left: int,
+    num_right: int,
+    edges: Iterable[tuple[int, int, int]],
+) -> tuple[list[dict[int, int]], list[list[tuple[int, int]]]]:
+    row_best: list[dict[int, int]] = [{} for _ in range(num_left)]
+    for u, v, cost in edges:
+        if type(u) is not int or type(v) is not int or type(cost) is not int:
+            _require_int(u, "u")
+            _require_int(v, "v")
+            _require_int(cost, "cost")
+        if not (0 <= u < num_left) or not (0 <= v < num_right):
+            raise ValueError(f"Edge ({u}, {v}) out of bounds ({num_left}, {num_right})")
+        row = row_best[u]
+        prev = row.get(v)
+        if prev is None or cost < prev:
+            row[v] = cost
+    adj = [sorted(row.items()) for row in row_best]
+    return row_best, adj
+
+
 def min_cost_bipartite_matching(
     num_left: int,
     num_right: int,
@@ -173,116 +212,93 @@ def min_cost_bipartite_matching(
     *,
     canonical_lex: bool = False,
 ) -> MatchingResult:
-    """Exact sparse minimum-cost left-perfect bipartite matching.
-
-    Uses Shortest Augmenting Path (Dijkstra + Johnson potentials) in
-    O(num_left * E log num_right) with exact integer arithmetic.
-    """
-    _require_int(num_left, "num_left")
-    _require_int(num_right, "num_right")
+    """Exact sparse minimum-cost left-perfect bipartite matching."""
+    if type(num_left) is not int or type(num_right) is not int:
+        _require_int(num_left, "num_left")
+        _require_int(num_right, "num_right")
     if num_left < 0 or num_right < 0:
         raise ValueError("num_left and num_right must be non-negative")
 
-    best_edge: dict[tuple[int, int], int] = {}
-    for u, v, cost in edges:
-        _require_int(u, "u")
-        _require_int(v, "v")
-        _require_int(cost, "cost")
-        if not (0 <= u < num_left) or not (0 <= v < num_right):
-            raise ValueError(f"Edge ({u}, {v}) out of bounds ({num_left}, {num_right})")
-        key = (u, v)
-        prev = best_edge.get(key)
-        if prev is None or cost < prev:
-            best_edge[key] = cost
-
+    row_best, adj = _build_adj(num_left, num_right, edges)
     if num_left == 0:
-        return MatchingResult(
-            feasible=True,
-            assignment=(),
-            total_cost=0,
-            dual_u=(),
-            dual_v=(0,) * num_right,
-            hall_left=(),
-            hall_right=(),
-        )
+        return MatchingResult(True, (), 0, (), (0,) * num_right, (), ())
 
-    adj: list[list[tuple[int, int]]] = [[] for _ in range(num_left)]
-    for (u, v), cost in sorted(best_edge.items()):
-        adj[u].append((v, cost))
-
-    # Initialize exact dual potentials: dual_v = 0, dual_u[u] = min outgoing cost.
-    dual_u = [min(c for _, c in adj[u]) if adj[u] else 0 for u in range(num_left)]
+    dual_u = [min(row.values()) if row else 0 for row in row_best]
     dual_v = [0] * num_right
     match_l = [-1] * num_left
     match_r = [-1] * num_right
 
-    for start in range(num_left):
-        if not adj[start]:
-            return MatchingResult(
-                feasible=False,
-                assignment=None,
-                total_cost=None,
-                dual_u=None,
-                dual_v=None,
-                hall_left=(start,),
-                hall_right=(),
-            )
+    dist_r = [0] * num_right
+    seen_r = [0] * num_right
+    parent_u = [0] * num_right
+    gen = 0
+    heappush = heapq.heappush
+    heappop = heapq.heappop
 
-        dist_r: dict[int, int] = {}
-        parent_u: dict[int, int] = {}
-        settled_l: dict[int, int] = {start: 0}
-        settled_r: dict[int, int] = {}
-        heap: list[tuple[int, int]] = []
+    for start in range(num_left):
+        adj_start = adj[start]
+        if not adj_start:
+            return MatchingResult(False, None, None, None, None, (start,), ())
 
         u0 = dual_u[start]
-        for v, cost in adj[start]:
+        fast_v = -1
+        for v, cost in adj_start:
+            if match_r[v] == -1 and cost == u0 + dual_v[v]:
+                fast_v = v
+                break
+        if fast_v != -1:
+            match_l[start] = fast_v
+            match_r[fast_v] = start
+            continue
+
+        gen += 1
+        settled_l: list[tuple[int, int]] = [(start, 0)]
+        settled_r: list[tuple[int, int]] = []
+        heap: list[tuple[int, int]] = []
+
+        for v, cost in adj_start:
             rc = cost - u0 - dual_v[v]
+            seen_r[v] = gen
             dist_r[v] = rc
             parent_u[v] = start
-            heapq.heappush(heap, (rc, v))
+            heappush(heap, (rc, v))
 
         target_v = -1
         delta = 0
         while heap:
-            d, v = heapq.heappop(heap)
+            d, v = heappop(heap)
             if d != dist_r[v]:
                 continue
-            settled_r[v] = d
+            settled_r.append((v, d))
             u_next = match_r[v]
             if u_next == -1:
                 target_v = v
                 delta = d
                 break
-            settled_l[u_next] = d
+            settled_l.append((u_next, d))
             u_pot = dual_u[u_next]
             for v2, cost in adj[u_next]:
                 nd = d + (cost - u_pot - dual_v[v2])
-                prev_d = dist_r.get(v2)
-                if prev_d is None or nd < prev_d:
+                if seen_r[v2] != gen or nd < dist_r[v2]:
+                    seen_r[v2] = gen
                     dist_r[v2] = nd
                     parent_u[v2] = u_next
-                    heapq.heappush(heap, (nd, v2))
+                    heappush(heap, (nd, v2))
 
         if target_v == -1:
             return MatchingResult(
-                feasible=False,
-                assignment=None,
-                total_cost=None,
-                dual_u=None,
-                dual_v=None,
-                hall_left=tuple(sorted(settled_l)),
-                hall_right=tuple(sorted(settled_r)),
+                False, None, None, None, None,
+                tuple(sorted(u for u, _ in settled_l)),
+                tuple(sorted(v for v, _ in settled_r)),
             )
 
-        # Update dual potentials preserving complementary slackness and dual_v <= 0.
-        for u, dl in settled_l.items():
+        for u, dl in settled_l:
             if dl < delta:
                 dual_u[u] += delta - dl
-        for v, dr in settled_r.items():
+        for v, dr in settled_r:
             if dr < delta:
                 dual_v[v] -= delta - dr
 
-        # Augment matching along shortest path from start to target_v.
         v = target_v
         while True:
             u = parent_u[v]
@@ -296,125 +312,8 @@ def min_cost_bipartite_matching(
     if canonical_lex:
         _lex_canonicalize_matching(num_left, num_right, adj, match_l, match_r, dual_u, dual_v)
 
-    total_cost = sum(best_edge[(u, match_l[u])] for u in range(num_left))
-    return MatchingResult(
-        feasible=True,
-        assignment=tuple(match_l),
-        total_cost=total_cost,
-        dual_u=tuple(dual_u),
-        dual_v=tuple(dual_v),
-        hall_left=(),
-        hall_right=(),
-    )
+    total_cost = sum(row_best[u][match_l[u]] for u in range(num_left))
+    return MatchingResult(True, tuple(match_l), total_cost, tuple(dual_u), tuple(dual_v), (), ())
 
 
-def murty_top_k_matching(
-    num_left: int,
-    num_right: int,
-    edges: Iterable[tuple[int, int, int]],
-    k: int,
-) -> list[MatchingResult]:
-    """Exact Murty partitioning returning up to k distinct minimum-cost matchings.
-
-    Results are strictly ordered by (total_cost, assignment).
-    """
-    _require_int(num_left, "num_left")
-    _require_int(num_right, "num_right")
-    _require_int(k, "k")
-    if num_left < 0 or num_right < 0:
-        raise ValueError("num_left and num_right must be non-negative")
-    if k < 0:
-        raise ValueError("k must be non-negative")
-
-    best_edge: dict[tuple[int, int], int] = {}
-    for u, v, cost in edges:
-        _require_int(u, "u")
-        _require_int(v, "v")
-        _require_int(cost, "cost")
-        if not (0 <= u < num_left) or not (0 <= v < num_right):
-            raise ValueError(f"Edge ({u}, {v}) out of bounds ({num_left}, {num_right})")
-        key = (u, v)
-        prev = best_edge.get(key)
-        if prev is None or cost < prev:
-            best_edge[key] = cost
-
-    if k == 0:
-        return []
-
-    dedup_edges = [(u, v, c) for (u, v), c in sorted(best_edge.items())]
-    root = min_cost_bipartite_matching(num_left, num_right, dedup_edges, canonical_lex=True)
-    if not root.feasible or root.assignment is None or root.total_cost is None:
-        return []
-
-    opt_cost = root.total_cost
-    opt_duals = (root.dual_u, root.dual_v)
-
-    def _solve_subproblem(
-        included: tuple[tuple[int, int], ...],
-        excluded: frozenset[tuple[int, int]],
-    ) -> tuple[int, tuple[int, ...]] | None:
-        used_l = {u for u, _ in included}
-        used_r = {v for _, v in included}
-        fixed_cost = sum(best_edge[pair] for pair in included)
-        rem_l = [u for u in range(num_left) if u not in used_l]
-        rem_r = [v for v in range(num_right) if v not in used_r]
-        if not rem_l:
-            full = [0] * num_left
-            for u, v in included:
-                full[u] = v
-            return fixed_cost, tuple(full)
-        if len(rem_l) > len(rem_r):
-            return None
-
-        l_idx = {u: idx for idx, u in enumerate(rem_l)}
-        r_idx = {v: idx for idx, v in enumerate(rem_r)}
-        sub_edges: list[tuple[int, int, int]] = []
-        for (u, v), cost in best_edge.items():
-            if u in l_idx and v in r_idx and (u, v) not in excluded:
-                sub_edges.append((l_idx[u], r_idx[v], cost))
-        sub = min_cost_bipartite_matching(len(rem_l), len(rem_r), sub_edges, canonical_lex=True)
-        if not sub.feasible or sub.assignment is None or sub.total_cost is None:
-            return None
-        full = [0] * num_left
-        for u, v in included:
-            full[u] = v
-        for idx, sub_v in enumerate(sub.assignment):
-            full[rem_l[idx]] = rem_r[sub_v]
-        return fixed_cost + sub.total_cost, tuple(full)
-
-    results: list[MatchingResult] = []
-    # Heap item: (total_cost, assignment, included, excluded)
-    heap: list[tuple[int, tuple[int, ...], tuple[tuple[int, int], ...], frozenset[tuple[int, int]]]] = [
-        (root.total_cost, root.assignment, (), frozenset())
-    ]
-
-    while heap and len(results) < k:
-        cost, assignment, included, excluded = heapq.heappop(heap)
-        du, dv = opt_duals if cost == opt_cost else (None, None)
-        results.append(
-            MatchingResult(
-                feasible=True,
-                assignment=assignment,
-                total_cost=cost,
-                dual_u=du,
-                dual_v=dv,
-                hall_left=(),
-                hall_right=(),
-            )
-        )
-        if len(results) >= k:
-            break
-
-        inc_left = {u for u, _ in included}
-        free_left = [u for u in range(num_left) if u not in inc_left]
-        prefix = list(included)
-        for u_t in free_left:
-            child_inc = tuple(prefix)
-            child_exc = excluded | {(u_t, assignment[u_t])}
-            solved = _solve_subproblem(child_inc, child_exc)
-            if solved is not None:
-                c_cost, c_assign = solved
-                heapq.heappush(heap, (c_cost, c_assign, child_inc, child_exc))
-            prefix.append((u_t, assignment[u_t]))
-
-    return results
+from .murty import murty_top_k_matching  # noqa: E402, F401

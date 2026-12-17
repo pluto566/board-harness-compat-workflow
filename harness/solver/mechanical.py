@@ -40,22 +40,28 @@ def check_mechanical_mating(
     for part in (housing_spec, header_spec):
         if part is None:
             continue
-        unrated = tuple(c.cavity_id for c in part.cavities if not c.mechanical_only and c.rated_current_ma is None)
-        if part.rated_voltage_mv is None or part.rated_current_ma is None or unrated:
+        unrated = part._unrated_cavities  # type: ignore[attr-defined]
+        rated_v = part.rated_voltage_mv
+        if rated_v is None or part.rated_current_ma is None or unrated:
             findings.append(CompatibilityFinding(
                 "S3", "CONNECTOR_RATING_UNKNOWN", f"请补齐 {part.part_number} 的额定电压、额定电流及电气孔位载流资料",
                 board_id=board_connector.board_id, connector_ref=board_connector.connector_ref,
                 cavity_ids=unrated,
             ))
-        if part.rated_voltage_mv is None:
+        if rated_v is None:
             continue
         for pin in board_connector.pins:
             e = pin.electrical
-            peak = max(abs(v or 0) for v in (e.voltage_min_mv, e.voltage_nom_mv, e.voltage_max_mv))
-            if peak > part.rated_voltage_mv:
+            v1 = abs(e.voltage_min_mv) if e.voltage_min_mv else 0
+            v2 = abs(e.voltage_nom_mv) if e.voltage_nom_mv else 0
+            v3 = abs(e.voltage_max_mv) if e.voltage_max_mv else 0
+            peak = v1 if v1 >= v2 else v2
+            if v3 > peak:
+                peak = v3
+            if peak > rated_v:
                 findings.append(CompatibilityFinding(
                     "S1", "CONNECTOR_VOLTAGE_EXCEEDED",
-                    f"{pin.net_name} 电压幅值 {peak} mV 超过 {part.part_number} 额定值 {part.rated_voltage_mv} mV",
+                    f"{pin.net_name} 电压幅值 {peak} mV 超过 {part.part_number} 额定值 {rated_v} mV",
                     board_id=board_connector.board_id, connector_ref=board_connector.connector_ref,
                     cavity_ids=(pin.cavity_id,), net_names=(pin.net_name,),
                 ))
@@ -151,9 +157,15 @@ def check_cavity_mechanical(
     """Check AWG range, max_crimps and mechanical_only cavity rules."""
     if cavity_spec is None:
         return ()
+    bad_crimps = crimp_count > cavity_spec.max_crimps
+    bad_awg = cavity_spec.min_awg <= cavity_spec.max_awg and not (
+        cavity_spec.min_awg <= conductor.awg <= cavity_spec.max_awg
+    )
+    if not bad_crimps and not bad_awg:
+        return ()
     findings: list[CompatibilityFinding] = []
     cid = cavity_id or cavity_spec.cavity_id
-    if crimp_count > cavity_spec.max_crimps:
+    if bad_crimps:
         findings.append(
             CompatibilityFinding(
                 severity="S3",
@@ -165,20 +177,19 @@ def check_cavity_mechanical(
                 conductor_ids=(conductor.conductor_id,),
             )
         )
-    if cavity_spec.min_awg <= cavity_spec.max_awg:
-        if not (cavity_spec.min_awg <= conductor.awg <= cavity_spec.max_awg):
-            findings.append(
-                CompatibilityFinding(
-                    severity="S3",
-                    code="AWG_OUT_OF_RANGE",
-                    message=(
-                        f"导线 {conductor.conductor_id} 线规 AWG{conductor.awg} "
-                        f"超出孔位 {cid} 允许范围 AWG{cavity_spec.min_awg}..AWG{cavity_spec.max_awg}"
-                    ),
-                    board_id=board_id,
-                    connector_ref=connector_ref,
-                    cavity_ids=(cid,),
-                    conductor_ids=(conductor.conductor_id,),
-                )
+    if bad_awg:
+        findings.append(
+            CompatibilityFinding(
+                severity="S3",
+                code="AWG_OUT_OF_RANGE",
+                message=(
+                    f"导线 {conductor.conductor_id} 线规 AWG{conductor.awg} "
+                    f"超出孔位 {cid} 允许范围 AWG{cavity_spec.min_awg}..AWG{cavity_spec.max_awg}"
+                ),
+                board_id=board_id,
+                connector_ref=connector_ref,
+                cavity_ids=(cid,),
+                conductor_ids=(conductor.conductor_id,),
             )
+        )
     return tuple(findings)

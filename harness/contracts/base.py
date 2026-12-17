@@ -42,7 +42,7 @@ ACTION_TIER_NEW_HARNESS = 7
 
 
 def _check_int(name: str, value: Any, *, min_value: int | None = None) -> None:
-    if not is_exact_int(value):
+    if type(value) is not int:
         raise TypeError(f"{name} 必须为精确 int，收到 {type(value).__name__}: {value!r}")
     if min_value is not None and value < min_value:
         raise ValueError(f"{name} 必须 >= {min_value}，收到 {value}")
@@ -50,11 +50,17 @@ def _check_int(name: str, value: Any, *, min_value: int | None = None) -> None:
 
 def _check_opt_int(name: str, value: Any, *, min_value: int | None = None) -> None:
     if value is not None:
-        _check_int(name, value, min_value=min_value)
+        if type(value) is not int:
+            raise TypeError(f"{name} 必须为精确 int，收到 {type(value).__name__}: {value!r}")
+        if min_value is not None and value < min_value:
+            raise ValueError(f"{name} 必须 >= {min_value}，收到 {value}")
 
 
 def _check_non_empty_str(name: str, value: Any) -> None:
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{name} 必须为非空字符串，收到 {value!r}")
+    elif not value or (value[0].isspace() and not value.strip()):
         raise ValueError(f"{name} 必须为非空字符串，收到 {value!r}")
 
 
@@ -63,12 +69,32 @@ def _check_choice(name: str, value: Any, allowed: tuple[str, ...]) -> None:
         raise ValueError(f"{name} 必须属于 {allowed}，收到 {value!r}")
 
 
+_DC_FIELD_NAMES: dict[type, tuple[str, ...]] = {}
+_PRIMITIVE_TYPES = frozenset({str, int, bool})
+
+
 def to_plain_data(value: Any) -> Any:
     """Convert nested dataclasses/containers to deterministic JSON-serializable data."""
-    if value is None or isinstance(value, (bool, int, str)):
+    if value is None:
+        return None
+    t = type(value)
+    if t in _PRIMITIVE_TYPES:
+        return value
+    if t is tuple or t is list:
+        return [to_plain_data(item) for item in value]
+    fnames = _DC_FIELD_NAMES.get(t)
+    if fnames is not None:
+        return {name: to_plain_data(getattr(value, name)) for name in fnames}
+    if t is dict:
+        return {str(k): to_plain_data(value[k]) for k in sorted(value, key=str)}
+    if t is frozenset or t is set:
+        return [to_plain_data(item) for item in sorted(value, key=str)]
+    if isinstance(value, (bool, int, str)):
         return value
     if is_dataclass(value) and not isinstance(value, type):
-        return {f.name: to_plain_data(getattr(value, f.name)) for f in fields(value)}
+        fnames = tuple(f.name for f in fields(t))
+        _DC_FIELD_NAMES[t] = fnames
+        return {name: to_plain_data(getattr(value, name)) for name in fnames}
     if isinstance(value, Mapping):
         return {str(k): to_plain_data(value[k]) for k in sorted(value, key=str)}
     if isinstance(value, (set, frozenset)):
@@ -83,6 +109,15 @@ class _ContractBase:
 
     def to_dict(self) -> dict[str, Any]:
         return to_plain_data(self)
+
+    def __getstate__(self) -> dict[str, Any]:
+        return self.__dict__.copy()
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        post_init = getattr(self, "__post_init__", None)
+        if post_init is not None:
+            post_init()
 
 
 __all__ = [

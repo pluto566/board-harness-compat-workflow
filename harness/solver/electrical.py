@@ -16,7 +16,7 @@ from ..contracts import (
     WorkspaceEvidenceV2,
 )
 from .mechanical import check_cavity_mechanical, check_mechanical_mating
-from .net_eval import evaluate_net_compatibility, pins_compatible
+from .net_eval import _pins_compatible_bool, evaluate_net_compatibility, pins_compatible
 from .net_merge import (
     _conductor_carry_ma,
     _dedup_identical_board_pins,
@@ -51,32 +51,50 @@ def evaluate_assembly_rules(
     """
     findings: list[CompatibilityFinding] = []
     end_to_conn: dict[str, BoardConnectorV2] = {host_end_id: host_connector, **target_connectors}
-    current_limits: dict[str, dict[str, int]] = {}
-    ends = harness.end_map()
+    ends = harness._end_index  # type: ignore[attr-defined]
     for eid, bconn in end_to_conn.items():
         spec = catalog.get(bconn.part_number)
         end = ends.get(eid)
         housing = catalog.get(end.housing_part) if end else None
-        limits: dict[str, int] = {}
-        for part in (spec, housing):
-            if part is None or part.rated_current_ma is None:
-                continue
-            for cavity in part.cavities:
-                if cavity.rated_current_ma is not None:
-                    cid = cavity.cavity_id
-                    limits[cid] = min(limits.get(cid, part.rated_current_ma),
-                                      part.rated_current_ma, cavity.rated_current_ma)
-        current_limits[eid] = limits
-        for cond in harness.conductors:
-            for term in cond.terminals_on_end(eid):
-                if term.parked or not term.crimp_part:
-                    continue
-                if any(p and p.terminal_parts and term.crimp_part not in p.terminal_parts for p in (housing, spec)):
-                    findings.append(CompatibilityFinding(
-                        "S3", "CRIMP_PART_MISMATCH", f"{eid}:{term.cavity_id} 端子 {term.crimp_part} 不在允许清单",
-                        board_id=bconn.board_id, connector_ref=bconn.connector_ref,
-                        cavity_ids=(term.cavity_id,), conductor_ids=(cond.conductor_id,),
-                    ))
+        h_terms = housing.terminal_parts if housing is not None else ()
+        s_terms = spec.terminal_parts if spec is not None else ()
+        if h_terms or s_terms:
+            for cond in harness.conductors:
+                for term in cond.terminals:
+                    if term.end_id != eid or term.parked or not term.crimp_part:
+                        continue
+                    cp = term.crimp_part
+                    if (h_terms and cp not in h_terms) or (s_terms and cp not in s_terms):
+                        findings.append(CompatibilityFinding(
+                            "S3", "CRIMP_PART_MISMATCH", f"{eid}:{term.cavity_id} 端子 {cp} 不在允许清单",
+                            board_id=bconn.board_id, connector_ref=bconn.connector_ref,
+                            cavity_ids=(term.cavity_id,), conductor_ids=(cond.conductor_id,),
+                        ))
+
+    current_limits: dict[str, dict[str, int]] | None = None
+
+    def _get_current_limits() -> dict[str, dict[str, int]]:
+        nonlocal current_limits
+        if current_limits is None:
+            current_limits = {}
+            for eid, bconn in end_to_conn.items():
+                spec = catalog.get(bconn.part_number)
+                end = ends.get(eid)
+                housing = catalog.get(end.housing_part) if end else None
+                s_lim: dict[str, int] = spec._cavity_current_limits if spec is not None else {}  # type: ignore[attr-defined]
+                h_lim: dict[str, int] = housing._cavity_current_limits if housing is not None else {}  # type: ignore[attr-defined]
+                if not h_lim:
+                    current_limits[eid] = s_lim
+                elif not s_lim:
+                    current_limits[eid] = h_lim
+                else:
+                    merged_lim = dict(s_lim)
+                    for cid, cap in h_lim.items():
+                        prev = merged_lim.get(cid)
+                        if prev is None or cap < prev:
+                            merged_lim[cid] = cap
+                    current_limits[eid] = merged_lim
+        return current_limits
 
     merged = merge_assembly_nets(host_connector, target_connectors, harness, host_end_id)
     harness_has_twisted_pairs = any(c.twisted_pair_group is not None for c in harness.conductors)
@@ -89,12 +107,15 @@ def evaluate_assembly_rules(
     grounded: set[tuple[str, str, str]] = set()
     active: set[tuple[str, str, str]] = set()
     owners = {id(pin): (c.board_id, c.connector_ref) for c in end_to_conn.values() for pin in c.pins}
+    wired_roots = merged.wired_roots
     for comp in merged.components:
         net_findings = evaluate_net_compatibility(
             _dedup_identical_board_pins(comp.pins), conductors=comp.conductors, board_id=board_id,
         )
-        findings.extend(net_findings)
-        if net_findings or comp.root not in merged.wired_roots:
+        if net_findings:
+            findings.extend(net_findings)
+            continue
+        if comp.root not in wired_roots:
             continue
         pins = [p for p in comp.pins if not _is_nc(p)]
         if not pins:
@@ -105,7 +126,8 @@ def evaluate_assembly_rules(
             active.update(endpoints)
         if proto not in ("PWR", "GND"):
             continue
-        carry = sum(_conductor_carry_ma(c, current_limits) for c in comp.bridging_conductors)
+        clims = _get_current_limits()
+        carry = sum(_conductor_carry_ma(c, clims) for c in comp.bridging_conductors)
         missing = tuple(c.conductor_id for c in comp.bridging_conductors if c.rated_current_ma is None)
         if proto == "GND":
             if (host_connector.board_id, host_connector.connector_ref, dom) in endpoints:
@@ -180,16 +202,17 @@ def evaluate_assembly_rules(
 
     # A target signal or supply input remains required even if no compatible
     # host pin exists. Parking is not permission to drop those functions.
+    wired_by_conn = merged.wired_cavs_by_conn
     for t_conn in target_connectors.values():
+        wired_cavs = wired_by_conn.get((t_conn.board_id, t_conn.connector_ref), ())
         for tp in t_conn.pins:
-            pnode = ("PIN", tp.board_id, tp.connector_ref, tp.cavity_id)
-            if _is_nc(tp) or merged.uf.find(pnode) in merged.wired_roots:
+            if tp.cavity_id in wired_cavs or _is_nc(tp):
                 continue
             proto = _norm_protocol(tp)
             if proto in ("GND", "SHIELD"):
                 continue
             if proto == "PWR" and _norm_role(tp) != "sink" and not any(
-                pins_compatible(hp, tp)[0] for hp in host_connector.pins
+                _pins_compatible_bool(hp, tp) for hp in host_connector.pins
             ):
                 continue
             findings.append(CompatibilityFinding(
@@ -215,10 +238,10 @@ def evaluate_board_pair_hazard(
     state: str = "before",
 ) -> HazardAssessment:
     """Assess mating compatibility and safety hazards (S0..S3) for one (host, target, harness) pair."""
-    catalog = workspace.connector_catalog_map()
+    catalog = workspace._catalog_index  # type: ignore[attr-defined]
     host_conn = workspace.get_board(host_board_id).get_connector(host_connector_ref)
     target_conn = workspace.get_board(target_board_id).get_connector(target_connector_ref)
-    ends = harness.end_map()
+    ends = harness._end_index  # type: ignore[attr-defined]
 
     findings: list[CompatibilityFinding] = []
     if host_end_id not in ends:
@@ -259,8 +282,6 @@ def evaluate_board_pair_hazard(
 
     host_spec = catalog.get(host_conn.part_number)
     target_spec = catalog.get(target_conn.part_number)
-    host_cav_specs = host_spec.cavity_map() if host_spec is not None else {}
-    target_cav_specs = target_spec.cavity_map() if target_spec is not None else {}
 
     crimp_counts: dict[tuple[str, str], int] = defaultdict(int)
     for cond in harness.conductors:
@@ -269,24 +290,28 @@ def evaluate_board_pair_hazard(
                 crimp_counts[(term.end_id, term.cavity_id)] += 1
 
     end_meta = {
-        host_end_id: (host_board_id, host_connector_ref, host_cav_specs),
-        target_end_id: (target_board_id, target_connector_ref, target_cav_specs),
+        host_end_id: (host_board_id, host_connector_ref, host_spec),
+        target_end_id: (target_board_id, target_connector_ref, target_spec),
     }
     for cond in harness.conductors:
         for term in cond.terminals:
             if term.parked or term.end_id not in end_meta:
                 continue
-            b_id, c_ref, c_specs = end_meta[term.end_id]
-            findings.extend(
-                check_cavity_mechanical(
+            b_id, c_ref, c_spec = end_meta[term.end_id]
+            if c_spec is None:
+                continue
+            cs = c_spec.cavity_by_id(term.cavity_id)
+            if cs is not None:
+                mf = check_cavity_mechanical(
                     cond,
-                    c_specs.get(term.cavity_id),
+                    cs,
                     crimp_counts[(term.end_id, term.cavity_id)],
                     board_id=b_id,
                     connector_ref=c_ref,
                     cavity_id=term.cavity_id,
                 )
-            )
+                if mf:
+                    findings.extend(mf)
 
     findings.extend(
         evaluate_assembly_rules(
@@ -319,6 +344,7 @@ def evaluate_wiring_hazards(
     *,
     state: str = "before",
     targets: Sequence[tuple[str, str, str]] | None = None,
+    _pair_cache: dict[tuple[int, str, str, str, str, str, str], HazardAssessment] | None = None,
 ) -> tuple[HazardAssessment, ...]:
     """Evaluate safety & compatibility hazards across all target slots of an order."""
     slots: list[tuple[str, str, str, str, str]] = []
@@ -338,9 +364,12 @@ def evaluate_wiring_hazards(
             )
 
     assessments: list[HazardAssessment] = []
+    topo_id = id(harness)
     for host_b, host_c, board_id, conn_ref, end_id in slots:
-        assessments.append(
-            evaluate_board_pair_hazard(
+        ckey = (topo_id, host_b, host_c, board_id, conn_ref, end_id, state)
+        haz = _pair_cache.get(ckey) if _pair_cache is not None else None
+        if haz is None:
+            haz = evaluate_board_pair_hazard(
                 workspace,
                 host_b,
                 board_id,
@@ -351,7 +380,9 @@ def evaluate_wiring_hazards(
                 target_end_id=end_id,
                 state=state,
             )
-        )
+            if _pair_cache is not None:
+                _pair_cache[ckey] = haz
+        assessments.append(haz)
 
     from .joint_hazards import _joint_y_branch_hazard_findings, _with_joint_hazard_findings
 

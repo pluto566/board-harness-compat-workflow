@@ -181,6 +181,7 @@ class JlcedaV2Adapter:
 
         pcb_by_des: dict[str, dict[str, Any]] = {}
         pcb_pads_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+        pcb_pins_by_des: dict[str, set[str]] = {}
         pcb_net_members: dict[str, set[tuple[str, str]]] = {}
         for idx, pcomp in enumerate(pcb_comp_list):
             if not isinstance(pcomp, dict):
@@ -218,6 +219,7 @@ class JlcedaV2Adapter:
                         if any(previous_pad.get(k) != pad.get(k) for k in ("x", "y")):
                             pad.update(x=None, y=None)
                     pcb_pads_by_key[(des, pnum)] = pad
+                    pcb_pins_by_des.setdefault(des, set()).add(pnum)
                     pnet = str(pad.get("net") or "")
                     if pnet:
                         pcb_net_members.setdefault(pnet, set()).add((des, pnum))
@@ -227,6 +229,10 @@ class JlcedaV2Adapter:
             if snet:
                 sch_json_net_members.setdefault(snet, set()).add(key)
         protel_net_members = {k: set(v) for k, v in protel_nets.items()}
+
+        protel_pins_by_des: dict[str, set[str]] = {}
+        for d, pn in protel_net_by_pin:
+            protel_pins_by_des.setdefault(d, set()).add(pn)
 
         # Build unified ParsedComponents and cross-verify nets across Protel2, schNetlistJson, and PCB pads
         components: dict[str, ParsedComponent] = {}
@@ -246,13 +252,11 @@ class JlcedaV2Adapter:
             value = meta.get("value") or protel_props.get("Value") or ""
             name = meta.get("name") or str(pcomp.get("name") or "") or protel_props.get("PARTTYPE", "")
 
-            pin_nums = set(merged_pins.get(des, {}))
-            for d, pn in pcb_pads_by_key:
-                if d == des:
-                    pin_nums.add(pn)
-            for d, pn in protel_net_by_pin:
-                if d == des:
-                    pin_nums.add(pn)
+            pin_nums = set(merged_pins.get(des, ()))
+            if des in pcb_pins_by_des:
+                pin_nums.update(pcb_pins_by_des[des])
+            if des in protel_pins_by_des:
+                pin_nums.update(protel_pins_by_des[des])
 
             parsed_pins: list[ParsedPin] = []
             for pnum in sorted(pin_nums, key=lambda s: (0, int(s)) if s.isdigit() else (1, s)):

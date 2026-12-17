@@ -220,7 +220,7 @@ class StdlibExactBackend:
             if stock.harness_id not in solved_ids:
                 unknown_specs.extend(_unverified_electrical_inputs(workspace, order, stock, required_targets))
         primary_stock = harnesses[0]
-        before_hazards = evaluate_wiring_hazards(workspace, order, primary_stock, state="before")
+        pair_cache: dict[tuple[int, str, str, str, str, str, str], Any] = {}
 
         if all_solutions:
             all_solutions.sort(key=lambda s: _solution_sort_key(s, order.cost_model.objective))
@@ -244,9 +244,15 @@ class StdlibExactBackend:
 
             best = ranked[0]
             chosen_stock = workspace.get_harness(best.harness_id)
-            before_hazards = evaluate_wiring_hazards(workspace, order, chosen_stock, state="before")
-            after_hazards = evaluate_wiring_hazards(workspace, order, best.candidate.topology, state="after")
-            matrix = _build_order_matrix(workspace, order, chosen_stock, best.candidate.topology, best)
+            before_hazards = evaluate_wiring_hazards(
+                workspace, order, chosen_stock, state="before", _pair_cache=pair_cache
+            )
+            after_hazards = evaluate_wiring_hazards(
+                workspace, order, best.candidate.topology, state="after", _pair_cache=pair_cache
+            )
+            matrix = _build_order_matrix(
+                workspace, order, chosen_stock, best.candidate.topology, best, _pair_cache=pair_cache
+            )
             compat_ids = tuple(dict.fromkeys(c.target_board_id for c in matrix if c.after_compatible))
             incompat_ids = tuple(dict.fromkeys(c.target_board_id for c in matrix if c.after_compatible is False))
             ranked[0] = replace(best, compatible_boards=compat_ids, incompatible_boards=incompat_ids)
@@ -284,9 +290,14 @@ class StdlibExactBackend:
                 optimality_proven=not (any_budget_exhausted or any_heuristic_path or unknown_specs),
             )
 
+        before_hazards = evaluate_wiring_hazards(
+            workspace, order, primary_stock, state="before", _pair_cache=pair_cache
+        )
+
         if any_budget_exhausted:
             matrix = _build_order_matrix(
-                workspace, order, primary_stock, None, None, fallback_verdict="NEEDS_CONFIRMATION"
+                workspace, order, primary_stock, None, None,
+                fallback_verdict="NEEDS_CONFIRMATION", _pair_cache=pair_cache,
             )
             h_str = ", ".join(budget_exhausted_harnesses)
             budget_reason = (
@@ -312,7 +323,8 @@ class StdlibExactBackend:
 
         def _l3_downgrade_result(code: str, msg: str) -> SolveResultV2:
             mat = _build_order_matrix(
-                workspace, order, primary_stock, None, None, fallback_verdict="NEEDS_CONFIRMATION"
+                workspace, order, primary_stock, None, None,
+                fallback_verdict="NEEDS_CONFIRMATION", _pair_cache=pair_cache,
             )
             return SolveResultV2(
                 verdict="NEEDS_CONFIRMATION",
@@ -343,7 +355,7 @@ class StdlibExactBackend:
                 verdict="NEEDS_CONFIRMATION", snapshot_id=workspace.snapshot_id, order_id=order.order_id,
                 solver_backend=self.name, solver_level=used_level, before_hazards=before_hazards,
                 matrix=_build_order_matrix(workspace, order, primary_stock, None, None,
-                                           fallback_verdict="NEEDS_CONFIRMATION"),
+                                           fallback_verdict="NEEDS_CONFIRMATION", _pair_cache=pair_cache),
                 issues=tuple(unknown_specs), reason="; ".join(i.detail for i in unknown_specs),
                 optimality_proven=False,
             )
@@ -360,7 +372,7 @@ class StdlibExactBackend:
             )
         except YBranchComboLimitExceeded as exc:
             return _l3_downgrade_result("Y_BRANCH_COMBO_LIMIT_EXCEEDED", str(exc))
-        matrix = _build_order_matrix(workspace, order, primary_stock, None, None)
+        matrix = _build_order_matrix(workspace, order, primary_stock, None, None, _pair_cache=pair_cache)
         return SolveResultV2(
             verdict="UNSAT",
             snapshot_id=workspace.snapshot_id,

@@ -1,64 +1,50 @@
 """Deterministic engineering deliverable generators for V2 harness compatibility reviews."""
 
-from .bundle import SCHEMA_REVIEW_BUNDLE_V2, export_review_bundle
-from .continuity_template import build_continuity_receipt_template
-from .matrix_report import (
-    SEVERITY_LABELS,
-    SEVERITY_ORDER,
-    collect_matrix_cells,
-    render_compat_matrix_csv,
-    render_compat_matrix_md,
-)
-from .roles_editor_html import render_roles_editor_html
-from .sop_html import render_rework_sop_html
-from .sop_markdown import render_rework_sop_md
-from .sop_planner import (
-    ReworkStep,
-    cavity_sort_key,
-    format_mv_as_v,
-    format_um_as_mm,
-    plan_rework_steps,
-    resolve_connector_views,
-)
-from .stock_report import (
-    ACTION_TIER_LABELS,
-    build_stock_ranking,
-    render_stock_recommendation_md,
-)
-from .viewer_html import render_wiring_viewer_html
-from .viewer_payload import (
-    SIGNAL_PALETTE,
-    build_viewer_payload,
-    classify_signal_style,
-    compute_continuity_status,
-)
-from .wiring_svg import render_wiring_svg
+from __future__ import annotations
 
-__all__ = [
-    "ACTION_TIER_LABELS",
-    "ReworkStep",
-    "SCHEMA_REVIEW_BUNDLE_V2",
-    "SEVERITY_LABELS",
-    "SEVERITY_ORDER",
-    "SIGNAL_PALETTE",
-    "build_continuity_receipt_template",
-    "build_stock_ranking",
-    "build_viewer_payload",
-    "cavity_sort_key",
-    "classify_signal_style",
-    "collect_matrix_cells",
-    "compute_continuity_status",
-    "export_review_bundle",
-    "format_mv_as_v",
-    "format_um_as_mm",
-    "plan_rework_steps",
-    "render_compat_matrix_csv",
-    "render_compat_matrix_md",
-    "render_rework_sop_html",
-    "render_roles_editor_html",
-    "render_rework_sop_md",
-    "render_stock_recommendation_md",
-    "render_wiring_svg",
-    "render_wiring_viewer_html",
-    "resolve_connector_views",
-]
+import importlib
+from typing import Any
+
+_LAZY_MOD: dict[str, str] = {
+    "SCHEMA_REVIEW_BUNDLE_V2": ".bundle",
+    "export_review_bundle": ".bundle",
+    "build_continuity_receipt_template": ".continuity_template",
+    "SEVERITY_LABELS": ".matrix_report",
+    "SEVERITY_ORDER": ".matrix_report",
+    "collect_matrix_cells": ".matrix_report",
+    "render_compat_matrix_csv": ".matrix_report",
+    "render_compat_matrix_md": ".matrix_report",
+    "render_roles_editor_html": ".roles_editor_html",
+    "render_rework_sop_html": ".sop_html",
+    "render_rework_sop_md": ".sop_markdown",
+    "ReworkStep": ".sop_planner",
+    "cavity_sort_key": ".sop_planner",
+    "format_mv_as_v": ".sop_planner",
+    "format_um_as_mm": ".sop_planner",
+    "plan_rework_steps": ".sop_planner",
+    "resolve_connector_views": ".sop_planner",
+    "ACTION_TIER_LABELS": ".stock_report",
+    "build_stock_ranking": ".stock_report",
+    "render_stock_recommendation_md": ".stock_report",
+    "render_wiring_viewer_html": ".viewer_html",
+    "SIGNAL_PALETTE": ".viewer_payload",
+    "build_viewer_payload": ".viewer_payload",
+    "classify_signal_style": ".viewer_payload",
+    "compute_continuity_status": ".viewer_payload",
+    "render_wiring_svg": ".wiring_svg",
+}
+
+__all__ = sorted(_LAZY_MOD)
+
+
+def __getattr__(name: str) -> Any:
+    mod_name = _LAZY_MOD.get(name)
+    if mod_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    val = getattr(importlib.import_module(mod_name, __name__), name)
+    globals()[name] = val
+    return val
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

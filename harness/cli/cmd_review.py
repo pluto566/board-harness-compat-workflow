@@ -8,18 +8,13 @@ import time
 from pathlib import Path
 from typing import Any
 
-from cases.benchmarks import list_scenarios, load_scenario
-from cases.benchmarks.verified_eda import load_eda_case, load_eda_workspace
-
 from ..contracts import FleetCoverResultV2, WorkOrderV2, WorkspaceEvidenceV2
-from ..evidence import validate_safe_output_dir
-from ..reporting.viewer_payload import continuity_summary
 from ..evidence.continuity import replay_continuity_record
-from ..order_flow import render_engineering_summary
+from ..evidence.path_guard import validate_safe_output_dir
+from ..order_flow.explainer import render_engineering_summary
 from ..recheck import recheck_v2, write_candidate_v2
-from ..reporting import export_review_bundle
-from ..solver import diff_board_revisions, finalize_board_diff_report, solve_v2
-from .cmd_matrix import scoped_fleet_cover
+from ..reporting.viewer_payload import continuity_summary
+from ..solver.engine import solve_v2
 from .common import (
     EXIT_BENCHMARK_FAIL,
     EXIT_ERROR,
@@ -85,6 +80,7 @@ def _cmd_review(args: argparse.Namespace) -> int:
         raise ValueError("自定义候选须指定报告包外的新文件，包内已含 candidate.json")
     bundle_summary: dict[str, Any] | None = None
     if report_dir is not None:
+        from ..reporting.bundle import export_review_bundle
         matrix_cells = _compute_order_matrix_cells(workspace, order, solve_result)
         bundle_summary = export_review_bundle(
             report_dir,
@@ -150,6 +146,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
     is_y_branch = active_h is not None and len(active_h.ends) > 2
     if args.with_fleet or (not is_y_branch and (len(order.targets) >= 3 or len(workspace.inventory) >= 3)):
         if order.targets:
+            from .cmd_matrix import scoped_fleet_cover
             fleet_cover, _, _ = scoped_fleet_cover(
                 workspace,
                 order,
@@ -158,6 +155,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
                 avoid_s0_mismating=bool(args.avoid_s0_mismating),
             )
 
+    from ..reporting.bundle import export_review_bundle
     summary = export_review_bundle(
         out_dir,
         workspace,
@@ -204,6 +202,7 @@ def _benchmark_entry(
         proof = recheck_v2(workspace, order, cand_path, res, written_digest=written_sha, raise_on_fail=False)
     t2 = time.perf_counter()
     if out_root is not None:
+        from ..reporting.bundle import export_review_bundle
         matrix = _compute_order_matrix_cells(workspace, order, res)
         export_review_bundle(out_root / name, workspace, order, res, proof, matrix)
 
@@ -229,6 +228,8 @@ def _benchmark_entry(
 
 
 def _cmd_benchmark(args: argparse.Namespace) -> int:
+    from cases.benchmarks import list_scenarios, load_scenario
+    from cases.benchmarks.verified_eda import load_eda_case, load_eda_workspace
     entries: list[dict[str, Any]] = []
     out_root = validate_safe_output_dir(args.out_dir) if args.out_dir else None
     m1_root = _find_m1_root()
@@ -296,6 +297,7 @@ def _cmd_diff_boards(args: argparse.Namespace) -> int:
     if getattr(args, "movable_ends", None):
         movable_ends = [p.strip() for p in args.movable_ends.split(",") if p.strip()] or None
 
+    from ..solver.board_diff import diff_board_revisions, finalize_board_diff_report
     diff_base, order = diff_board_revisions(
         workspace,
         host_id,

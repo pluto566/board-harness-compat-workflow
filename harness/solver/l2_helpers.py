@@ -29,54 +29,85 @@ def _apply_dual_end_assignment(
 ) -> HarnessTopologyV2:
     """Build updated HarnessTopologyV2 for dual-end moves, parked wires and added wires."""
     new_conductors: list[ConductorV2] = []
+    any_changed = bool(added_wires)
     for cond in stock.conductors:
-        if cond.conductor_id not in wire_assignments:
+        cid = cond.conductor_id
+        if cid not in wire_assignments:
             new_conductors.append(cond)
             continue
-        assigned = wire_assignments[cond.conductor_id]
+        assigned = wire_assignments[cid]
+        cond_changed = False
         new_terms: list[TerminalRef] = []
         for term in cond.terminals:
+            eid = term.end_id
             if assigned is None:
-                new_terms.append(replace(term, parked=(term.end_id == target_end)))
-            elif term.end_id == host_end:
-                if assigned[0] is None:
-                    new_terms.append(replace(term, parked=True))
+                want_parked = eid == target_end
+                if term.parked == want_parked:
+                    new_terms.append(term)
                 else:
-                    new_terms.append(replace(term, cavity_id=assigned[0], parked=False))
-            elif term.end_id == target_end:
-                if assigned[1] is None:
-                    new_terms.append(replace(term, parked=True))
+                    cond_changed = True
+                    new_terms.append(TerminalRef(eid, term.cavity_id, term.connector_ref, term.crimp_part, want_parked))
+            elif eid == host_end:
+                dst = assigned[0]
+                if dst is None:
+                    if term.parked:
+                        new_terms.append(term)
+                    else:
+                        cond_changed = True
+                        new_terms.append(TerminalRef(eid, term.cavity_id, term.connector_ref, term.crimp_part, True))
+                elif not term.parked and term.cavity_id == dst:
+                    new_terms.append(term)
                 else:
-                    new_terms.append(replace(term, cavity_id=assigned[1], parked=False))
+                    cond_changed = True
+                    new_terms.append(TerminalRef(eid, dst, term.connector_ref, term.crimp_part, False))
+            elif eid == target_end:
+                dst = assigned[1]
+                if dst is None:
+                    if term.parked:
+                        new_terms.append(term)
+                    else:
+                        cond_changed = True
+                        new_terms.append(TerminalRef(eid, term.cavity_id, term.connector_ref, term.crimp_part, True))
+                elif not term.parked and term.cavity_id == dst:
+                    new_terms.append(term)
+                else:
+                    cond_changed = True
+                    new_terms.append(TerminalRef(eid, dst, term.connector_ref, term.crimp_part, False))
             else:
                 new_terms.append(term)
-        new_conductors.append(replace(cond, terminals=tuple(new_terms)))
+        if cond_changed:
+            any_changed = True
+            new_conductors.append(cond.with_terminals(tuple(new_terms)))
+        else:
+            new_conductors.append(cond)
 
-    existing_ids = {c.conductor_id for c in new_conductors}
-    add_seq = 1
-    for a_cav, b_cav, awg, rated_ma in added_wires:
-        cid = f"{stock.harness_id}-ADD{add_seq}"
-        while cid in existing_ids:
-            add_seq += 1
+    if added_wires:
+        existing_ids = {c.conductor_id for c in new_conductors}
+        add_seq = 1
+        default_len = stock.conductors[0].length_mm if stock.conductors else 200
+        for a_cav, b_cav, awg, rated_ma in added_wires:
             cid = f"{stock.harness_id}-ADD{add_seq}"
-        existing_ids.add(cid)
-        add_seq += 1
-        new_conductors.append(
-            ConductorV2(
-                conductor_id=cid,
-                terminals=(
-                    TerminalRef(end_id=host_end, cavity_id=a_cav, connector_ref=host_connector_ref),
-                    TerminalRef(end_id=target_end, cavity_id=b_cav, connector_ref=target_connector_ref),
-                ),
-                awg=awg,
-                rated_current_ma=rated_ma,
-                length_mm=stock.conductors[0].length_mm if stock.conductors else 200,
-                repin_cost_weight=100,
-                signal_hint="added_wire",
+            while cid in existing_ids:
+                add_seq += 1
+                cid = f"{stock.harness_id}-ADD{add_seq}"
+            existing_ids.add(cid)
+            add_seq += 1
+            new_conductors.append(
+                ConductorV2(
+                    conductor_id=cid,
+                    terminals=(
+                        TerminalRef(end_id=host_end, cavity_id=a_cav, connector_ref=host_connector_ref),
+                        TerminalRef(end_id=target_end, cavity_id=b_cav, connector_ref=target_connector_ref),
+                    ),
+                    awg=awg,
+                    rated_current_ma=rated_ma,
+                    length_mm=default_len,
+                    repin_cost_weight=100,
+                    signal_hint="added_wire",
+                )
             )
-        )
 
-    return replace(stock, conductors=tuple(new_conductors))
+    return stock.with_conductors(tuple(new_conductors)) if any_changed else stock
 
 
 def _decompose_compat_blocks(
@@ -133,9 +164,11 @@ def _decompose_compat_blocks(
                     if na not in seen_a:
                         seen_a.add(na)
                         stack.append(("A", na))
-        a_order = [a for a in avail_a if a in set(comp_a)]
-        b_order = [b for b in avail_b if b in set(comp_b)]
-        if sum(1 for a in a_order for b in b_order if (a, b) in compat_pairs) != len(a_order) * len(b_order):
+        comp_a_set = set(comp_a)
+        comp_b_set = set(comp_b)
+        a_order = [a for a in avail_a if a in comp_a_set]
+        b_order = [b for b in avail_b if b in comp_b_set]
+        if sum(len(adj_a[a]) for a in a_order) != len(a_order) * len(b_order):
             all_complete = False
         blocks.append((a_order, b_order))
 

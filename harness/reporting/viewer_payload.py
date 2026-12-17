@@ -81,11 +81,15 @@ def compute_continuity_status(
     workspace: WorkspaceEvidenceV2,
     harness_id: str,
     topology: HarnessTopologyV2 | None,
+    *,
+    _digest: str | None = None,
 ) -> tuple[str, dict[str, dict[str, Any]]]:
     """Use only the last receipt for this exact wiring, never merge unrelated readings."""
     if topology is None:
         return "unmeasured", {}
-    digest = topology_digest(topology)
+    if not workspace.continuity_measurements:
+        return topology_continuity_status(workspace, topology), {}
+    digest = _digest if _digest is not None else topology_digest(topology)
     tier = topology_continuity_status(workspace, topology)
     last = next((m for m in reversed(workspace.continuity_measurements)
                  if m.harness_id == harness_id and m.snapshot_id == workspace.snapshot_id
@@ -122,12 +126,20 @@ def continuity_summary(workspace, order, result) -> dict[str, Any]:
     before = workspace.inventory_map().get(hid)
     after = primary.candidate.topology if primary else before
     out = {}
+    digest_cache: dict[int, str] = {}
     for label, topo in (("before", before), ("after", after)):
-        status, _ = compute_continuity_status(workspace, hid, topo)
-        digest = topology_digest(topo) if topo else None
+        if topo is not None:
+            tid = id(topo)
+            digest = digest_cache.get(tid)
+            if digest is None:
+                digest = topology_digest(topo)
+                digest_cache[tid] = digest
+        else:
+            digest = None
+        status, _ = compute_continuity_status(workspace, hid, topo, _digest=digest)
         m = next((x for x in reversed(workspace.continuity_measurements)
                   if x.harness_id == hid and x.snapshot_id == workspace.snapshot_id
-                  and x.topology_sha256 == digest), None)
+                  and x.topology_sha256 == digest), None) if workspace.continuity_measurements else None
         out[f"{label}_continuity_status"] = status
         out[f"{label}_continuity_coverage"] = {
             "verified": m.verified_pairs if m else 0,
@@ -139,7 +151,7 @@ def continuity_summary(workspace, order, result) -> dict[str, Any]:
 
 def _serialize_pin(pin: BoardPinV2, spec: ConnectorSpec | None) -> dict[str, Any]:
     e = pin.electrical
-    cav_spec = spec.cavity_map().get(pin.cavity_id) if spec else None
+    cav_spec = spec.cavity_by_id(pin.cavity_id) if spec else None
     style_key = classify_signal_style(pin)
     palette = SIGNAL_PALETTE[style_key]
     return {

@@ -7,7 +7,13 @@ from collections.abc import Sequence
 from ..contracts import BoardPinV2, CavitySpec, CompatibilityFinding, ConductorV2
 from .mechanical import check_cavity_mechanical
 from .protocols import (
+    _DIFF_PROTOCOLS,
+    _I2C_ROLES,
+    _SHIELD_ROLES,
+    _SPI_BASE_ROLES,
+    _UART_PAIR_TUPLES,
     _check_bus_group_match,
+    _classify_elec,
     _evaluate_protocol_roles,
     _is_driver,
     _is_nc,
@@ -26,139 +32,259 @@ def _ov_exceeds(drv_mv: int, tol_mv: int) -> bool:
     return drv_mv > tol_mv
 
 
-def evaluate_net_compatibility(
-    pins: Sequence[BoardPinV2],
-    conductors: Sequence[ConductorV2] = (),
-    cavity_specs: Sequence[CavitySpec] = (),
+def _pins_compatible_bool(
+    pin_a: BoardPinV2,
+    pin_b: BoardPinV2,
     *,
-    board_id: str | None = None,
-) -> tuple[CompatibilityFinding, ...]:
-    """Evaluate all S0..S3 electrical & protocol rules for one merged electrical net."""
-    if not pins:
-        return ()
+    awg: int | None = None,
+    h_cspec: CavitySpec | None = None,
+    t_cspec: CavitySpec | None = None,
+) -> bool:
+    """Allocation-free exact boolean check equivalent to pins_compatible(...)[0]."""
+    if awg is not None:
+        if h_cspec is not None:
+            if h_cspec.max_crimps < 1 or (
+                h_cspec.min_awg <= h_cspec.max_awg and not (h_cspec.min_awg <= awg <= h_cspec.max_awg)
+            ):
+                return False
+        if t_cspec is not None:
+            if t_cspec.max_crimps < 1 or (
+                t_cspec.min_awg <= t_cspec.max_awg and not (t_cspec.min_awg <= awg <= t_cspec.max_awg)
+            ):
+                return False
 
-    cavs = tuple(dict.fromkeys(p.cavity_id for p in pins))
-    cids = tuple(dict.fromkeys(c.conductor_id for c in conductors))
-    nets = tuple(dict.fromkeys(p.net_name for p in pins))
-    nc_pins = [p for p in pins if _is_nc(p)]
-    active_pins = [p for p in pins if not _is_nc(p)]
+    e1 = pin_a.electrical
+    e2 = pin_b.electrical
+    p1: str = e1._proto_u  # type: ignore[attr-defined]
+    r1: str = e1._role_l  # type: ignore[attr-defined]
+    p2: str = e2._proto_u  # type: ignore[attr-defined]
+    r2: str = e2._role_l  # type: ignore[attr-defined]
+
+    nc1 = p1 == "NC" or r1 == "nc"
+    nc2 = p2 == "NC" or r2 == "nc"
+    if nc1 or nc2:
+        return nc1 and nc2
+
+    if e1.isolation_domain != e2.isolation_domain:
+        return False
+
+    if p1 != p2:
+        if e1.pinmux_group is None or e1.pinmux_group != e2.pinmux_group:
+            return False
+        return len(_evaluate_net_full((pin_a, pin_b), (), None)) == 0
+
+    v1 = e1.voltage_nom_mv
+    v2 = e2.voltage_nom_mv
+    if v1 is not None and v2 is not None and ((v1 < 0 < v2) or (v2 < 0 < v1)):
+        return False
+
+    if p1 == "GND":
+        return r1 == "gnd" and r2 == "gnd"
+    if p1 == "SHIELD":
+        return r1 in _SHIELD_ROLES and r2 in _SHIELD_ROLES
+
+    _, pp1, drv1, sf1, sd1, df1 = _classify_elec(p1, r1, e1._dir_l, e1._pull_l)  # type: ignore[attr-defined]
+    _, pp2, drv2, sf2, sd2, df2 = _classify_elec(p2, r2, e2._dir_l, e2._pull_l)  # type: ignore[attr-defined]
+
+    dm1 = _pin_max_drive_mv(pin_a) if drv1 else None
+    dm2 = _pin_max_drive_mv(pin_b) if drv2 else None
+    if dm1 is None:
+        max_drv = dm2
+    elif dm2 is None:
+        max_drv = dm1
+    else:
+        max_drv = dm1 if abs(dm1) >= abs(dm2) else dm2
+
+    if max_drv is not None:
+        t1 = e1.max_tolerant_mv
+        t2 = e2.max_tolerant_mv
+        if t1 is not None and _ov_exceeds(max_drv, t1):
+            return False
+        if t2 is not None and _ov_exceeds(max_drv, t2):
+            return False
+
+    if p1 == "PWR":
+        if r1 == "source" and r2 == "source" and (pin_a.board_id, pin_a.net_name) != (pin_b.board_id, pin_b.net_name):
+            return False
+        lo1 = v1 if e1.voltage_min_mv is None else e1.voltage_min_mv
+        hi1 = v1 if e1.voltage_max_mv is None else e1.voltage_max_mv
+        lo2 = v2 if e2.voltage_min_mv is None else e2.voltage_min_mv
+        hi2 = v2 if e2.voltage_max_mv is None else e2.voltage_max_mv
+        max_lo = lo1 if lo2 is None else (lo2 if lo1 is None else (lo1 if lo1 >= lo2 else lo2))
+        min_hi = hi1 if hi2 is None else (hi2 if hi1 is None else (hi1 if hi1 <= hi2 else hi2))
+        if max_lo is not None and min_hi is not None and max_lo > min_hi:
+            return False
+        if r1 in ("source", "bidir_pwr") and r2 == "sink":
+            if (lo1 is not None and lo2 is not None and lo1 < lo2) or (hi1 is not None and hi2 is not None and hi1 > hi2):
+                return False
+        if r2 in ("source", "bidir_pwr") and r1 == "sink":
+            if (lo2 is not None and lo1 is not None and lo2 < lo1) or (hi2 is not None and hi1 is not None and hi2 > hi1):
+                return False
+        return not (r1 == "sink" and r2 == "sink")
+
+    if pp1 and pp2 and (pin_a.board_id, pin_a.net_name) != (pin_b.board_id, pin_b.net_name):
+        return False
+
+    if max_drv is not None:
+        abs_drv = abs(max_drv)
+        if not drv1 and e1.max_tolerant_mv is None and v1 is not None and abs_drv > abs(v1):
+            return False
+        if not drv2 and e2.max_tolerant_mv is None and v2 is not None and abs_drv > abs(v2):
+            return False
+
+    if v1 is not None and v2 is not None:
+        if drv1 != drv2:
+            if (v1 < v2) if drv1 else (v2 < v1):
+                return False
+        elif drv1 and drv2 and v1 != v2:
+            return False
+
+    if e1.bus_group != e2.bus_group and (e1.pinmux_group is None or e1.pinmux_group != e2.pinmux_group):
+        return False
+
+    if p1 == "UART":
+        return (r1, r2) in _UART_PAIR_TUPLES
+    if p1 == "SPI":
+        if sf1 != sf2 or sf1 not in _SPI_BASE_ROLES:
+            return False
+        if sd1 in ("out", "in") and sd2 in ("out", "in") and sd1 == sd2:
+            return False
+        return True
+    if p1 == "I2C":
+        return r1 == r2 and r1 in _I2C_ROLES
+    if p1 in _DIFF_PROTOCOLS:
+        return df1 == df2 and df1 in ("diff_p", "diff_n")
+
+    if e1.active_low is not None and e2.active_low is not None and e1.active_low != e2.active_low:
+        return False
+    return drv1 or drv2
+
+
+def _pins_monotonic_conflict(pin_a: BoardPinV2, pin_b: BoardPinV2) -> bool:
+    """True only if connecting pin_a & pin_b causes a conflict no extra pin on the net can fix."""
+    if _pins_compatible_bool(pin_a, pin_b):
+        return False
+    e1 = pin_a.electrical
+    e2 = pin_b.electrical
+    if e1.pinmux_group is not None and e1.pinmux_group == e2.pinmux_group:
+        return False
+    p1: str = e1._proto_u  # type: ignore[attr-defined]
+    r1: str = e1._role_l  # type: ignore[attr-defined]
+    p2: str = e2._proto_u  # type: ignore[attr-defined]
+    r2: str = e2._role_l  # type: ignore[attr-defined]
+    if p1 != p2 or e1.isolation_domain != e2.isolation_domain:
+        return True
+    if p1 == "PWR" and r1 == "sink" and r2 == "sink":
+        return False
+    if p1 == "UART" and r1 == r2 and r1 in ("rx", "cts", "dsr"):
+        return False
+    if p1 == "SPI":
+        _, _, _, sf1, sd1, _ = _classify_elec(p1, r1, e1._dir_l, e1._pull_l)  # type: ignore[attr-defined]
+        _, _, _, sf2, sd2, _ = _classify_elec(p2, r2, e2._dir_l, e2._pull_l)  # type: ignore[attr-defined]
+        if sf1 == sf2 and sf1 in _SPI_BASE_ROLES and sd1 == "in" and sd2 == "in":
+            return False
+    if p1 not in ("PWR", "GND", "SHIELD", "UART", "SPI", "I2C") and p1 not in _DIFF_PROTOCOLS:
+        if not _is_driver(pin_a) and not _is_driver(pin_b):
+            return False
+    return True
+
+
+def _evaluate_net_full(
+    pins: Sequence[BoardPinV2],
+    conductors: Sequence[ConductorV2],
+    board_id: str | None,
+) -> tuple[CompatibilityFinding, ...]:
+    nc_pins: list[BoardPinV2] = []
+    active_pins: list[BoardPinV2] = []
+    for p in pins:
+        if _is_nc(p):
+            nc_pins.append(p)
+        else:
+            active_pins.append(p)
 
     if not active_pins:
         return ()
 
-    findings: list[CompatibilityFinding] = []
+    cavs: tuple[str, ...] | None = None
+    cids: tuple[str, ...] | None = None
+    nets: tuple[str, ...] | None = None
 
-    # Active pin connected solely to NC pin(s) or left dangling on another board.
+    def _meta() -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+        nonlocal cavs, cids, nets
+        if cavs is None:
+            cavs = tuple(dict.fromkeys(p.cavity_id for p in pins))
+            cids = tuple(dict.fromkeys(c.conductor_id for c in conductors))
+            nets = tuple(dict.fromkeys(p.net_name for p in pins))
+        assert cids is not None and nets is not None
+        return cavs, cids, nets
+
     if nc_pins:
-        findings.append(
+        mc, mci, mn = _meta()
+        return (
             CompatibilityFinding(
                 severity="S2",
                 code="ACTIVE_TO_NC_MISMATCH",
                 message=f"有源引脚 {[p.net_name for p in active_pins]} 误接空脚 NC {[p.cavity_id for p in nc_pins]}",
                 board_id=board_id,
-                cavity_ids=cavs,
-                conductor_ids=cids,
-                net_names=nets,
-            )
+                cavity_ids=mc,
+                conductor_ids=mci,
+                net_names=mn,
+            ),
         )
-        return tuple(findings)
 
     if len(active_pins) < 2:
         return ()
 
-    # --- S0 REDLINES ---
-    # 1. Cross-isolation-domain short.
-    iso_domains = sorted({p.electrical.isolation_domain for p in active_pins})
-    if len(iso_domains) > 1:
+    findings: list[CompatibilityFinding] = []
+
+    def _add(severity: str, code: str, message: str) -> None:
+        mc, mci, mn = _meta()
         findings.append(
             CompatibilityFinding(
-                severity="S0",
-                code="ISOLATION_DOMAIN_SHORT",
-                message=f"跨隔离域短接: {iso_domains}",
+                severity=severity,
+                code=code,
+                message=message,
                 board_id=board_id,
-                cavity_ids=cavs,
-                conductor_ids=cids,
-                net_names=nets,
+                cavity_ids=mc,
+                conductor_ids=mci,
+                net_names=mn,
             )
         )
+
+    # --- S0 REDLINES ---
+    first_iso = active_pins[0].electrical.isolation_domain
+    if any(p.electrical.isolation_domain != first_iso for p in active_pins[1:]):
+        iso_domains = sorted({p.electrical.isolation_domain for p in active_pins})
+        _add("S0", "ISOLATION_DOMAIN_SHORT", f"跨隔离域短接: {iso_domains}")
 
     protocols = {_norm_protocol(p) for p in active_pins}
     has_pwr = "PWR" in protocols
     has_gnd = "GND" in protocols
     has_shield = "SHIELD" in protocols
 
-    # 2. PWR <-> GND or PWR <-> SHIELD short.
     if has_pwr and has_gnd:
-        findings.append(
-            CompatibilityFinding(
-                severity="S0",
-                code="PWR_GND_SHORT",
-                message=f"电源与地直接短路: 网络 {list(nets)}",
-                board_id=board_id,
-                cavity_ids=cavs,
-                conductor_ids=cids,
-                net_names=nets,
-            )
-        )
+        _, _, mn = _meta()
+        _add("S0", "PWR_GND_SHORT", f"电源与地直接短路: 网络 {list(mn)}")
     if has_pwr and has_shield:
-        findings.append(
-            CompatibilityFinding(
-                severity="S0",
-                code="PWR_SHIELD_SHORT",
-                message=f"电源与屏蔽层直接短路: 网络 {list(nets)}",
-                board_id=board_id,
-                cavity_ids=cavs,
-                conductor_ids=cids,
-                net_names=nets,
-            )
-        )
+        _, _, mn = _meta()
+        _add("S0", "PWR_SHIELD_SHORT", f"电源与屏蔽层直接短路: 网络 {list(mn)}")
 
-    # 3. Power rail connected directly to non-power signal pin.
-    non_pwr_signals = [p for p in active_pins if _norm_protocol(p) not in ("PWR", "GND", "SHIELD")]
-    if has_pwr and non_pwr_signals:
-        findings.append(
-            CompatibilityFinding(
-                severity="S0",
-                code="POWER_TO_SIGNAL_SHORT",
-                message=f"电源轨误接信号脚: {[p.net_name for p in active_pins]}",
-                board_id=board_id,
-                cavity_ids=cavs,
-                conductor_ids=cids,
-                net_names=nets,
-            )
-        )
+    if has_pwr and any(_norm_protocol(p) not in ("PWR", "GND", "SHIELD") for p in active_pins):
+        _add("S0", "POWER_TO_SIGNAL_SHORT", f"电源轨误接信号脚: {[p.net_name for p in active_pins]}")
 
-    # 4. Reverse polarity (negative vs positive voltage rail).
     nom_voltages = [p.electrical.voltage_nom_mv for p in active_pins if p.electrical.voltage_nom_mv is not None]
-    if any(v < 0 for v in nom_voltages) and any(v > 0 for v in nom_voltages):
-        findings.append(
-            CompatibilityFinding(
-                severity="S0",
-                code="REVERSE_POLARITY",
-                message=f"正负电压反极性直连: {nom_voltages} mV",
-                board_id=board_id,
-                cavity_ids=cavs,
-                conductor_ids=cids,
-                net_names=nets,
-            )
-        )
+    if nom_voltages and any(v < 0 for v in nom_voltages) and any(v > 0 for v in nom_voltages):
+        _add("S0", "REVERSE_POLARITY", f"正负电压反极性直连: {nom_voltages} mV")
 
-    # 5. Multiple distinct power sources fighting on same net.
-    pwr_sources = [p for p in active_pins if _norm_protocol(p) == "PWR" and _norm_role(p) == "source"]
-    if len({(p.board_id, p.net_name) for p in pwr_sources}) > 1:
-        findings.append(
-            CompatibilityFinding(
-                severity="S0",
-                code="POWER_SOURCE_CONTENTION",
-                message=f"多个电源供电端(source)直连对抗: {[f'{p.board_id}.{p.net_name}' for p in pwr_sources]}",
-                board_id=board_id,
-                cavity_ids=cavs,
-                conductor_ids=cids,
-                net_names=nets,
+    if has_pwr:
+        pwr_sources = [p for p in active_pins if _norm_protocol(p) == "PWR" and _norm_role(p) == "source"]
+        if len(pwr_sources) > 1 and len({(p.board_id, p.net_name) for p in pwr_sources}) > 1:
+            _add(
+                "S0",
+                "POWER_SOURCE_CONTENTION",
+                f"多个电源供电端(source)直连对抗: {[f'{p.board_id}.{p.net_name}' for p in pwr_sources]}",
             )
-        )
 
-    # 6. Overvoltage injection (max driver voltage > min pin max_tolerant_mv).
     driver_maxes = [mv for p in active_pins if _is_driver(p) and (mv := _pin_max_drive_mv(p)) is not None]
     tol_limits = [
         (p, p.electrical.max_tolerant_mv)
@@ -172,37 +298,15 @@ def evaluate_net_compatibility(
         if violated:
             overvoltage_hit = True
             min_tol = min((tol for _, tol in violated), key=abs)
-            findings.append(
-                CompatibilityFinding(
-                    severity="S0",
-                    code="OVERVOLTAGE_INJECTION",
-                    message=f"超耐压注入: 驱动峰值 {max_drv} mV 超过引脚耐压上限 {min_tol} mV",
-                    board_id=board_id,
-                    cavity_ids=cavs,
-                    conductor_ids=cids,
-                    net_names=nets,
-                )
-            )
+            _add("S0", "OVERVOLTAGE_INJECTION", f"超耐压注入: 驱动峰值 {max_drv} mV 超过引脚耐压上限 {min_tol} mV")
 
-    # 7. Power voltage-domain range mismatch (all-PWR net).
-    if protocols == {"PWR"}:
+    if len(protocols) == 1 and has_pwr:
         bounds = [_pin_voltage_bounds(p) for p in active_pins]
         mins = [b[0] for b in bounds if b[0] is not None]
         maxs = [b[1] for b in bounds if b[1] is not None]
         if mins and maxs and max(mins) > min(maxs):
-            findings.append(
-                CompatibilityFinding(
-                    severity="S0",
-                    code="VOLTAGE_DOMAIN_MISMATCH",
-                    message=f"电源电压域无交集: 各端电压范围 {bounds} mV",
-                    board_id=board_id,
-                    cavity_ids=cavs,
-                    conductor_ids=cids,
-                    net_names=nets,
-                )
-            )
+            _add("S0", "VOLTAGE_DOMAIN_MISMATCH", f"电源电压域无交集: 各端电压范围 {bounds} mV")
         else:
-            # Also require source range to stay within every sink's acceptable range.
             src_pins = [p for p in active_pins if _norm_role(p) in ("source", "bidir_pwr")]
             snk_pins = [p for p in active_pins if _norm_role(p) == "sink"]
             for sp in src_pins:
@@ -210,145 +314,87 @@ def evaluate_net_compatibility(
                 for kp in snk_pins:
                     k_min, k_max = _pin_voltage_bounds(kp)
                     if s_min is not None and k_min is not None and s_min < k_min:
-                        findings.append(
-                            CompatibilityFinding(
-                                severity="S0",
-                                code="VOLTAGE_DOMAIN_MISMATCH",
-                                message=f"供电下限 {s_min} mV 低于受电端最低要求 {k_min} mV",
-                                board_id=board_id,
-                                cavity_ids=cavs,
-                                conductor_ids=cids,
-                                net_names=nets,
-                            )
-                        )
+                        _add("S0", "VOLTAGE_DOMAIN_MISMATCH", f"供电下限 {s_min} mV 低于受电端最低要求 {k_min} mV")
                         break
                     if s_max is not None and k_max is not None and s_max > k_max:
-                        findings.append(
-                            CompatibilityFinding(
-                                severity="S0",
-                                code="VOLTAGE_DOMAIN_MISMATCH",
-                                message=f"供电上限 {s_max} mV 高于受电端允许上限 {k_max} mV",
-                                board_id=board_id,
-                                cavity_ids=cavs,
-                                conductor_ids=cids,
-                                net_names=nets,
-                            )
-                        )
+                        _add("S0", "VOLTAGE_DOMAIN_MISMATCH", f"供电上限 {s_max} mV 高于受电端允许上限 {k_max} mV")
                         break
 
     # --- S1 ELECTRICAL CONFLICTS ---
-    # 1. Push-pull output shorted to GND or Shield.
     pp_drivers = [p for p in active_pins if _is_push_pull_driver(p)]
     if (has_gnd or has_shield) and pp_drivers:
-        findings.append(
-            CompatibilityFinding(
-                severity="S1",
-                code="OUTPUT_TO_GND_SHORT",
-                message=f"推挽输出脚 {[p.net_name for p in pp_drivers]} 误接地/屏蔽层",
-                board_id=board_id,
-                cavity_ids=cavs,
-                conductor_ids=cids,
-                net_names=nets,
-            )
-        )
+        _add("S1", "OUTPUT_TO_GND_SHORT", f"推挽输出脚 {[p.net_name for p in pp_drivers]} 误接地/屏蔽层")
+    if len(pp_drivers) > 1 and len({(p.board_id, p.net_name) for p in pp_drivers}) > 1:
+        _add("S1", "PUSH_PULL_CONTENTION", f"多个推挽输出端互顶冲突: {[f'{p.board_id}.{p.net_name}' for p in pp_drivers]}")
 
-    # 2. Multiple push-pull drivers fighting on same net.
-    if len({(p.board_id, p.net_name) for p in pp_drivers}) > 1:
-        findings.append(
-            CompatibilityFinding(
-                severity="S1",
-                code="PUSH_PULL_CONTENTION",
-                message=f"多个推挽输出端互顶冲突: {[f'{p.board_id}.{p.net_name}' for p in pp_drivers]}",
-                board_id=board_id,
-                cavity_ids=cavs,
-                conductor_ids=cids,
-                net_names=nets,
-            )
-        )
-
-    # 3. Logic voltage-level mismatch (under-voltage drive or divergent multi-driver bus levels).
     if len(protocols) == 1 and not (has_pwr or has_gnd or has_shield):
         drv_noms = [p.electrical.voltage_nom_mv for p in active_pins if _is_driver(p) and p.electrical.voltage_nom_mv is not None]
         rcv_noms = [p.electrical.voltage_nom_mv for p in active_pins if not _is_driver(p) and p.electrical.voltage_nom_mv is not None]
+        max_abs_drv = max(map(abs, driver_maxes)) if driver_maxes else -1
         for pin in active_pins:
             spec = pin.electrical
-            if (_is_driver(pin) or spec.max_tolerant_mv is not None or spec.voltage_nom_mv is None
-                    or not driver_maxes or max(map(abs, driver_maxes)) <= abs(spec.voltage_nom_mv)):
+            if (
+                _is_driver(pin)
+                or spec.max_tolerant_mv is not None
+                or spec.voltage_nom_mv is None
+                or not driver_maxes
+                or max_abs_drv <= abs(spec.voltage_nom_mv)
+            ):
                 continue
-            findings.append(CompatibilityFinding(
-                "S1", "LOGIC_TOLERANCE_UNKNOWN", f"{pin.net_name} 的驱动电压超过接收端标称值，耐压尚未核实",
-                board_id=board_id, cavity_ids=cavs, conductor_ids=cids, net_names=nets,
-            ))
+            _add("S1", "LOGIC_TOLERANCE_UNKNOWN", f"{pin.net_name} 的驱动电压超过接收端标称值，耐压尚未核实")
             break
         under_voltage_hit = bool(drv_noms and rcv_noms and min(drv_noms) < max(rcv_noms))
         if under_voltage_hit:
-            findings.append(
-                CompatibilityFinding(
-                    severity="S1",
-                    code="LOGIC_LEVEL_MISMATCH",
-                    message=f"逻辑电平不兼容: 驱动端最低 {min(drv_noms)} mV 低于接收端最高标称电平 {max(rcv_noms)} mV",
-                    board_id=board_id,
-                    cavity_ids=cavs,
-                    conductor_ids=cids,
-                    net_names=nets,
-                )
+            _add(
+                "S1",
+                "LOGIC_LEVEL_MISMATCH",
+                f"逻辑电平不兼容: 驱动端最低 {min(drv_noms)} mV 低于接收端最高标称电平 {max(rcv_noms)} mV",
             )
-        all_noms = [p.electrical.voltage_nom_mv for p in active_pins if p.electrical.voltage_nom_mv is not None]
         if (
-            len([p for p in active_pins if _is_driver(p)]) >= 2
-            and all_noms
-            and min(all_noms) < max(all_noms)
-            and not overvoltage_hit
+            not overvoltage_hit
             and not under_voltage_hit
+            and nom_voltages
+            and min(nom_voltages) < max(nom_voltages)
+            and sum(1 for p in active_pins if _is_driver(p)) >= 2
         ):
-            findings.append(
-                CompatibilityFinding(
-                    severity="S1",
-                    code="LOGIC_LEVEL_MISMATCH",
-                    message=f"逻辑电平冲突: 同协议多驱动/双向引脚标称电平不一致 {sorted(set(all_noms))} mV",
-                    board_id=board_id,
-                    cavity_ids=cavs,
-                    conductor_ids=cids,
-                    net_names=nets,
-                )
+            _add(
+                "S1",
+                "LOGIC_LEVEL_MISMATCH",
+                f"逻辑电平冲突: 同协议多驱动/双向引脚标称电平不一致 {sorted(set(nom_voltages))} mV",
             )
 
     # --- S2 PROTOCOL & BUS CONFLICTS ---
     if len(protocols) > 1:
-        # Allow pinmux_group override ONLY if no S0/S1 hazard occurred.
-        pinmux_sets = [p.electrical.pinmux_group for p in active_pins]
-        if not (all(pm is not None for pm in pinmux_sets) and len(set(pinmux_sets)) == 1):
-            findings.append(
-                CompatibilityFinding(
-                    severity="S2",
-                    code="PROTOCOL_MISMATCH",
-                    message=f"不同协议跨接: {sorted(protocols)}",
-                    board_id=board_id,
-                    cavity_ids=cavs,
-                    conductor_ids=cids,
-                    net_names=nets,
-                )
-            )
+        first_pm = active_pins[0].electrical.pinmux_group
+        if first_pm is None or any(p.electrical.pinmux_group != first_pm for p in active_pins[1:]):
+            _add("S2", "PROTOCOL_MISMATCH", f"不同协议跨接: {sorted(protocols)}")
         return tuple(findings)
 
     proto = next(iter(protocols))
     if proto not in ("PWR", "GND", "SHIELD") and not _check_bus_group_match(active_pins):
-        findings.append(
-            CompatibilityFinding(
-                severity="S2",
-                code="BUS_GROUP_MISMATCH",
-                message=f"总线通道错位: {sorted({p.electrical.bus_group for p in active_pins})}",
-                board_id=board_id,
-                cavity_ids=cavs,
-                conductor_ids=cids,
-                net_names=nets,
-            )
-        )
+        _add("S2", "BUS_GROUP_MISMATCH", f"总线通道错位: {sorted({p.electrical.bus_group for p in active_pins})}")
 
+    mc, mci, mn = _meta()
     findings.extend(
-        _evaluate_protocol_roles(proto, active_pins, board_id=board_id, cavs=cavs, cids=cids, nets=nets)
+        _evaluate_protocol_roles(proto, active_pins, board_id=board_id, cavs=mc, cids=mci, nets=mn)
     )
     return tuple(findings)
+
+
+def evaluate_net_compatibility(
+    pins: Sequence[BoardPinV2],
+    conductors: Sequence[ConductorV2] = (),
+    cavity_specs: Sequence[CavitySpec] = (),
+    *,
+    board_id: str | None = None,
+) -> tuple[CompatibilityFinding, ...]:
+    """Evaluate all S0..S3 electrical & protocol rules for one merged electrical net."""
+    n = len(pins)
+    if n == 0:
+        return ()
+    if n == 2 and _pins_compatible_bool(pins[0], pins[1]):
+        return ()
+    return _evaluate_net_full(pins, conductors, board_id)
 
 
 def pins_compatible(
@@ -360,23 +406,22 @@ def pins_compatible(
     board_id: str | None = None,
 ) -> tuple[bool, tuple[CompatibilityFinding, ...]]:
     """Fast pairwise electrical/protocol/mechanical check for two mated board pins."""
-    findings = list(
-        evaluate_net_compatibility(
-            (pin_a, pin_b),
-            conductors=(conductor,) if conductor is not None else (),
-            cavity_specs=cavity_specs,
-            board_id=board_id or pin_b.board_id,
-        )
-    )
+    if _pins_compatible_bool(pin_a, pin_b):
+        if conductor is None or not cavity_specs:
+            return True, ()
+        mech_findings: list[CompatibilityFinding] = []
+        bid = board_id or pin_b.board_id
+        for spec in cavity_specs:
+            mf = check_cavity_mechanical(conductor, spec, crimp_count=1, board_id=bid, cavity_id=spec.cavity_id)
+            if mf:
+                mech_findings.extend(mf)
+        return (len(mech_findings) == 0), tuple(mech_findings)
+
+    bid = board_id or pin_b.board_id
+    findings = list(_evaluate_net_full((pin_a, pin_b), (conductor,) if conductor is not None else (), bid))
     if conductor is not None:
         for spec in cavity_specs:
-            findings.extend(
-                check_cavity_mechanical(
-                    conductor,
-                    spec,
-                    crimp_count=1,
-                    board_id=board_id or pin_b.board_id,
-                    cavity_id=spec.cavity_id,
-                )
-            )
+            mf = check_cavity_mechanical(conductor, spec, crimp_count=1, board_id=bid, cavity_id=spec.cavity_id)
+            if mf:
+                findings.extend(mf)
     return (len(findings) == 0), tuple(findings)

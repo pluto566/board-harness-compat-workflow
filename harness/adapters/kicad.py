@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
+import re
 from typing import Any
 
 from ..catalog.registry import ConnectorCatalog
@@ -19,61 +20,43 @@ from .inputs import input_bytes
 from .kicad_pcb import KiCadPcbFootprint, parse_kicad_pcb
 
 
+_SEXPR_TOKEN_RE = re.compile(
+    r';[^\n]*|\(|\)|"[^"\\]*"|"(?:\\.|[^"\\])*"|"|[^ \t\r\n()"]+',
+    re.DOTALL,
+)
+_SEXPR_UNESCAPE_MAP = {'"': '"', "\\": "\\", "n": "\n", "t": "\t"}
+_SEXPR_UNESCAPE_RE = re.compile(r"\\(.)", re.DOTALL)
+
+
+def _unescape_sexpr_str(raw: str) -> str:
+    return _SEXPR_UNESCAPE_RE.sub(lambda m: _SEXPR_UNESCAPE_MAP.get(m.group(1), m.group(1)), raw[1:-1])
+
+
 def parse_sexpr(text: str, source: str = "kicad_net") -> list[Any]:
     """Parse KiCad S-expression syntax into nested Python lists and strings."""
-    tokens: list[tuple[str, str]] = []
-    i = 0
-    n = len(text)
-    while i < n:
-        ch = text[i]
-        if ch in " \t\r\n":
-            i += 1
-            continue
-        if ch == ";":
-            while i < n and text[i] != "\n":
-                i += 1
-            continue
-        if ch in ("(", ")"):
-            tokens.append((ch, ch))
-            i += 1
-            continue
-        if ch == '"':
-            i += 1
-            buf: list[str] = []
-            closed = False
-            while i < n:
-                c = text[i]
-                if c == "\\" and i + 1 < n:
-                    nxt = text[i + 1]
-                    buf.append({'"': '"', "\\": "\\", "n": "\n", "t": "\t"}.get(nxt, nxt))
-                    i += 2
-                elif c == '"':
-                    closed = True
-                    i += 1
-                    break
-                else:
-                    buf.append(c)
-                    i += 1
-            require(closed, "KICAD_SYNTAX", source, "未闭合的双引号字符串")
-            tokens.append(("STR", "".join(buf)))
-            continue
-        start = i
-        while i < n and text[i] not in ' \t\r\n()"':
-            i += 1
-        tokens.append(("ATOM", text[start:i]))
-
     stack: list[list[Any]] = [[]]
-    for kind, val in tokens:
-        if kind == "(":
+    cur = stack[0]
+    push = stack.append
+    pop = stack.pop
+    for tok in _SEXPR_TOKEN_RE.findall(text):
+        if tok == "(":
             node: list[Any] = []
-            stack[-1].append(node)
-            stack.append(node)
-        elif kind == ")":
-            require(len(stack) > 1, "KICAD_SYNTAX", source, "多余的右括号 ')'")
-            stack.pop()
-        else:
-            stack[-1].append(val)
-    require(len(stack) == 1, "KICAD_SYNTAX", source, "存在未闭合的左括号 '('")
+            cur.append(node)
+            push(node)
+            cur = node
+        elif tok == ")":
+            if len(stack) <= 1:
+                raise ConfirmationRequiredV2("KICAD_SYNTAX", source, "多余的右括号 ')'")
+            pop()
+            cur = stack[-1]
+        elif tok[0] == '"':
+            if len(tok) == 1:
+                raise ConfirmationRequiredV2("KICAD_SYNTAX", source, "未闭合的双引号字符串")
+            cur.append(_unescape_sexpr_str(tok) if "\\" in tok else tok[1:-1])
+        elif tok[0] != ";":
+            cur.append(tok)
+    if len(stack) != 1:
+        raise ConfirmationRequiredV2("KICAD_SYNTAX", source, "存在未闭合的左括号 '('")
     return stack[0]
 
 

@@ -1,128 +1,82 @@
 """V2 work-order flow: dynamic schema, 4-layer anti-hallucination audit, clarification, dialog, explainer & eval."""
 
-from .audit import AuditFinding, AuditReport, audit_draft_v2
-from .clarify import (
-    ClarificationChecklist,
-    ClarificationOption,
-    ClarificationQuestion,
-    build_clarification_checklist,
-)
-from .dialog import DialogSessionV2
-from .dialog_store import (
-    SEMANTICS_VERSION,
-    DialogV2Error,
-    PatchOp,
-    SolveCallback,
-    WhatIfComparison,
-    WhatIfScenario,
-    compute_build_digest,
-    compute_confirmation_digest,
-    render_confirmation_table,
-)
-from .eval_v2 import (
-    EvalCaseResultV2,
-    EvalCaseV2,
-    EvalReportV2,
-    EvalSuiteV2,
-    RouteOutcomeV2,
-    derive_reference_outcome,
-    evaluate_suite_v2,
-)
-from .explainer import (
-    EXPLANATION_JSON_SCHEMA,
-    EXPLANATION_SCHEMA_VERSION,
-    ExplanationResult,
-    explain_with_llm,
-    render_engineering_summary,
-    verify_explanation_grounding,
-)
-from .extractor_llm import build_extraction_system_prompt, extract_with_provider
-from .extractor_rule import extract_rules_v2
-from .lock_resolver import resolve_visual_lock, validate_lock_payload
-from .order_builder import build_work_order_v2
-from .repair import (
-    HARD_MAX_REPAIR_ROUNDS,
-    REPAIRABLE_AUDIT_CODES,
-    SAFETY_BLOCK_CODES,
-    build_repair_request,
-    build_repair_system_prompt,
-    run_controlled_repair,
-)
-from .state import apply_operations_to_state, draft_to_state
-from .vocabulary import (
-    DRAFT_TOP_KEYS,
-    SCHEMA_DIALOG_REVISION_V2,
-    SCHEMA_EVAL_REPORT_V2,
-    SCHEMA_ORDER_DRAFT_V2,
-    SCHEMA_PATCH_OP_V2,
-    VALID_INVENTORY_MODES,
-    VALID_OBJECTIVES,
-    VALID_PATCH_OPS,
-    VALID_TARGET_REQUIREMENTS,
-    VALID_UNCERTAINTY_REASONS,
-    WorkspaceVocabulary,
-    build_draft_json_schema,
-    empty_draft_v2,
-    extract_vocabulary,
-)
+from __future__ import annotations
 
-__all__ = [
-    "AuditFinding",
-    "AuditReport",
-    "ClarificationChecklist",
-    "ClarificationOption",
-    "ClarificationQuestion",
-    "DRAFT_TOP_KEYS",
-    "DialogSessionV2",
-    "DialogV2Error",
-    "EXPLANATION_JSON_SCHEMA",
-    "EXPLANATION_SCHEMA_VERSION",
-    "EvalCaseResultV2",
-    "EvalCaseV2",
-    "EvalReportV2",
-    "EvalSuiteV2",
-    "ExplanationResult",
-    "HARD_MAX_REPAIR_ROUNDS",
-    "PatchOp",
-    "REPAIRABLE_AUDIT_CODES",
-    "RouteOutcomeV2",
-    "SAFETY_BLOCK_CODES",
-    "SCHEMA_DIALOG_REVISION_V2",
-    "SCHEMA_EVAL_REPORT_V2",
-    "SCHEMA_ORDER_DRAFT_V2",
-    "SCHEMA_PATCH_OP_V2",
-    "SEMANTICS_VERSION",
-    "SolveCallback",
-    "VALID_INVENTORY_MODES",
-    "VALID_OBJECTIVES",
-    "VALID_PATCH_OPS",
-    "VALID_TARGET_REQUIREMENTS",
-    "VALID_UNCERTAINTY_REASONS",
-    "WhatIfComparison",
-    "WhatIfScenario",
-    "WorkspaceVocabulary",
-    "apply_operations_to_state",
-    "audit_draft_v2",
-    "build_clarification_checklist",
-    "build_draft_json_schema",
-    "build_extraction_system_prompt",
-    "build_repair_request",
-    "build_repair_system_prompt",
-    "build_work_order_v2",
-    "compute_build_digest",
-    "compute_confirmation_digest",
-    "derive_reference_outcome",
-    "draft_to_state",
-    "empty_draft_v2",
-    "evaluate_suite_v2",
-    "explain_with_llm",
-    "extract_rules_v2",
-    "extract_vocabulary",
-    "extract_with_provider",
-    "render_confirmation_table",
-    "render_engineering_summary",
-    "resolve_visual_lock",
-    "run_controlled_repair",
-    "validate_lock_payload",
-    "verify_explanation_grounding",
-]
+import importlib
+from typing import Any
+
+_LAZY_MOD: dict[str, str] = {
+    "AuditFinding": ".audit",
+    "AuditReport": ".audit",
+    "audit_draft_v2": ".audit",
+    "ClarificationChecklist": ".clarify",
+    "ClarificationOption": ".clarify",
+    "ClarificationQuestion": ".clarify",
+    "build_clarification_checklist": ".clarify",
+    "DialogSessionV2": ".dialog",
+    "SEMANTICS_VERSION": ".dialog_store",
+    "DialogV2Error": ".dialog_store",
+    "PatchOp": ".dialog_store",
+    "SolveCallback": ".dialog_store",
+    "WhatIfComparison": ".dialog_store",
+    "WhatIfScenario": ".dialog_store",
+    "compute_build_digest": ".dialog_store",
+    "compute_confirmation_digest": ".dialog_store",
+    "render_confirmation_table": ".dialog_store",
+    "EvalCaseResultV2": ".eval_v2",
+    "EvalCaseV2": ".eval_v2",
+    "EvalReportV2": ".eval_v2",
+    "EvalSuiteV2": ".eval_v2",
+    "RouteOutcomeV2": ".eval_v2",
+    "derive_reference_outcome": ".eval_v2",
+    "evaluate_suite_v2": ".eval_v2",
+    "EXPLANATION_JSON_SCHEMA": ".explainer",
+    "EXPLANATION_SCHEMA_VERSION": ".explainer",
+    "ExplanationResult": ".explainer",
+    "explain_with_llm": ".explainer",
+    "render_engineering_summary": ".explainer",
+    "verify_explanation_grounding": ".explainer",
+    "build_extraction_system_prompt": ".extractor_llm",
+    "extract_with_provider": ".extractor_llm",
+    "extract_rules_v2": ".extractor_rule",
+    "resolve_visual_lock": ".lock_resolver",
+    "validate_lock_payload": ".lock_resolver",
+    "build_work_order_v2": ".order_builder",
+    "HARD_MAX_REPAIR_ROUNDS": ".repair",
+    "REPAIRABLE_AUDIT_CODES": ".repair",
+    "SAFETY_BLOCK_CODES": ".repair",
+    "build_repair_request": ".repair",
+    "build_repair_system_prompt": ".repair",
+    "run_controlled_repair": ".repair",
+    "apply_operations_to_state": ".state",
+    "draft_to_state": ".state",
+    "DRAFT_TOP_KEYS": ".vocabulary",
+    "SCHEMA_DIALOG_REVISION_V2": ".vocabulary",
+    "SCHEMA_EVAL_REPORT_V2": ".vocabulary",
+    "SCHEMA_ORDER_DRAFT_V2": ".vocabulary",
+    "SCHEMA_PATCH_OP_V2": ".vocabulary",
+    "VALID_INVENTORY_MODES": ".vocabulary",
+    "VALID_OBJECTIVES": ".vocabulary",
+    "VALID_PATCH_OPS": ".vocabulary",
+    "VALID_TARGET_REQUIREMENTS": ".vocabulary",
+    "VALID_UNCERTAINTY_REASONS": ".vocabulary",
+    "WorkspaceVocabulary": ".vocabulary",
+    "build_draft_json_schema": ".vocabulary",
+    "empty_draft_v2": ".vocabulary",
+    "extract_vocabulary": ".vocabulary",
+}
+
+__all__ = sorted(_LAZY_MOD)
+
+
+def __getattr__(name: str) -> Any:
+    mod_name = _LAZY_MOD.get(name)
+    if mod_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    val = getattr(importlib.import_module(mod_name, __name__), name)
+    globals()[name] = val
+    return val
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

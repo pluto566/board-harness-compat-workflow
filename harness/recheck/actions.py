@@ -173,10 +173,10 @@ def _rc_verify_moves_locks_cost(
     claimed_verdict: str,
 ) -> tuple[int, int]:
     """Independently recompute moved_terminals, locks/permissions compliance, and total_cost."""
-    catalog = workspace.connector_catalog_map()
+    catalog = workspace._catalog_index  # type: ignore[attr-defined]
     host_conn = workspace.get_board(order.host_board_id).get_connector(order.host_connector_ref)
-    old_map = stock.conductor_map()
-    new_map = candidate_topo.conductor_map()
+    old_map = stock._cond_index  # type: ignore[attr-defined]
+    new_map = candidate_topo._cond_index  # type: ignore[attr-defined]
 
     if set(old_map) - set(new_map):
         raise RecheckErrorV2(f"候选线序擅自丢失原导线: {sorted(set(old_map) - set(new_map))}")
@@ -213,6 +213,11 @@ def _rc_verify_moves_locks_cost(
 
     for cid, old_c in old_map.items():
         new_c = new_map[cid]
+        if old_c is new_c or old_c.terminals == new_c.terminals:
+            for t in new_c.terminals:
+                if not t.parked and t.cavity_id in order.empty_locks_for_end(t.end_id):
+                    raise RecheckErrorV2(f"导线 {cid} 的 {t.end_id}:{t.cavity_id} 端子占用空锁孔（empty 锁要求终态为空）")
+            continue
         o_terms = {t.end_id: t for t in old_c.terminals}
         n_terms = {t.end_id: t for t in new_c.terminals}
         if set(o_terms) != set(n_terms):
@@ -266,30 +271,61 @@ def _rc_verify_action_list(
 ) -> None:
     """Compare every physical operation, including both terminals of each added wire."""
     topo = candidate.topology
-    if replace(topo, conductors=stock.conductors, continuity_tier=stock.continuity_tier) != stock:
+    if (
+        topo.harness_id != stock.harness_id
+        or topo.ends != stock.ends
+        or topo.source != stock.source
+        or topo.stock_qty != stock.stock_qty
+        or topo.unit_cost_cents != stock.unit_cost_cents
+        or topo.schema != stock.schema
+    ):
         raise RecheckErrorV2("候选线序擅自改变原始线束信息或胶壳")
     if candidate.moves != sol.moves or any(m.step_order != i for i, m in enumerate(sol.moves, 1)):
         raise RecheckErrorV2("候选线序与主方案动作不一致，或步骤编号不连续")
     expected = Counter()
-    original = stock.conductor_map()
+    original = stock._cond_index  # type: ignore[attr-defined]
     for wire in topo.conductors:
         cid = wire.conductor_id
-        if len(wire.terminals) != len({t.end_id for t in wire.terminals}):
+        w_terms = wire.terminals
+        if len(w_terms) == 2:
+            if w_terms[0].end_id == w_terms[1].end_id:
+                raise RecheckErrorV2(f"同端回路 {cid} 无法逐端头复核")
+        elif len(w_terms) != len({t.end_id for t in w_terms}):
             raise RecheckErrorV2(f"同端回路 {cid} 无法逐端头复核")
         if cid not in original:
-            for idx, t in enumerate(wire.terminals):
+            for idx, t in enumerate(w_terms):
                 cost = order.cost_model.add_wire_cost if idx == 0 else 0
                 expected[cid, t.end_id, "add", None, t.cavity_id, cost] += 1
             continue
         old = original[cid]
-        if replace(wire, terminals=old.terminals) != old or len(old.terminals) != len(wire.terminals):
+        if old is wire:
+            continue
+        if (
+            len(old.terminals) != len(w_terms)
+            or wire.awg != old.awg
+            or wire.rated_current_ma != old.rated_current_ma
+            or wire.length_mm != old.length_mm
+            or wire.twisted_pair_group != old.twisted_pair_group
+            or wire.shield_of != old.shield_of
+            or wire.repin_cost_weight != old.repin_cost_weight
+            or wire.wire_color != old.wire_color
+            or wire.signal_hint != old.signal_hint
+            or wire.max_cavity_span != old.max_cavity_span
+        ):
             raise RecheckErrorV2(f"候选改变导线 {cid} 的规格或端头数量")
+        if old.terminals == w_terms:
+            continue
         prev = {t.end_id: t for t in old.terminals}
-        for t in wire.terminals:
+        for t in w_terms:
             before = prev[t.end_id]
             if before == t:
                 continue
-            if before.parked or replace(t, parked=before.parked, cavity_id=before.cavity_id) != before:
+            if (
+                before.parked
+                or t.end_id != before.end_id
+                or t.connector_ref != before.connector_ref
+                or t.crimp_part != before.crimp_part
+            ):
                 raise RecheckErrorV2(f"候选擅自更换端子或复用停靠线 {cid}")
             if t.parked and before.cavity_id == t.cavity_id:
                 expected[cid, t.end_id, "park", before.cavity_id, None, order.cost_model.park_wire_cost] += 1
@@ -320,14 +356,17 @@ def _rc_expected_action_tier(order: WorkOrderV2, harness_id: str, moves: Sequenc
 
 def _rc_cycle_complexity(stock: HarnessTopologyV2, candidate_topo: HarnessTopologyV2) -> int:
     """Independently count terminal permutation cycles per end from stock -> candidate_topo."""
-    old_map = stock.conductor_map()
-    new_map = candidate_topo.conductor_map()
+    old_map = stock._cond_index  # type: ignore[attr-defined]
+    new_map = candidate_topo._cond_index  # type: ignore[attr-defined]
     per_end_disp: dict[str, dict[str, str]] = defaultdict(dict)
     for cid in sorted(new_map):
         if cid not in old_map:
             continue
-        old_by_end = {t.end_id: t for t in old_map[cid].terminals}
-        new_by_end = {t.end_id: t for t in new_map[cid].terminals}
+        old_c, new_c = old_map[cid], new_map[cid]
+        if old_c is new_c or old_c.terminals == new_c.terminals:
+            continue
+        old_by_end = {t.end_id: t for t in old_c.terminals}
+        new_by_end = {t.end_id: t for t in new_c.terminals}
         for end_id in sorted(set(old_by_end) & set(new_by_end)):
             ot, nt = old_by_end[end_id], new_by_end[end_id]
             if not nt.parked and not ot.parked and ot.cavity_id != nt.cavity_id:

@@ -51,6 +51,8 @@ class ContinuityMeasurement(_ContractBase):
 class WorkspaceEvidenceV2(_ContractBase):
     """Verified multi-board, multi-connector, multi-harness evidence workspace."""
 
+    __slots__ = ("_board_index", "_catalog_index", "_inv_index")
+
     snapshot_id: str
     source: str
     boards: tuple[BoardArtifactV2, ...]
@@ -66,35 +68,38 @@ class WorkspaceEvidenceV2(_ContractBase):
     def __post_init__(self) -> None:
         _check_non_empty_str("snapshot_id", self.snapshot_id)
         _check_non_empty_str("source", self.source)
-        board_ids = [b.board_id for b in self.boards]
-        if len(board_ids) != len(set(board_ids)):
+        board_index = {b.board_id: b for b in self.boards}
+        if len(board_index) != len(self.boards):
             raise ValueError("WorkspaceEvidenceV2 存在重复 board_id")
-        conn_parts = [c.part_number for c in self.connectors]
-        if len(conn_parts) != len(set(conn_parts)):
+        catalog_index = {c.part_number: c for c in self.connectors}
+        if len(catalog_index) != len(self.connectors):
             raise ValueError("WorkspaceEvidenceV2 存在重复 ConnectorSpec.part_number")
-        harness_ids = [h.harness_id for h in self.inventory]
-        if len(harness_ids) != len(set(harness_ids)):
+        inv_index = {h.harness_id: h for h in self.inventory}
+        if len(inv_index) != len(self.inventory):
             raise ValueError("WorkspaceEvidenceV2 存在重复 harness_id")
+        object.__setattr__(self, "_board_index", board_index)
+        object.__setattr__(self, "_catalog_index", catalog_index)
+        object.__setattr__(self, "_inv_index", inv_index)
 
     def board_map(self) -> dict[str, BoardArtifactV2]:
-        return {b.board_id: b for b in self.boards}
+        return dict(self._board_index)  # type: ignore[attr-defined]
 
     def get_board(self, board_id: str) -> BoardArtifactV2:
-        for board in self.boards:
-            if board.board_id == board_id:
-                return board
+        board = self._board_index.get(board_id)  # type: ignore[attr-defined]
+        if board is not None:
+            return board
         raise KeyError(f"工作区不存在板卡 {board_id!r}")
 
     def connector_catalog_map(self) -> dict[str, ConnectorSpec]:
-        return {c.part_number: c for c in self.connectors}
+        return dict(self._catalog_index)  # type: ignore[attr-defined]
 
     def inventory_map(self) -> dict[str, HarnessTopologyV2]:
-        return {h.harness_id: h for h in self.inventory}
+        return dict(self._inv_index)  # type: ignore[attr-defined]
 
     def get_harness(self, harness_id: str) -> HarnessTopologyV2:
-        for harness in self.inventory:
-            if harness.harness_id == harness_id:
-                return harness
+        harness = self._inv_index.get(harness_id)  # type: ignore[attr-defined]
+        if harness is not None:
+            return harness
         raise KeyError(f"工作区不存在库存线束 {harness_id!r}")
 
     def find_view(
@@ -104,7 +109,7 @@ class WorkspaceEvidenceV2(_ContractBase):
         key_orientation: str,
         reference_edge: str = "left",
     ) -> ViewTransform | None:
-        spec = self.connector_catalog_map().get(part_number)
+        spec = self._catalog_index.get(part_number)  # type: ignore[attr-defined]
         if spec is None:
             return None
         return spec.find_view(face, key_orientation, reference_edge=reference_edge)

@@ -24,9 +24,9 @@ def rc_cavity_span_distance(
     if orig_cav == dest_cav:
         return 0
     if conn_spec is not None:
-        cmap = conn_spec.cavity_map()
-        if orig_cav in cmap and dest_cav in cmap:
-            c1, c2 = cmap[orig_cav], cmap[dest_cav]
+        c1 = conn_spec.cavity_by_id(orig_cav)
+        c2 = conn_spec.cavity_by_id(dest_cav)
+        if c1 is not None and c2 is not None:
             return abs(c1.row - c2.row) + abs(c1.col - c2.col)
     if orig_cav.isdigit() and dest_cav.isdigit():
         return abs(int(orig_cav) - int(dest_cav))
@@ -41,21 +41,27 @@ def rc_cavity_span_distance(
 def _rc_connector_cavities(conn: BoardConnectorV2, catalog: Mapping[str, ConnectorSpec]) -> tuple[str, ...]:
     spec = catalog.get(conn.part_number)
     if spec is not None and spec.cavities:
-        ids = [c.cavity_id for c in spec.cavities if not c.mechanical_only]
-        ids.extend(p.cavity_id for p in conn.pins if p.cavity_id not in ids)
-        return tuple(ids)
+        base: tuple[str, ...] = spec._non_mech_cavity_ids  # type: ignore[attr-defined]
+        bset = set(base)
+        extras = [p.cavity_id for p in conn.pins if p.cavity_id not in bset]
+        return base if not extras else base + tuple(dict.fromkeys(extras))
     return tuple(p.cavity_id for p in conn.pins)
 
 
 def _span_exceeds(
     orig_cav: str, dest_cav: str, specs: Sequence[ConnectorSpec | None], ordered_cavs: Sequence[str], eff_limit: int
 ) -> int | None:
-    matched = [sp for sp in specs if sp is not None and orig_cav in sp.cavity_map() and dest_cav in sp.cavity_map()]
-    spans = (
-        [rc_cavity_span_distance(orig_cav, dest_cav, sp, ordered_cavs) for sp in matched]
-        if matched else [rc_cavity_span_distance(orig_cav, dest_cav, None, ordered_cavs)]
-    )
-    worst = max(spans)
+    worst = -1
+    for sp in specs:
+        if sp is not None:
+            c1 = sp.cavity_by_id(orig_cav)
+            c2 = sp.cavity_by_id(dest_cav)
+            if c1 is not None and c2 is not None:
+                d = abs(c1.row - c2.row) + abs(c1.col - c2.col)
+                if d > worst:
+                    worst = d
+    if worst < 0:
+        worst = rc_cavity_span_distance(orig_cav, dest_cav, None, ordered_cavs)
     return worst if worst > eff_limit else None
 
 

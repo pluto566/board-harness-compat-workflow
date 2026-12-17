@@ -110,6 +110,8 @@ class TargetSpec(_ContractBase):
 class CostModel(_ContractBase):
     """Exact integer cost weights for deterministic multi-tier optimization."""
 
+    __slots__ = ("_end_weight_index",)
+
     repin_default_cost: int = 100
     end_weights: tuple[tuple[str, int], ...] = ()
     add_wire_cost: int = 500
@@ -131,24 +133,24 @@ class CostModel(_ContractBase):
         _check_int("swap_cycle_penalty", self.swap_cycle_penalty, min_value=0)
         _check_int("prefer_reuse_bonus", self.prefer_reuse_bonus, min_value=0)
         _check_choice("objective", self.objective, ("min_moves", "min_cost", "prefer_reuse", "min_risk"))
-        seen: set[str] = set()
+        weight_index: dict[str, int] = {}
         for end_id, weight in self.end_weights:
             _check_non_empty_str("end_weights.end_id", end_id)
             _check_int(f"end_weights[{end_id}]", weight, min_value=0)
-            if end_id in seen:
+            if end_id in weight_index:
                 raise ValueError(f"end_weights 存在重复端别 {end_id!r}")
-            seen.add(end_id)
+            weight_index[end_id] = weight
+        object.__setattr__(self, "_end_weight_index", weight_index)
 
     def weight_for_end(self, end_id: str) -> int:
-        for key, weight in self.end_weights:
-            if key == end_id:
-                return weight
-        return self.repin_default_cost
+        return self._end_weight_index.get(end_id, self.repin_default_cost)  # type: ignore[attr-defined]
 
 
 @dataclass(frozen=True)
 class WorkOrderV2(_ContractBase):
     """Normalized engineering work order supporting multi-board, multi-end and multi-harness review."""
+
+    __slots__ = ("_max_moved_index", "_phys_locks_index", "_empty_locks_index")
 
     order_id: str
     host_board_id: str
@@ -196,36 +198,35 @@ class WorkOrderV2(_ContractBase):
         _check_opt_int("max_cavity_span", self.max_cavity_span, min_value=0)
         _check_choice("repin_mode", self.repin_mode, ("reuse_terminal", "recrimp_new"))
         _check_int("top_k", self.top_k, min_value=1)
-        seen: set[str] = set()
+        max_moved_index: dict[str, int] = {}
         for end_id, limit in self.max_moved_by_end:
             _check_non_empty_str("max_moved_by_end.end_id", end_id)
             _check_int(f"max_moved_by_end[{end_id}]", limit, min_value=0)
-            if end_id in seen:
+            if end_id in max_moved_index:
                 raise ValueError(f"max_moved_by_end 存在重复端别 {end_id!r}")
-            seen.add(end_id)
+            max_moved_index[end_id] = limit
+        phys_by_end: dict[str, set[str]] = {}
+        empty_by_end: dict[str, set[str]] = {}
+        for lock in self.locks:
+            if lock.kind == "physical" and lock.end_id:
+                phys_by_end.setdefault(lock.end_id, set()).update(lock.cavities)
+            elif lock.kind == "visual" and lock.end_id and lock.resolved_cavity:
+                phys_by_end.setdefault(lock.end_id, set()).add(lock.resolved_cavity)
+            elif lock.kind == "empty" and lock.end_id:
+                empty_by_end.setdefault(lock.end_id, set()).update(lock.cavities)
+        object.__setattr__(self, "_max_moved_index", max_moved_index)
+        object.__setattr__(self, "_phys_locks_index", {k: frozenset(v) for k, v in phys_by_end.items()})
+        object.__setattr__(self, "_empty_locks_index", {k: frozenset(v) for k, v in empty_by_end.items()})
 
     @property
     def required_board_ids(self) -> tuple[str, ...]:
         return tuple(t.board_id for t in self.targets if t.requirement == "required")
 
     def physical_locks_for_end(self, end_id: str) -> frozenset[str]:
-        locked: set[str] = set()
-        for lock in self.locks:
-            if lock.kind == "physical" and lock.end_id == end_id:
-                locked.update(lock.cavities)
-            elif lock.kind == "visual" and lock.end_id == end_id and lock.resolved_cavity:
-                locked.add(lock.resolved_cavity)
-        return frozenset(locked)
+        return self._phys_locks_index.get(end_id, frozenset())  # type: ignore[attr-defined]
 
     def empty_locks_for_end(self, end_id: str) -> frozenset[str]:
-        locked: set[str] = set()
-        for lock in self.locks:
-            if lock.kind == "empty" and lock.end_id == end_id:
-                locked.update(lock.cavities)
-        return frozenset(locked)
+        return self._empty_locks_index.get(end_id, frozenset())  # type: ignore[attr-defined]
 
     def max_moved_for_end(self, end_id: str) -> int | None:
-        for key, limit in self.max_moved_by_end:
-            if key == end_id:
-                return limit
-        return None
+        return self._max_moved_index.get(end_id)  # type: ignore[attr-defined]

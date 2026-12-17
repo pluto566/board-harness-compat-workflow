@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import lru_cache
 
 from ..contracts import BoardPinV2, CompatibilityFinding
 
@@ -17,6 +18,16 @@ _UART_PAIRS = frozenset(
         frozenset(("tx", "rx")),
         frozenset(("rts", "cts")),
         frozenset(("dtr", "dsr")),
+    }
+)
+_UART_PAIR_TUPLES = frozenset(
+    {
+        ("tx", "rx"),
+        ("rx", "tx"),
+        ("rts", "cts"),
+        ("cts", "rts"),
+        ("dtr", "dsr"),
+        ("dsr", "dtr"),
     }
 )
 _PUSH_PULL_ROLES = frozenset(
@@ -75,98 +86,138 @@ def hazard_class_from_severity(severity: str) -> str:
     return "MECHANICAL_INCOMPATIBLE"
 
 
+@lru_cache(maxsize=2048)
+def _classify_elec(
+    proto: str,
+    role: str,
+    direction: str,
+    pull: str,
+) -> tuple[bool, bool, bool, str, str, str]:
+    """Return cached (is_nc, is_pp_driver, is_driver, spi_fn, spi_dir, diff_role)."""
+    is_nc = proto == "NC" or role == "nc"
+
+    if proto in ("PWR", "GND", "SHIELD", "NC", "I2C") or proto in _DIFF_PROTOCOLS:
+        is_pp = False
+    elif pull == "open_drain" or role == "bidir_od":
+        is_pp = False
+    elif role in _PUSH_PULL_ROLES:
+        is_pp = True
+    elif role in _SPI_BASE_ROLES and direction == "out":
+        is_pp = True
+    elif direction == "out" and role not in _PASSIVE_INPUT_ROLES:
+        is_pp = True
+    else:
+        is_pp = False
+
+    if proto == "PWR":
+        is_drv = role in ("source", "bidir_pwr")
+    elif proto in ("GND", "SHIELD", "NC"):
+        is_drv = False
+    elif proto == "I2C" or proto in _DIFF_PROTOCOLS or is_pp:
+        is_drv = True
+    else:
+        is_drv = role in ("bidir_od", "bidir_pp") or direction in ("out", "bidir")
+
+    spi_fn = role
+    spi_dir = direction
+    if proto == "SPI":
+        for base in _SPI_BASE_ROLES:
+            if role == base:
+                spi_fn, spi_dir = base, direction
+                break
+            if role == f"{base}_out" or role == f"{base}_master":
+                spi_fn, spi_dir = base, "out"
+                break
+            if role == f"{base}_in" or role == f"{base}_slave":
+                spi_fn, spi_dir = base, "in"
+                break
+
+    if role in _DIFF_P_ROLES:
+        diff_role = "diff_p"
+    elif role in _DIFF_N_ROLES:
+        diff_role = "diff_n"
+    else:
+        diff_role = role
+
+    return is_nc, is_pp, is_drv, spi_fn, spi_dir, diff_role
+
+
 def _norm_protocol(pin: BoardPinV2) -> str:
-    return pin.electrical.protocol.strip().upper()
+    return pin.electrical._proto_u  # type: ignore[attr-defined]
 
 
 def _norm_role(pin: BoardPinV2) -> str:
-    return pin.electrical.role.strip().lower()
+    return pin.electrical._role_l  # type: ignore[attr-defined]
 
 
 def _norm_direction(pin: BoardPinV2) -> str:
-    return pin.electrical.direction.strip().lower()
+    return pin.electrical._dir_l  # type: ignore[attr-defined]
 
 
 def _is_nc(pin: BoardPinV2) -> bool:
-    return _norm_protocol(pin) == "NC" or _norm_role(pin) == "nc"
+    e = pin.electrical
+    return e._proto_u == "NC" or e._role_l == "nc"  # type: ignore[attr-defined]
 
 
 def _is_push_pull_driver(pin: BoardPinV2) -> bool:
-    proto = _norm_protocol(pin)
-    if proto in ("PWR", "GND", "SHIELD", "NC", "I2C") or proto in _DIFF_PROTOCOLS:
-        return False
-    role = _norm_role(pin)
-    direction = _norm_direction(pin)
-    pull = (pin.electrical.pull_type or "").strip().lower()
-    if pull == "open_drain" or role == "bidir_od":
-        return False
-    if role in _PUSH_PULL_ROLES:
-        return True
-    if role in _SPI_BASE_ROLES and direction == "out":
-        return True
-    if direction == "out" and role not in _PASSIVE_INPUT_ROLES:
-        return True
-    return False
+    e = pin.electrical
+    return _classify_elec(e._proto_u, e._role_l, e._dir_l, e._pull_l)[1]  # type: ignore[attr-defined]
 
 
 def _pin_voltage_bounds(pin: BoardPinV2) -> tuple[int | None, int | None]:
     e = pin.electrical
-    vmin = e.voltage_min_mv if e.voltage_min_mv is not None else e.voltage_nom_mv
-    vmax = e.voltage_max_mv if e.voltage_max_mv is not None else e.voltage_nom_mv
-    return vmin, vmax
+    nom = e.voltage_nom_mv
+    vmin = e.voltage_min_mv
+    vmax = e.voltage_max_mv
+    return (nom if vmin is None else vmin), (nom if vmax is None else vmax)
 
 
 def _pin_max_drive_mv(pin: BoardPinV2) -> int | None:
-    lo, hi = _pin_voltage_bounds(pin)
-    return max((v for v in (lo, hi, pin.electrical.voltage_nom_mv) if v is not None), key=abs, default=None)
+    e = pin.electrical
+    nom = e.voltage_nom_mv
+    lo = nom if e.voltage_min_mv is None else e.voltage_min_mv
+    hi = nom if e.voltage_max_mv is None else e.voltage_max_mv
+    best = lo
+    if hi is not None and (best is None or abs(hi) > abs(best)):
+        best = hi
+    if nom is not None and (best is None or abs(nom) > abs(best)):
+        best = nom
+    return best
 
 
 def _is_driver(pin: BoardPinV2) -> bool:
-    proto = _norm_protocol(pin)
-    role = _norm_role(pin)
-    direction = _norm_direction(pin)
-    if proto == "PWR":
-        return role in ("source", "bidir_pwr")
-    if proto in ("GND", "SHIELD", "NC"):
-        return False
-    if proto == "I2C" or proto in _DIFF_PROTOCOLS:
-        return True
-    if _is_push_pull_driver(pin):
-        return True
-    return role in ("bidir_od", "bidir_pp") or direction in ("out", "bidir")
+    e = pin.electrical
+    return _classify_elec(e._proto_u, e._role_l, e._dir_l, e._pull_l)[2]  # type: ignore[attr-defined]
 
 
 def _normalize_spi_role(pin: BoardPinV2) -> tuple[str, str]:
     """Return (function, direction) for SPI pins: e.g. ('mosi', 'out')."""
-    role = _norm_role(pin)
-    direction = _norm_direction(pin)
-    for base in _SPI_BASE_ROLES:
-        if role == base:
-            return base, direction
-        if role == f"{base}_out" or role == f"{base}_master":
-            return base, "out"
-        if role == f"{base}_in" or role == f"{base}_slave":
-            return base, "in"
-    return role, direction
+    e = pin.electrical
+    c = _classify_elec("SPI", e._role_l, e._dir_l, e._pull_l)  # type: ignore[attr-defined]
+    return c[3], c[4]
 
 
 def _normalize_diff_role(pin: BoardPinV2) -> str:
-    role = _norm_role(pin)
-    if role in _DIFF_P_ROLES:
-        return "diff_p"
-    if role in _DIFF_N_ROLES:
-        return "diff_n"
-    return role
+    e = pin.electrical
+    return _classify_elec(e._proto_u, e._role_l, e._dir_l, e._pull_l)[5]  # type: ignore[attr-defined]
 
 
 def _check_bus_group_match(active_pins: Sequence[BoardPinV2]) -> bool:
-    groups = {p.electrical.bus_group for p in active_pins}
-    if len(groups) <= 1:
+    first_bg = active_pins[0].electrical.bus_group
+    all_same = True
+    for p in active_pins[1:]:
+        if p.electrical.bus_group != first_bg:
+            all_same = False
+            break
+    if all_same:
         return True
-    pinmux_sets = [p.electrical.pinmux_group for p in active_pins]
-    if all(pm is not None for pm in pinmux_sets) and len(set(pinmux_sets)) == 1:
-        return True
-    return False
+    first_pm = active_pins[0].electrical.pinmux_group
+    if first_pm is None:
+        return False
+    for p in active_pins[1:]:
+        if p.electrical.pinmux_group != first_pm:
+            return False
+    return True
 
 
 def _evaluate_protocol_roles(
@@ -179,13 +230,18 @@ def _evaluate_protocol_roles(
     nets: tuple[str, ...],
 ) -> list[CompatibilityFinding]:
     findings: list[CompatibilityFinding] = []
-    roles = [_norm_role(p) for p in active_pins]
+    roles = [p.electrical._role_l for p in active_pins]  # type: ignore[attr-defined]
 
     if proto == "PWR":
-        sources = [p for p in active_pins if _norm_role(p) == "source"]
-        sinks = [p for p in active_pins if _norm_role(p) == "sink"]
-        bidirs = [p for p in active_pins if _norm_role(p) in ("bidir_pwr", "pass_through")]
-        if len(sources) == 0 and len(bidirs) == 0 and len(sinks) >= 2:
+        has_src_or_bidir = False
+        sink_count = 0
+        for r in roles:
+            if r in ("source", "bidir_pwr", "pass_through"):
+                has_src_or_bidir = True
+                break
+            if r == "sink":
+                sink_count += 1
+        if not has_src_or_bidir and sink_count >= 2:
             findings.append(
                 CompatibilityFinding(
                     severity="S2",
@@ -230,9 +286,8 @@ def _evaluate_protocol_roles(
         return findings
 
     if proto == "UART":
-        role_set = frozenset(roles)
-        if len(active_pins) == 2:
-            if role_set not in _UART_PAIRS:
+        if len(roles) == 2:
+            if (roles[0], roles[1]) not in _UART_PAIR_TUPLES:
                 findings.append(
                     CompatibilityFinding(
                         severity="S2",
@@ -245,7 +300,7 @@ def _evaluate_protocol_roles(
                     )
                 )
         else:
-            # Multi-drop UART (e.g. 1 TX broadcasting to N RX): allow 1 driver + >=1 paired receiver.
+            role_set = frozenset(roles)
             if role_set not in _UART_PAIRS:
                 findings.append(
                     CompatibilityFinding(
@@ -321,7 +376,8 @@ def _evaluate_protocol_roles(
 
     if proto in _DIFF_PROTOCOLS:
         normed = [_normalize_diff_role(p) for p in active_pins]
-        if set(normed) == {"diff_p", "diff_n"}:
+        nset = set(normed)
+        if nset == {"diff_p", "diff_n"}:
             findings.append(
                 CompatibilityFinding(
                     severity="S2",
@@ -333,7 +389,7 @@ def _evaluate_protocol_roles(
                     net_names=nets,
                 )
             )
-        elif len(set(normed)) != 1 or normed[0] not in ("diff_p", "diff_n"):
+        elif len(nset) != 1 or normed[0] not in ("diff_p", "diff_n"):
             findings.append(
                 CompatibilityFinding(
                     severity="S2",

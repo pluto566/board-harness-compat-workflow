@@ -21,7 +21,7 @@ from .evidence import workspace_continuity_status
 from .evidence.continuity import replay_continuity_record
 from .io_utils import ConfirmationRequiredV2, strict_json_object
 from .order_flow import render_engineering_summary
-from .evidence.scaffold import PROTECTED_DIR_NAMES
+from .evidence.path_guard import PROTECTED_DIR_NAMES
 from .reporting.viewer_payload import continuity_summary
 from .reporting import export_review_bundle
 

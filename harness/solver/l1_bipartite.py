@@ -37,10 +37,16 @@ from .mechanical import check_cavity_mechanical
 
 def _spare_fits(cond: ConductorV2, cavity: str, specs: Sequence[ConnectorSpec | None]) -> bool:
     """A one-ended wire has no signal pair, but must fit every mating connector."""
+    awg = cond.awg
     for spec in specs:
         if spec and spec.cavities:
-            slot = spec.cavity_map().get(cavity)
-            if slot is None or slot.mechanical_only or check_cavity_mechanical(cond, slot):
+            slot = spec.cavity_by_id(cavity)
+            if (
+                slot is None
+                or slot.mechanical_only
+                or slot.max_crimps < 1
+                or (slot.min_awg <= slot.max_awg and not (slot.min_awg <= awg <= slot.max_awg))
+            ):
                 return False
     return True
 
@@ -55,6 +61,7 @@ def _build_l1_bipartite(
     *,
     is_host_movable: bool,
     ignore_soft_policy: bool = False,
+    _compat_cache: dict[tuple[str, str, int], bool] | None = None,
 ) -> tuple[
     list[ConductorV2],
     list[str],
@@ -62,7 +69,7 @@ def _build_l1_bipartite(
     dict[int, str | None],
 ]:
     """Build sparse bipartite matching instance for a single movable/fixed end."""
-    catalog = workspace.connector_catalog_map()
+    catalog = workspace._catalog_index  # type: ignore[attr-defined]
     host_spec = catalog.get(host_conn.part_number)
     target_specs = tuple(catalog.get(tc.part_number) for tc in target_conns)
     end_allowed = ignore_soft_policy or (movable_end in order.movable_ends)
@@ -122,6 +129,10 @@ def _build_l1_bipartite(
     # (including empty locks) are deliberately stripped for that stage.
     empty_locks = frozenset() if ignore_soft_policy else order.empty_locks_for_end(movable_end)
     edges: list[tuple[int, int, int]] = []
+    compat_cache: dict[tuple[str, str, int], bool] = _compat_cache if _compat_cache is not None else {}
+    span_specs = (host_spec,) if is_host_movable else target_specs
+    host_pin_by_cav = host_conn.pin_by_cavity
+
     for u, cond in enumerate(conductors):
         orig_end_term = next(t for t in cond.terminals if t.end_id == movable_end and not t.parked)
         orig_cav = orig_end_term.cavity_id
@@ -134,8 +145,9 @@ def _build_l1_bipartite(
 
         wire_locked = (not end_allowed) or (cond.conductor_id in locked_conds)
         eff_limit = None if ignore_soft_policy else effective_cavity_span_limit(cond, order)
-        span_specs = (host_spec,) if is_host_movable else target_specs
         unit_move_cost = move_cost_for_conductor(order.cost_model, cond, movable_end)
+        fixed_hp = host_pin_by_cav(other_cav) if (other_cav is not None and not is_host_movable) else None
+        awg = cond.awg
 
         for v, cand_cav in enumerate(right_cavs):
             if wire_locked and cand_cav != orig_cav:
@@ -146,7 +158,7 @@ def _build_l1_bipartite(
                 continue
             if cand_cav != orig_cav and cand_cav in forbidden_dest:
                 continue
-            if cand_cav != orig_cav and not cavity_within_span(
+            if eff_limit is not None and cand_cav != orig_cav and not cavity_within_span(
                 orig_cav, cand_cav, span_specs, right_cavs, eff_limit
             ):
                 continue
@@ -155,16 +167,27 @@ def _build_l1_bipartite(
                 if not _spare_fits(cond, cand_cav, span_specs):
                     continue
             elif is_host_movable:
-                hp = host_conn.pin_by_cavity(cand_cav)
-                if hp is None:
-                    continue
-                if not _compatible_across_targets(hp, target_conns, other_cav, cond, host_spec, catalog):
+                ck = (cand_cav, other_cav, awg)
+                ok = compat_cache.get(ck)
+                if ok is None:
+                    hp = host_pin_by_cav(cand_cav)
+                    ok = hp is not None and _compatible_across_targets(
+                        hp, target_conns, other_cav, cond, host_spec, catalog
+                    )
+                    compat_cache[ck] = ok
+                if not ok:
                     continue
             else:
-                hp = host_conn.pin_by_cavity(other_cav)
-                if hp is None:
+                if fixed_hp is None:
                     continue
-                if not _compatible_across_targets(hp, target_conns, cand_cav, cond, host_spec, catalog):
+                ck = (other_cav, cand_cav, awg)
+                ok = compat_cache.get(ck)
+                if ok is None:
+                    ok = _compatible_across_targets(
+                        fixed_hp, target_conns, cand_cav, cond, host_spec, catalog
+                    )
+                    compat_cache[ck] = ok
+                if not ok:
                     continue
 
             cost = 0 if cand_cav == orig_cav else big + unit_move_cost
@@ -189,6 +212,7 @@ def _solve_l1_single_end(
     *,
     is_host_movable: bool,
     is_primary_requested: bool,
+    _compat_cache: dict[tuple[str, str, int], bool] | None = None,
 ) -> tuple[list[SolveSolutionV2], int, bool]:
     """Solve single-end (or fixed) problem via L1 sparse bipartite matching + Murty Top-K.
 
@@ -202,8 +226,9 @@ def _solve_l1_single_end(
         target_conns,
         movable_end,
         is_host_movable=is_host_movable,
+        _compat_cache=_compat_cache,
     )
-    catalog = workspace.connector_catalog_map()
+    catalog = workspace._catalog_index  # type: ignore[attr-defined]
     occ_on_movable: dict[str, int] = defaultdict(int)
     for cond in conductors:
         for term in cond.terminals:
