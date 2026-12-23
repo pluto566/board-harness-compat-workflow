@@ -75,7 +75,8 @@ def _domains(ws, order, stock, host, connectors):
 def _can_rewire(workspace, order, stock, connectors, by_end, cap):
     host = connectors[order.host_end_id][0]
     domains = _domains(workspace, order, stock, host, connectors)
-    if math.prod(len(opts) for opts in domains.values()) > _MAX_COMBINATIONS:
+    large = math.prod(len(opts) for opts in domains.values()) > _MAX_COMBINATIONS
+    if large and order.host_end_id not in order.movable_ends:
         return None
     if any(not opts for opts in domains.values()):
         return False
@@ -157,7 +158,14 @@ def _can_rewire(workspace, order, stock, connectors, by_end, cap):
     chosen: dict[tuple[str, str], TerminalRef] = {}
     conductors = stock.conductors
 
+    remaining = _MAX_COMBINATIONS
+
     def _dfs(idx: int, cur_moves: int) -> bool:
+        nonlocal remaining
+        if large:
+            if remaining <= 0:
+                return False
+            remaining -= 1
         if idx == num_slots:
             new_wires = []
             any_changed = False
@@ -224,7 +232,10 @@ def _can_rewire(workspace, order, stock, connectors, by_end, cap):
                 taken[ckey] -= 1
         return False
 
-    return _dfs(0, 0)
+    found = _dfs(0, 0)
+    if large and not found:
+        return None
+    return found
 
 
 def _check_stock(workspace, order, stock, by_end, cap):
@@ -259,6 +270,34 @@ def _check_stock(workspace, order, stock, by_end, cap):
     return True if can_rewire is False else None
 
 
+def eligible_unsat_ids(workspace, order):
+    """Reconstruct candidate screening independently before selecting the matrix stock."""
+    ids = order.candidate_harnesses or tuple(sorted(h.harness_id for h in workspace.inventory))
+    required = [t for t in order.targets if t.requirement == "required"]
+    end = order.host_end_id
+    retained = []
+    for hid in ids:
+        stock = workspace.get_harness(hid)
+        locked = set()
+        if order.empty_locks_for_end(end) and end in order.movable_ends and (
+            len({t.end_id for t in required}) > 1 or len(stock.ends) > 2 or any(c.is_branch for c in stock.conductors)
+        ):
+            host = workspace.get_board(order.host_board_id).get_connector(order.host_connector_ref)
+            targets = [workspace.get_board(t.board_id).get_connector(t.connector_ref) for t in required]
+            locked, _ = _rc_end_locks(workspace, order, stock, host, targets, end,
+                                      is_host_end=True, catalog=workspace.connector_catalog_map())
+        blocked = any(
+            not t.parked and t.cavity_id in order.empty_locks_for_end(t.end_id)
+            and (t.end_id not in order.movable_ends or (t.end_id == end and c.conductor_id in locked))
+            for c in stock.conductors for t in c.terminals
+        )
+        if not blocked:
+            retained.append(hid)
+    if not retained:
+        raise RecheckErrorV2("不可行证书没有通过空锁筛选的库存")
+    return tuple(retained)
+
+
 def verify_infeasibility(
     workspace: WorkspaceEvidenceV2, order: WorkOrderV2, stock: HarnessTopologyV2,
     result: SolveResultV2, cap: int,
@@ -267,7 +306,7 @@ def verify_infeasibility(
     cert = result.unsat_certificate
     if not cert or result.budget_exhausted:
         raise RecheckErrorV2("虚假 UNSAT 被拦截: 缺少不可行证书或搜索预算已耗尽")
-    ids = order.candidate_harnesses or tuple(h.harness_id for h in workspace.inventory)
+    ids = eligible_unsat_ids(workspace, order)
     if cert.diagnosed_harness_id and cert.diagnosed_harness_id not in ids:
         raise RecheckErrorV2("不可行诊断引用范围外的库存")
     diagnosed = workspace.get_harness(cert.diagnosed_harness_id) if cert.diagnosed_harness_id else stock

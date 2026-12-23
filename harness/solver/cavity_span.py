@@ -39,7 +39,9 @@ def cavity_span_distance(
             int(m1.group(2)) - int(m2.group(2))
         )
     if orig_cav in ordered_cavs and dest_cav in ordered_cavs:
-        return abs(ordered_cavs.index(orig_cav) - ordered_cavs.index(dest_cav))
+        # Without physical coordinates, pin declaration order varies across boards.
+        labels = sorted(set(ordered_cavs))
+        return abs(labels.index(orig_cav) - labels.index(dest_cav))
     return 1
 
 

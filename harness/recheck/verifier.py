@@ -32,7 +32,7 @@ from ..io_utils import (
 )
 from .actions import _rc_verify_action_list, _rc_verify_moves_locks_cost
 from .certificates import _rc_verify_dual_certificate
-from .infeasibility import verify_infeasibility
+from .infeasibility import eligible_unsat_ids, verify_infeasibility
 from .circuit import _rc_simulate_assembly
 from .joint_hazards import _rc_joint_y_hazard_findings, _rc_merge_joint_hazards
 from .matrix_check import (
@@ -214,6 +214,8 @@ def recheck_v2(
             raise RecheckErrorV2("预算耗尽与求解层级或最优性声明冲突")
         required_targets = tuple(t for t in order.targets if t.requirement == "required")
         if solve_result.verdict == "NEEDS_CONFIRMATION":
+            if not solve_result.issues:
+                raise RecheckErrorV2("NEEDS_CONFIRMATION 缺少待确认事项")
             if candidate_path_or_obj is not None or solve_result.solutions or solve_result.unsat_certificate is not None:
                 raise RecheckErrorV2("NEEDS_CONFIRMATION 结论不得携带候选线序或不可行证书")
             return RecheckProofV2(
@@ -229,7 +231,7 @@ def recheck_v2(
         if solve_result.verdict == "UNSAT":
             if candidate_path_or_obj is not None or solve_result.solutions:
                 raise RecheckErrorV2("UNSAT 结论不得输出候选线序或可行解")
-            stock_id = order.candidate_harnesses[0] if order.candidate_harnesses else workspace.inventory[0].harness_id
+            stock_id = eligible_unsat_ids(workspace, order)[0]
             stock = workspace.get_harness(stock_id)
             sim_cache: dict[Any, tuple[int, list[CompatibilityFinding]]] = {}
             before_hazards: list[HazardAssessment] = []

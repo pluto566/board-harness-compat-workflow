@@ -6,14 +6,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 
 from ..contracts import (
-    BoardConnectorV2,
-    CompatibilityFinding,
-    HarnessTopologyV2,
-    LockConstraint,
-    TargetSpec,
-    TerminalRef,
-    WorkOrderV2,
-    WorkspaceEvidenceV2,
+    BoardConnectorV2, CompatibilityFinding, HarnessTopologyV2, LockConstraint,
+    TargetSpec, TerminalRef, WorkOrderV2, WorkspaceEvidenceV2,
 )
 from .actions import _rc_end_locks
 from .certificates import _rc_spare_slot
@@ -302,24 +296,20 @@ def _rc_order_with_soft_atoms(
 
 
 def _rc_verify_mus_infeasible(
-    workspace: WorkspaceEvidenceV2,
-    order: WorkOrderV2,
-    diagnosed: HarnessTopologyV2,
-    active_atoms: set[str],
-    by_end: Mapping[str, Sequence[TargetSpec]],
-    cap: int,
-    *,
-    compatible_fn: Callable,
-    can_rewire_fn: Callable,
+    workspace: WorkspaceEvidenceV2, order: WorkOrderV2, diagnosed: HarnessTopologyV2,
+    active_atoms: set[str], by_end: Mapping[str, Sequence[TargetSpec]], cap: int,
+    *, compatible_fn: Callable, can_rewire_fn: Callable,
 ) -> None:
     """Reject a SOFT_POLICY MUS if keeping only its claimed constraints still allows a feasible rewiring."""
     target_ends = set(by_end)
     mus_order = _rc_order_with_soft_atoms(order, active_atoms, target_ends)
-    empty_bad = any(
-        t.cavity_id in mus_order.empty_locks_for_end(t.end_id)
-        for c in diagnosed.conductors for t in c.terminals if not t.parked
-    )
-    if not empty_bad and compatible_fn(workspace, mus_order, diagnosed, by_end, cap):
+    def violates_empty_lock(topo):
+        return any(
+            t.cavity_id in mus_order.empty_locks_for_end(t.end_id)
+            for c in topo.conductors for t in c.terminals if not t.parked
+        )
+
+    if not violates_empty_lock(diagnosed) and compatible_fn(workspace, mus_order, diagnosed, by_end, cap):
         raise RecheckErrorV2("伪造软策略根因被拦截: 仅保留宣称 MUS 约束时原线束已直接兼容")
     host = workspace.get_board(mus_order.host_board_id).get_connector(mus_order.host_connector_ref)
     connectors = {
@@ -335,7 +325,7 @@ def _rc_verify_mus_infeasible(
         cand_topo = _rc_kuhn_match_end(
             workspace, mus_order, diagnosed, target_end, connectors[target_end], enforce_soft_policy=True
         )
-        if cand_topo is not None and compatible_fn(workspace, mus_order, cand_topo, by_end, cap):
+        if cand_topo is not None and not violates_empty_lock(cand_topo) and compatible_fn(workspace, mus_order, cand_topo, by_end, cap):
             raise RecheckErrorV2("伪造软策略根因被拦截: 仅保留宣称 MUS 约束时独立匹配存在可行改针")
 
 
@@ -388,6 +378,13 @@ def _rc_substantiate_unsat_stage(
         return
 
     hard_topo = _rc_hard_physical_all_ends(workspace, order, diagnosed, by_end)
+    if hard_topo is None and cert.stage == "SOFT_POLICY" and order.host_end_id in order.movable_ends:
+        relaxed = _rc_order_with_soft_atoms(order, set(), set(by_end))
+        conns = {e: [workspace.get_board(t.board_id).get_connector(t.connector_ref) for t in ts]
+                 for e, ts in by_end.items()}
+        conns[order.host_end_id] = [workspace.get_board(order.host_board_id).get_connector(order.host_connector_ref)]
+        if can_rewire_fn(workspace, relaxed, diagnosed, conns, by_end, cap):
+            hard_topo = diagnosed  # Feasibility established independently for policy diagnostics only.
     if hard_topo is None:
         raise RecheckErrorV2(f"不可行阶段 {cert.stage} 与独立核验冲突: 诊断线束存在硬物理拓扑冲突")
 

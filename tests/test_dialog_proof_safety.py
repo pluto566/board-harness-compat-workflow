@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from cases.benchmarks.verified_eda import load_eda_workspace
 from harness.cli.common import solve_and_recheck
-from harness.io_utils import json_bytes, manifest_id, sha256_bytes
+from harness.io_utils import IssueV2, json_bytes, manifest_id, sha256_bytes
 from harness.mcp_tools import dispatch_tool
 from harness.order_flow import DialogSessionV2, DialogV2Error
 from harness.recheck import recheck_v2
@@ -159,7 +159,8 @@ class DialogProofSafetyTests(unittest.TestCase):
                     result, _ = solve_and_recheck(ws, order, candidate_dir)
                     result = replace(result, solver_level="L3", budget_exhausted=True, optimality_proven=False)
                     if not found:
-                        result = replace(result, verdict="NEEDS_CONFIRMATION", solutions=())
+                        issue = IssueV2("SOLVER_BUDGET_EXHAUSTED", f"{order.order_id}#solver", "Node limit reached")
+                        result = replace(result, verdict="NEEDS_CONFIRMATION", solutions=(), issues=(issue,))
                     candidate = result.primary_solution.candidate if found else None
                     return result, recheck_v2(ws, order, candidate, result)
 

@@ -276,10 +276,9 @@ def _rc_verify_hall_witness(
         if h_term is None:
             raise RecheckErrorV2(f"Hall 见证集导线 {cid} 缺少主机端头")
         hp = host_conn.pin_by_cavity(h_term.cavity_id)
-        if hp is None:
-            continue
+        pins = host_conn.pins if order.host_end_id in order.movable_ends else (hp,)
         for cav in sorted(common_cavs):
-            if _rc_pair_ok(hp, t_conns, cav, cond, host_spec, catalog):
+            if any(p is not None and _rc_pair_ok(p, t_conns, cav, cond, host_spec, catalog) for p in pins):
                 if cav not in claimed_neighbors:
                     raise RecheckErrorV2(
                         f"伪造 Hall 见证集被拦截: 导线 {cid} 存在合法目标孔位 {cav} 未列于 right_neighbors={sorted(claimed_neighbors)}"

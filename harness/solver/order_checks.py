@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from ..contracts import BoardConnectorV2, ConductorV2, HarnessTopologyV2, TargetSpec, WorkOrderV2, WorkspaceEvidenceV2
 from ..contracts.signal_locks import signal_lock_hits
 from ..io_utils import IssueV2
+from .common import _compute_end_locks
 from .net_eval import evaluate_net_compatibility
 from .protocols import _is_driver, _norm_protocol, _norm_role
 
@@ -70,6 +71,7 @@ def _is_y_harness(harness: HarnessTopologyV2, required_targets: Sequence[TargetS
 
 
 def screen_empty_lock_harnesses(
+    workspace: WorkspaceEvidenceV2,
     order: WorkOrderV2,
     harnesses: Sequence[HarnessTopologyV2],
     required_targets: Sequence[TargetSpec],
@@ -79,9 +81,21 @@ def screen_empty_lock_harnesses(
     blocked: list[tuple[HarnessTopologyV2, list[str]]] = []
     for harness in harnesses:
         ends = frozenset({e.end_id for e in harness.ends} - order.movable_ends)
-        if _is_y_harness(harness, required_targets):
-            ends = ends | {order.host_end_id}
         conflicts = _empty_lock_conflicts(order, harness, ends)
+        host_end = order.host_end_id
+        empty = order.empty_locks_for_end(host_end)
+        if empty and host_end not in ends and _is_y_harness(harness, required_targets):
+            host = workspace.get_board(order.host_board_id).get_connector(order.host_connector_ref)
+            targets = [workspace.get_board(t.board_id).get_connector(t.connector_ref) for t in required_targets]
+            locked, _ = _compute_end_locks(
+                workspace, order, harness, host, targets, host_end, is_host_end=True,
+                catalog=workspace.connector_catalog_map(),
+            )
+            conflicts.extend(
+                f"{c.conductor_id}@{host_end}:{t.cavity_id}" for c in harness.conductors
+                if c.conductor_id in locked for t in c.terminals_on_end(host_end)
+                if not t.parked and t.cavity_id in empty
+            )
         if conflicts:
             blocked.append((harness, conflicts))
         else:
@@ -94,7 +108,7 @@ def screen_empty_lock_harnesses(
     return [], IssueV2(
         "EMPTY_LOCK_FIXED_END_CONFLICT",
         f"{order.source}#locks",
-        f"不可动端或 Y 分支 host 端存在被原端子占用的空锁孔，无法通过改针清空: {conflicts}",
+        f"不可动端或已锁定的 Y 分支主机端存在被原端子占用的空锁孔，无法通过改针清空: {conflicts}",
     )
 
 
@@ -155,11 +169,13 @@ def _validate_order_inputs(
         if order.inventory_mode == "specific":
             issues.append(IssueV2("UNKNOWN_INVENTORY", f"{order.source}#candidate_harnesses", "specific 模式需指定库存线束编号"))
         else:
-            harnesses = list(workspace.inventory)
+            harnesses = sorted(workspace.inventory, key=lambda h: h.harness_id)
             if not harnesses:
                 issues.append(IssueV2("UNKNOWN_INVENTORY", f"{order.source}#inventory", "工作区没有可用库存线束"))
 
-    harnesses, lock_issue = screen_empty_lock_harnesses(order, harnesses, required_targets)
+    if issues:
+        return issues, harnesses, required_targets
+    harnesses, lock_issue = screen_empty_lock_harnesses(workspace, order, harnesses, required_targets)
     if lock_issue is not None:
         issues.append(lock_issue)
     if issues:
