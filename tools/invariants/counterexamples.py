@@ -1,8 +1,4 @@
-"""Standalone entrypoint running all implicit-invariant counterexample reproducers.
-
-Executes directly against unmodified ``harness/`` under pure Python 3.12 stdlib
-and exits 0 iff every listed counterexample genuinely reproduces.
-"""
+"""Run the 11 historical counterexamples as positive regression checks."""
 
 from __future__ import annotations
 
@@ -36,7 +32,7 @@ def main() -> int:
     outcomes = run_all()
     elapsed = round(time.perf_counter() - t0, 3)
     for o in outcomes:
-        status = "REPRODUCED" if o.ok else "FAILED"
+        status = "PASS" if o.ok else "FAILED"
         print(f"[{o.inv_id}] {o.kind}: {status} - {o.summary}")
     if "--json" in sys.argv:
         print(json.dumps({"elapsed_s": elapsed, "outcomes": [asdict(o) for o in outcomes]}, ensure_ascii=False, indent=2))

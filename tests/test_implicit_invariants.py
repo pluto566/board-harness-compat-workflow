@@ -4,7 +4,7 @@ Covers the deterministic stdlib-verifiable invariants proved in
 ``tools/invariants/proof_exact_algos.py`` and
 ``tools/invariants/proof_catalog_evidence.py``, plus regression guards that the
 known counterexamples in ``tools/invariants/counterexamples.py`` remain
-reproducible against unmodified ``harness/``.
+fixed in ``harness/``.
 """
 
 from __future__ import annotations
@@ -83,14 +83,14 @@ class TestCatalogAndEvidenceInvariants(unittest.TestCase):
 
 
 class TestCounterexampleReproducers(unittest.TestCase):
-    """All 11 documented counterexamples reproduce cleanly on unmodified harness/."""
+    """All 11 documented counterexamples are rejected or corrected by harness/."""
 
-    def test_all_counterexamples_reproduce(self) -> None:
+    def test_all_regressions(self) -> None:
         outcomes = counterexamples.run_all()
         self.assertEqual(len(outcomes), 11)
         for o in outcomes:
             with self.subTest(inv_id=o.inv_id):
-                self.assertEqual(o.kind, "COUNTEREXAMPLE")
+                self.assertEqual(o.kind, "REGRESSION")
                 self.assertTrue(o.ok, o.summary)
 
 

@@ -1,12 +1,4 @@
-"""Standalone deterministic reproducer for all 5 live bugs found in 15806bc via property testing.
-
-Usage:
-    E:\\Python312\\python.exe tools/repro_proptest_findings.py
-
-Runs each failing property via `tests._proptest.find_counterexample` (with automatic shrinking),
-prints the minimal counterexample and root-cause anchor for every live bug, and exits 0 iff all
-5 live bugs reproduce cleanly against the current `harness/` checkout.
-"""
+"""Run all six regression properties and shrink any new failure. Exit zero on success."""
 
 from __future__ import annotations
 
@@ -199,18 +191,18 @@ def main() -> int:
         ("LIVE-4", "solver/l3_bnb.py:237 (dual-end L3 omits host park, violating movable-end monotonicity)", repro_finding_4),
         ("LIVE-5", "adapters/parsers.py:28 (KiCad Net-(...) anonymous nets bypass role inheritance guard)", repro_finding_5),
     ]
-    missing = 0
+    passed = 0
     for fid, desc, fn in checks:
         ce = fn()
         if ce is None:
-            print(f"[NOT REPRODUCED] {fid}: {desc}")
-            missing += 1
+            print(f"[PASS] {fid}")
+            passed += 1
         else:
             print(f"[REPRODUCED] {fid}: {desc}")
             print(f"  minimal_example = {ce.minimal_example!r} (shrink_steps={ce.shrink_steps})")
             print(f"  error           = {ce.error_type}: {ce.error_message}")
-    print(f"\nSummary: {len(checks) - missing}/{len(checks)} live bugs reproduced against current harness/.")
-    return 0 if missing == 0 else 1
+    print(f"\nSummary: {passed}/{len(checks)} properties passed.")
+    return 0 if passed == len(checks) else 1
 
 
 if __name__ == "__main__":

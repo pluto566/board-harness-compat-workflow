@@ -1,12 +1,4 @@
-"""Property tests isolating 5 REAL LIVE BUGS discovered in 15806bc by generalizing historical bug fixes.
-
-Each test below is marked `@unittest.expectedFailure` ONLY because `harness/` at `15806bc` is
-intentionally kept unmodified on this branch. Every test executes a live shrinking property
-against `15806bc`: if any bug were absent, `unittest` would fail with `unexpected success`.
-
-See `docs/bug-property-test-map.md` and `tools/repro_proptest_findings.py` for full root-cause
-analyses and minimal shrunk counterexamples.
-"""
+"""Six regression properties for defects found at 15806bc."""
 
 from __future__ import annotations
 
@@ -59,11 +51,10 @@ def _pin(
 
 
 class LiveBugFindings15806bcTests(unittest.TestCase):
-    """5 real residual bugs in 15806bc caught by generalizing historical bug-fix commits."""
+    """Six historical defects in 15806bc caught by generalizing historical bug-fix commits."""
 
-    @unittest.expectedFailure
     def test_finding_1a_negative_driver_into_positive_tolerance_rated_safe(self) -> None:
-        """LIVE BUG #1a [5dadda2, 3defc76]: Negative driver -> positive max_tolerant_mv (nom=None) passes as SAFE.
+        """Historical defect #1a [5dadda2, 3defc76]: Negative driver -> positive max_tolerant_mv (nom=None) passes as SAFE.
 
         Root cause: `net_eval.py:22-26` (`_ov_exceeds`) and `recheck/rules.py:69-73` (`_rc_ov_exceeds`)
         compute signed `drv_mv > tol_mv` whenever signs differ (`-12000 > 3600` == False), and
@@ -91,9 +82,8 @@ class LiveBugFindings15806bcTests(unittest.TestCase):
             examples=30,
         )
 
-    @unittest.expectedFailure
     def test_finding_1b_mixed_sign_drivers_violate_pin_permutation_invariance(self) -> None:
-        """LIVE BUG #1b [5dadda2, 3defc76]: `max(driver_maxes, key=abs)` makes OVERVOLTAGE_INJECTION pin-order dependent.
+        """Historical defect #1b [5dadda2, 3defc76]: `max(driver_maxes, key=abs)` makes OVERVOLTAGE_INJECTION pin-order dependent.
 
         Root cause: `net_eval.py:170` and `recheck/rules.py:127` pick a single driver with `max(..., key=abs)`.
         On ±V ties, input order decides whether `+V` or `-V` wins; `-V` fails `_ov_exceeds(-V, +tol)` and
@@ -122,9 +112,8 @@ class LiveBugFindings15806bcTests(unittest.TestCase):
             examples=20,
         )
 
-    @unittest.expectedFailure
     def test_finding_2_negative_rail_logic_under_voltage_sign_inversion(self) -> None:
-        """LIVE BUG #2 [5dadda2, ed0ed7c]: Signed `<` inferences invert logic under-voltage on negative rails.
+        """Historical defect #2 [5dadda2, ed0ed7c]: Signed `<` inferences invert logic under-voltage on negative rails.
 
         Root cause: `net_eval.py:283` and `recheck/rules.py:172` evaluate `min(drv_noms) < max(rcv_noms)`.
         For negative logic rails (`-3300 mV` driving `-5000 mV`), `-3300 < -5000` is False (misses
@@ -150,9 +139,8 @@ class LiveBugFindings15806bcTests(unittest.TestCase):
             examples=12,
         )
 
-    @unittest.expectedFailure
     def test_finding_3_recheck_mus_verifier_falsely_rejects_host_empty_lock_unsat(self) -> None:
-        """LIVE BUG #3 [5dadda2, e6ef987]: `_rc_verify_mus_infeasible` omits host empty-lock check on Kuhn match.
+        """Historical defect #3 [5dadda2, e6ef987]: `_rc_verify_mus_infeasible` omits host empty-lock check on Kuhn match.
 
         Root cause: `recheck/unsat_stage.py:306-312` runs `_rc_kuhn_match_end(..., target_end, ...)`
         leaving host terminals untouched, then checks electrical `compatible_fn` without checking
@@ -191,9 +179,8 @@ class LiveBugFindings15806bcTests(unittest.TestCase):
             examples=16,
         )
 
-    @unittest.expectedFailure
     def test_finding_4_dual_end_l3_omits_host_park_violating_movable_monotonicity(self) -> None:
-        """LIVE BUG #4 [13918c8, 74e3ba0]: Widening `movable_ends` from {A} to {A, B} turns REPIN into false UNSAT.
+        """Historical defect #4 [13918c8, 74e3ba0]: Widening `movable_ends` from {A} to {A, B} turns REPIN into false UNSAT.
 
         Root cause: `solver/l3_bnb.py:237` gates host-terminal parking `(None, b, ...)` on
         `(not move_b or b0 is None)`. When BOTH A and B are movable and `A:5` is empty-locked with
@@ -238,9 +225,8 @@ class LiveBugFindings15806bcTests(unittest.TestCase):
 
         check_property(_prop, sampled_from((5,)), name="finding_4_dual_end_host_park_monotonicity", examples=10)
 
-    @unittest.expectedFailure
     def test_finding_5_kicad_anonymous_nets_bypass_role_inheritance_guard(self) -> None:
-        """LIVE BUG #5 [c84e232, eb16c1c, 74e3ba0]: KiCad unnamed nets (`Net-(...)`) bypass `is_anonymous_eda_net`.
+        """Historical defect #5 [c84e232, eb16c1c, 74e3ba0]: KiCad unnamed nets (`Net-(...)`) bypass `is_anonymous_eda_net`.
 
         Root cause: `adapters/parsers.py:28` `_ANON_NET_RE` only matches JLCEDA unnamed nets (`$4N68`,
         `NETU1_1`), not KiCad auto-generated `Net-(J1-Pad1)` / `unconnected-(J1-Pad1)`, allowing

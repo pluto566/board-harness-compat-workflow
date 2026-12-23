@@ -1,9 +1,4 @@
-"""Minimal runnable counterexample reproducers for Solver & Recheck implicit invariants.
-
-Reproduces 9 real counterexamples against unmodified `harness/` at `15806bc`:
-INV-14 (CE-04), INV-15 (CE-05), INV-16 (CE-06), INV-17 (CE-07), INV-18 (CE-08),
-INV-19 (CE-09), INV-20 (CE-10), INV-21 (CE-11), and INV-28 (CE-16).
-"""
+"""Regression checks for historical counterexamples from 15806bc."""
 
 from __future__ import annotations
 
@@ -70,13 +65,14 @@ def ce_inv19_y_branch_movable_host_empty_lock() -> CheckOutcome:
     witness_res = build_manual_solve_result(ws, order, hy, witness_topo, solver_level="L3", optimality_proven=False)
     rc_witness = recheck_v2(ws, order, witness_res.primary_solution.candidate, witness_res, raise_on_fail=False)
 
-    assert res.verdict == "NEEDS_CONFIRMATION" and any(i.code == "EMPTY_LOCK_FIXED_END_CONFLICT" for i in res.issues)
+    assert res.verdict == "REPIN"
+    assert recheck_v2(ws, order, res.primary_solution.candidate, res).passed
     assert rc_witness.passed
     return CheckOutcome(
         "INV-19",
-        "COUNTEREXAMPLE",
+        "REGRESSION",
         True,
-        "solve_v2 blocked with EMPTY_LOCK_FIXED_END_CONFLICT even though moving host W2 (A:2->A:3) passes recheck_v2",
+        "Movable Y host clears the empty lock",
         {"solver_verdict": res.verdict, "issue_codes": [i.code for i in res.issues], "witness_recheck_passed": rc_witness.passed},
     )
 
@@ -111,7 +107,9 @@ def ce_inv20_target_and_inventory_order_dependence() -> CheckOutcome:
                       candidate_harnesses=("H16",), movable_ends=frozenset({"B"}), max_cavity_span=1, protected_signals=frozenset())
     o21 = replace(o12, order_id="o21", targets=(TargetSpec("t2", "J1", "B"), TargetSpec("t1", "J1", "B")))
     r12, r21 = solve_v2(ws_t, o12), solve_v2(ws_t, o21)
-    assert r12.verdict == "UNSAT" and r21.verdict == "REPIN"
+    assert r12.verdict == r21.verdict == "REPIN"
+    for order, result in ((o12, r12), (o21, r21)):
+        assert recheck_v2(ws_t, order, result.primary_solution.candidate, result).passed
 
     # Part B: Inventory-order sensitivity of diagnose_unsat stage.
     cat = ConnectorCatalog.builtin()
@@ -134,15 +132,19 @@ def ce_inv20_target_and_inventory_order_dependence() -> CheckOutcome:
         ConductorV2("W3", (TerminalRef("A", "3"), TerminalRef("B", "2")), rated_current_ma=2000),
     ))
     oi = WorkOrderV2("oi", "host3", (TargetSpec("tgt3", "J1", "B"),), inventory_mode="auto_select", movable_ends=frozenset(), protected_signals=frozenset())
-    r_hs = solve_v2(WorkspaceEvidenceV2("shs", "test", (h3b, t3b), (b3, x3), (h_hard, h_soft), frozenset()), oi)
-    r_sh = solve_v2(WorkspaceEvidenceV2("ssh", "test", (h3b, t3b), (b3, x3), (h_soft, h_hard), frozenset()), oi)
-    assert r_hs.unsat_certificate.stage == "HARD_PHYSICAL" and r_sh.unsat_certificate.stage == "SOFT_POLICY"
+    ws_hs = WorkspaceEvidenceV2("shs", "test", (h3b, t3b), (b3, x3), (h_hard, h_soft), frozenset())
+    r_hs = solve_v2(ws_hs, oi)
+    assert recheck_v2(ws_hs, oi, None, r_hs).passed
+    ws_sh = WorkspaceEvidenceV2("ssh", "test", (h3b, t3b), (b3, x3), (h_soft, h_hard), frozenset())
+    r_sh = solve_v2(ws_sh, oi)
+    assert recheck_v2(ws_sh, oi, None, r_sh).passed
+    assert r_hs.unsat_certificate.stage == r_sh.unsat_certificate.stage == "SOFT_POLICY"
 
     return CheckOutcome(
         "INV-20",
-        "COUNTEREXAMPLE",
+        "REGRESSION",
         True,
-        "Swapping targets=(t1,t2)->(t2,t1) flips UNSAT->REPIN; swapping inventory=(H_HARD,H_SOFT)->(H_SOFT,H_HARD) flips HARD_PHYSICAL->SOFT_POLICY",
+        "Target and inventory permutations preserve verdict and stage",
         {"targets_12": r12.verdict, "targets_21": r21.verdict, "inv_hs_stage": r_hs.unsat_certificate.stage, "inv_sh_stage": r_sh.unsat_certificate.stage},
     )
 
@@ -163,12 +165,13 @@ def ce_inv21_multi_crimp_cycle_erasure() -> CheckOutcome:
     order = WorkOrderV2("o14", "host", (TargetSpec("tgt", "J1", "B"),), movable_ends=frozenset({"B"}))
     moves, sol_cycles, _ = build_moves_and_cycles(stock, new_topo, order)
     rc_cycles = _rc_cycle_complexity(stock, new_topo)
-    assert sol_cycles == 0 and rc_cycles == 0 and all(not m.note for m in moves)
+    assert sol_cycles == rc_cycles == 1
+    assert {m.conductor_id for m in moves if m.note} == {"W1", "W3"}
     return CheckOutcome(
         "INV-21",
-        "COUNTEREXAMPLE",
+        "REGRESSION",
         True,
-        "2-cycle W1(1->2)+W3(2->1) masked by W2(1->3) from same multi-crimp cavity: solver_cycles=0, recheck_cycles=0",
+        "Only W1 and W3 participate in the cycle",
         {"solver_cycles": sol_cycles, "recheck_cycles": rc_cycles},
     )
 
@@ -210,13 +213,13 @@ def ce_inv28_recheck_tamper_gaps() -> CheckOutcome:
     rc_opt = recheck_v2(ws, order, fake_opt.primary_solution.candidate, fake_opt, raise_on_fail=False)
 
     assert true_opt.verdict == "PASS" and true_opt.primary_solution.total_cost == 0
-    assert rc_nc.passed and rc_opt.passed
+    assert not rc_nc.passed and not rc_opt.passed
     return CheckOutcome(
         "INV-28",
-        "COUNTEREXAMPLE",
+        "REGRESSION",
         True,
-        "recheck_v2 passed empty-issue NEEDS_CONFIRMATION on PASS order AND passed cost=500 allow_add_wire claiming optimality_proven=True (true opt=0)",
-        {"nc_passed": rc_nc.passed, "subopt_passed": rc_opt.passed, "true_opt_cost": 0, "accepted_cost": fake_opt.primary_solution.total_cost},
+        "Empty confirmation and false optimality are rejected",
+        {"nc_passed": rc_nc.passed, "subopt_passed": rc_opt.passed, "true_opt_cost": 0, "rejected_cost": fake_opt.primary_solution.total_cost},
     )
 
 
@@ -233,18 +236,18 @@ def ce_inv24_mixed_sign_overvoltage() -> CheckOutcome:
     recheck_findings = _rc_audit_merged_net((drv, rcv), ())
     solver_ov = [f for f in solver_findings if f.code == "OVERVOLTAGE_INJECTION"]
     recheck_ov = [f for f in recheck_findings if f.code == "OVERVOLTAGE_INJECTION"]
-    reproduced = (
-        (not _ov_exceeds(-5000, 3600))
-        and (not _rc_ov_exceeds(-5000, 3600))
-        and (len(solver_ov) == 0)
-        and (len(recheck_ov) == 0)
+    detected = (
+        (_ov_exceeds(-5000, 3600))
+        and (_rc_ov_exceeds(-5000, 3600))
+        and (len(solver_ov) == 1)
+        and (len(recheck_ov) == 1)
     )
-    assert reproduced, f"Expected mixed-sign overvoltage bypass, got solver={solver_ov}, recheck={recheck_ov}"
+    assert detected, f"Expected mixed-sign overvoltage detection, got solver={solver_ov}, recheck={recheck_ov}"
     return CheckOutcome(
         inv_id="INV-24",
-        kind="COUNTEREXAMPLE",
+        kind="REGRESSION",
         ok=True,
-        summary="Negative driver (-5000mV) into positive input (+3300mV, tol=+3600mV) raises 0 OVERVOLTAGE_INJECTION findings in both solver and recheck",
+        summary="Both audits detect negative drive into a positive input",
         details={
             "ce_id": "CE-12",
             "anchors": ["harness/solver/net_eval.py:22-27,161-180", "harness/recheck/rules.py:69-74,126-135"],
@@ -260,13 +263,13 @@ def ce_inv25_rail_voltage_parse_truncation() -> CheckOutcome:
 
     v3 = _parse_rail_voltage_mv("3V333")
     v4 = _parse_rail_voltage_mv("3V3333")
-    reproduced = (v3 == 3333) and (v4 == 3000)
-    assert reproduced, f"Expected 3V333->3333 and 3V3333->3000 truncation, got v3={v3}, v4={v4}"
+    detected = (v3 == 3333) and (v4 == 3333)
+    assert detected, f"Expected 3V333->3333 and 3V3333->3333, got v3={v3}, v4={v4}"
     return CheckOutcome(
         inv_id="INV-25",
-        kind="COUNTEREXAMPLE",
+        kind="REGRESSION",
         ok=True,
-        summary="_parse_rail_voltage_mv('3V333')==3333mV but _parse_rail_voltage_mv('3V3333')==3000mV (1000 // 10**4 == 0)",
+        summary="3V333 and 3V3333 both resolve to 3333 mV",
         details={
             "ce_id": "CE-17",
             "anchors": ["harness/adapters/parsers.py:272-283"],

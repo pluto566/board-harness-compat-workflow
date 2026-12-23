@@ -7,7 +7,7 @@ Modes:
     and ``proof_z3_contracts_order`` when ``z3`` is importable (e.g. via
     ``uv run --no-project --with z3-solver python tools/invariants/run_all.py``).
 
-Exits 0 iff every proof holds and every counterexample reproduces.
+Exits 0 iff every proof holds and every regression passes.
 """
 
 from __future__ import annotations

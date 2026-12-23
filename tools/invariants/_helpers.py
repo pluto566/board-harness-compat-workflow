@@ -44,7 +44,7 @@ class CheckOutcome:
     """Uniform structured result for one formal proof or counterexample check."""
 
     inv_id: str
-    kind: str  # "PROVED" | "PROVED_UNDER_ASSUMPTIONS" | "BOUNDED_VERIFIED" | "COUNTEREXAMPLE"
+    kind: str  # "PROVED" | "PROVED_UNDER_ASSUMPTIONS" | "BOUNDED_VERIFIED" | "REGRESSION"
     ok: bool
     summary: str
     details: dict[str, Any]

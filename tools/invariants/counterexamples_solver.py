@@ -1,9 +1,4 @@
-"""Minimal runnable counterexample reproducers for Solver & Recheck implicit invariants.
-
-Reproduces 9 real counterexamples against unmodified `harness/` at `15806bc`:
-INV-14 (CE-04), INV-15 (CE-05), INV-16 (CE-06), INV-17 (CE-07), INV-18 (CE-08),
-INV-19 (CE-09), INV-20 (CE-10), INV-21 (CE-11), and INV-28 (CE-16).
-"""
+"""Search and certificate regression checks from 15806bc."""
 
 from __future__ import annotations
 
@@ -71,10 +66,10 @@ def ce_inv14_permission_monotonicity_park_wire() -> CheckOutcome:
     r_a = solve_v2(ws3, o_a)
     rc_a = recheck_v2(ws3, o_a, r_a.primary_solution.candidate, r_a, raise_on_fail=False)
     r_ab = solve_v2(ws3, o_ab)
-    rc_ab = recheck_v2(ws3, o_ab, None, r_ab, raise_on_fail=False)
+    rc_ab = recheck_v2(ws3, o_ab, r_ab.primary_solution.candidate, r_ab, raise_on_fail=False)
 
     assert r_a.verdict == "REPIN" and rc_a.passed
-    assert r_ab.verdict == "UNSAT" and not rc_ab.passed
+    assert r_ab.verdict == "REPIN" and rc_ab.passed
 
     # 4-pin variant: search space > 4096 so recheck_v2 even accepts the false UNSAT!
     host4 = mk_board("host4", "B4B-XH-A", (
@@ -100,14 +95,14 @@ def ce_inv14_permission_monotonicity_park_wire() -> CheckOutcome:
         protected_signals=frozenset(), allow_park_wire=True,
     )
     r4_ab = solve_v2(ws4, o4_ab)
-    rc4_ab = recheck_v2(ws4, o4_ab, None, r4_ab, raise_on_fail=False)
-    assert r4_ab.verdict == "UNSAT" and rc4_ab.passed
+    rc4_ab = recheck_v2(ws4, o4_ab, r4_ab.primary_solution.candidate, r4_ab, raise_on_fail=False)
+    assert r4_ab.verdict == "REPIN" and rc4_ab.passed
 
     return CheckOutcome(
         "INV-14",
-        "COUNTEREXAMPLE",
+        "REGRESSION",
         True,
-        "movable={'A'} -> REPIN (recheck=PASS), but movable={'A','B'} -> FALSE UNSAT (3-pin refuted by recheck; 4-pin passes recheck)",
+        "Host parking remains feasible with both ends movable",
         {"3pin_a": r_a.verdict, "3pin_ab": r_ab.verdict, "3pin_recheck": rc_ab.detail, "4pin_ab_recheck_passed": rc4_ab.passed},
     )
 
@@ -144,12 +139,12 @@ def ce_inv15_empty_lock_screen_unsat_recheck_crash() -> CheckOutcome:
     res = solve_v2(ws, order)
     proof = recheck_v2(ws, order, None, res, raise_on_fail=False)
     assert res.verdict == "UNSAT" and res.matrix[0].harness_id == "H_UNSAT"
-    assert not proof.passed
+    assert proof.passed
     return CheckOutcome(
         "INV-15",
-        "COUNTEREXAMPLE",
+        "REGRESSION",
         True,
-        f"solve_v2 returned UNSAT (matrix on H_UNSAT), but recheck_v2 checked H_EMPTY and FAILED: {proof.detail}",
+        "UNSAT matrix and recheck use the same eligible harness",
         {"solver_matrix_harness": res.matrix[0].harness_id, "recheck_passed": proof.passed, "detail": proof.detail},
     )
 
@@ -192,20 +187,21 @@ def ce_inv16_conductor_permutation_and_l1_escalation() -> CheckOutcome:
     order2 = replace(order1, order_id="o2", top_k=2)
 
     ra = solve_v2(ws_a, order1)
-    rca = recheck_v2(ws_a, order1, None, ra, raise_on_fail=False)
+    rca = recheck_v2(ws_a, order1, ra.primary_solution.candidate, ra, raise_on_fail=False)
     rb = solve_v2(ws_b, order1)
     rcb = recheck_v2(ws_b, order1, rb.primary_solution.candidate, rb, raise_on_fail=False)
     ra_k2 = solve_v2(ws_a, order2)
 
-    assert ra.verdict == "UNSAT" and not rca.passed
+    assert ra.verdict == "REPIN" and rca.passed
     assert rb.verdict == "REPIN" and rcb.passed
     assert ra_k2.verdict == "REPIN"
+    assert recheck_v2(ws_a, order2, ra_k2.primary_solution.candidate, ra_k2).passed
 
     return CheckOutcome(
         "INV-16",
-        "COUNTEREXAMPLE",
+        "REGRESSION",
         True,
-        "Order A (top_k=1) -> FALSE UNSAT (refuted by recheck); swapping W2<->W3 OR setting top_k=2 -> REPIN (recheck=PASS)",
+        "Both permutations and top-k settings find REPIN",
         {"order_a_k1": ra.verdict, "order_a_recheck": rca.detail, "order_b_k1": rb.verdict, "order_a_k2": ra_k2.verdict},
     )
 
@@ -241,13 +237,13 @@ def ce_inv17_l2_prefer_reuse_suboptimal() -> CheckOutcome:
     rc_add = recheck_v2(ws, o_add, r_add.primary_solution.candidate, r_add, raise_on_fail=False)
     r_noadd = solve_v2(ws, o_noadd)
 
-    assert r_add.verdict == "REPIN" and r_add.optimality_proven and rc_add.passed
-    assert r_add.primary_solution.action_tier == 4 and r_noadd.primary_solution.action_tier == 3
+    assert r_add.verdict == "REPIN" and rc_add.passed
+    assert r_add.primary_solution.action_tier == 3 and r_noadd.primary_solution.action_tier == 3
     return CheckOutcome(
         "INV-17",
-        "COUNTEREXAMPLE",
+        "REGRESSION",
         True,
-        "L2 prefer_reuse returned tier=4 (ADD_WIRE, cost=10) with optimality_proven=True (recheck=PASS) despite legal tier=3 (REPIN_BOTH)",
+        "Reuse outranks cheaper added wires",
         {"returned_tier": r_add.primary_solution.action_tier, "better_legal_tier": r_noadd.primary_solution.action_tier, "opt_proven": r_add.optimality_proven},
     )
 
@@ -286,23 +282,28 @@ def ce_inv18_hall_witness_soundness_and_coexistence() -> CheckOutcome:
     rc_soft = recheck_v2(ws, o_soft, None, r_soft, raise_on_fail=False)
     r_free = solve_v2(ws, o_free)
     rc_free = recheck_v2(ws, o_free, r_free.primary_solution.candidate, r_free, raise_on_fail=False)
-    # Rebind the exact same HARD_PHYSICAL HallWitness to the SAT order o_free:
+    # Replay the historical fixed-host Hall claim even after diagnostics change.
+    from harness.contracts import HallWitness
+    witness = HallWitness(("W1",), (), ("tgt6",), "W1 has no fixed-host match")
     coexist_unsat = replace(
         r_soft,
         order_id=o_free.order_id,
-        unsat_certificate=replace(r_soft.unsat_certificate, order_sha256=sha256_bytes(json_bytes(o_free.to_dict()))),
+        unsat_certificate=replace(
+            r_soft.unsat_certificate, stage="HARD_PHYSICAL", hall_witnesses=(witness,),
+            minimal_unsat_constraints=(), minimal_conflict_boards=("tgt6",), relaxations=(),
+            order_sha256=sha256_bytes(json_bytes(o_free.to_dict()))),
     )
     rc_coexist = recheck_v2(ws, o_free, None, coexist_unsat, raise_on_fail=False)
 
-    assert r_soft.verdict == "UNSAT" and r_soft.unsat_certificate.stage == "HARD_PHYSICAL" and rc_soft.passed and rc_soft.hall_verified
+    assert r_soft.verdict == "UNSAT" and r_soft.unsat_certificate.stage == "SOFT_POLICY" and rc_soft.passed
     assert r_free.verdict == "REPIN" and rc_free.passed
-    assert rc_coexist.passed and rc_coexist.hall_verified
+    assert not rc_coexist.passed and not rc_coexist.hall_verified
 
     return CheckOutcome(
         "INV-18",
-        "COUNTEREXAMPLE",
+        "REGRESSION",
         True,
-        "Order o6-free is simultaneously REPIN (recheck=PASS) AND accepts HARD_PHYSICAL UNSAT with hall_verified=True in recheck_v2",
+        "The free order rejects the false Hall certificate",
         {"soft_stage": r_soft.unsat_certificate.stage, "free_verdict": r_free.verdict, "coexist_recheck_passed": rc_coexist.passed, "coexist_hall_verified": rc_coexist.hall_verified},
     )
 
