@@ -26,9 +26,9 @@ from .protocols import (
 
 
 def _ov_exceeds(drv_mv: int, tol_mv: int) -> bool:
-    """Negative rails compare magnitudes; other rails keep the signed comparison."""
-    if drv_mv < 0 and tol_mv < 0:
-        return abs(drv_mv) > abs(tol_mv)
+    """Opposite polarities are incompatible. Preserve the zero-limit convention."""
+    if drv_mv < 0:
+        return tol_mv > 0 or (tol_mv < 0 and drv_mv < tol_mv)
     return drv_mv > tol_mv
 
 
@@ -86,6 +86,11 @@ def _pins_compatible_bool(
     _, pp1, drv1, sf1, sd1, df1 = _classify_elec(p1, r1, e1._dir_l, e1._pull_l)  # type: ignore[attr-defined]
     _, pp2, drv2, sf2, sd2, df2 = _classify_elec(p2, r2, e2._dir_l, e2._pull_l)  # type: ignore[attr-defined]
 
+    # A single absolute peak is insufficient for signed or bipolar drivers.
+    if (drv1 and ((e1.voltage_min_mv or 0) < 0 or (v1 or 0) < 0 or (e1.voltage_max_mv or 0) < 0)
+            or drv2 and ((e2.voltage_min_mv or 0) < 0 or (v2 or 0) < 0 or (e2.voltage_max_mv or 0) < 0)):
+        return not _evaluate_net_full((pin_a, pin_b), (), None)
+
     dm1 = _pin_max_drive_mv(pin_a) if drv1 else None
     dm2 = _pin_max_drive_mv(pin_b) if drv2 else None
     if dm1 is None:
@@ -134,7 +139,7 @@ def _pins_compatible_bool(
 
     if v1 is not None and v2 is not None:
         if drv1 != drv2:
-            if (v1 < v2) if drv1 else (v2 < v1):
+            if (abs(v1) < abs(v2)) if drv1 else (abs(v2) < abs(v1)):
                 return False
         elif drv1 and drv2 and v1 != v2:
             return False
@@ -285,20 +290,24 @@ def _evaluate_net_full(
                 f"多个电源供电端(source)直连对抗: {[f'{p.board_id}.{p.net_name}' for p in pwr_sources]}",
             )
 
-    driver_maxes = [mv for p in active_pins if _is_driver(p) and (mv := _pin_max_drive_mv(p)) is not None]
+    drive_values = [
+        mv for p in active_pins if _is_driver(p)
+        for mv in (p.electrical.voltage_min_mv, p.electrical.voltage_nom_mv, p.electrical.voltage_max_mv)
+        if mv is not None
+    ]
     tol_limits = [
-        (p, p.electrical.max_tolerant_mv)
-        for p in active_pins
+        p.electrical.max_tolerant_mv for p in active_pins
         if p.electrical.max_tolerant_mv is not None and _norm_protocol(p) != "GND"
     ]
     overvoltage_hit = False
-    if driver_maxes and tol_limits:
-        max_drv = max(driver_maxes, key=abs)
-        violated = [(p, tol) for p, tol in tol_limits if _ov_exceeds(max_drv, tol)]
-        if violated:
+    if drive_values and tol_limits:
+        # The two signed extrema suffice for each one-sided tolerance interval.
+        extremes = (min(drive_values), max(drive_values))
+        violations = [(v, t) for v in extremes for t in tol_limits if _ov_exceeds(v, t)]
+        if violations:
             overvoltage_hit = True
-            min_tol = min((tol for _, tol in violated), key=abs)
-            _add("S0", "OVERVOLTAGE_INJECTION", f"超耐压注入: 驱动峰值 {max_drv} mV 超过引脚耐压上限 {min_tol} mV")
+            drive, limit = max(violations, key=lambda pair: (abs(pair[0]), -abs(pair[1]), pair))
+            _add("S0", "OVERVOLTAGE_INJECTION", f"超耐压注入: 驱动 {drive} mV 不符合引脚耐压 {limit} mV")
 
     if len(protocols) == 1 and has_pwr:
         bounds = [_pin_voltage_bounds(p) for p in active_pins]
@@ -328,16 +337,16 @@ def _evaluate_net_full(
         _add("S1", "PUSH_PULL_CONTENTION", f"多个推挽输出端互顶冲突: {[f'{p.board_id}.{p.net_name}' for p in pp_drivers]}")
 
     if len(protocols) == 1 and not (has_pwr or has_gnd or has_shield):
-        drv_noms = [p.electrical.voltage_nom_mv for p in active_pins if _is_driver(p) and p.electrical.voltage_nom_mv is not None]
-        rcv_noms = [p.electrical.voltage_nom_mv for p in active_pins if not _is_driver(p) and p.electrical.voltage_nom_mv is not None]
-        max_abs_drv = max(map(abs, driver_maxes)) if driver_maxes else -1
+        drv_noms = [abs(p.electrical.voltage_nom_mv) for p in active_pins if _is_driver(p) and p.electrical.voltage_nom_mv is not None]
+        rcv_noms = [abs(p.electrical.voltage_nom_mv) for p in active_pins if not _is_driver(p) and p.electrical.voltage_nom_mv is not None]
+        max_abs_drv = max(map(abs, drive_values)) if drive_values else -1
         for pin in active_pins:
             spec = pin.electrical
             if (
                 _is_driver(pin)
                 or spec.max_tolerant_mv is not None
                 or spec.voltage_nom_mv is None
-                or not driver_maxes
+                or not drive_values
                 or max_abs_drv <= abs(spec.voltage_nom_mv)
             ):
                 continue
@@ -348,7 +357,7 @@ def _evaluate_net_full(
             _add(
                 "S1",
                 "LOGIC_LEVEL_MISMATCH",
-                f"逻辑电平不兼容: 驱动端最低 {min(drv_noms)} mV 低于接收端最高标称电平 {max(rcv_noms)} mV",
+                f"逻辑电平不兼容: 驱动端最低幅值 {min(drv_noms)} mV 低于接收端最高标称幅值 {max(rcv_noms)} mV",
             )
         if (
             not overvoltage_hit

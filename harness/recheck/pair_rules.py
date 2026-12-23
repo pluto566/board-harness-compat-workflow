@@ -9,7 +9,7 @@ from ..contracts import BoardPinV2
 _RC_DIFF_PROTOS = frozenset({"CAN", "RS485", "USB", "LVDS", "ETHERNET"})
 _RC_DIFF_P = frozenset({"diff_p", "can_h", "canh", "d_p", "dp", "rs485_a", "a", "tx_p", "rx_p", "lvds_p"})
 _RC_DIFF_N = frozenset({"diff_n", "can_l", "canl", "d_n", "dn", "rs485_b", "b", "tx_n", "rx_n", "lvds_n"})
-_RC_PP_ROLES = frozenset({"tx", "out", "rts", "dtr", "mosi_out", "miso_out", "sclk_out", "cs_out", "pwm_out", "bidir_pp"})
+_RC_PP_ROLES = frozenset({"tx", "push_pull_out", "out", "rts", "dtr", "mosi_out", "miso_out", "sclk_out", "cs_out", "pwm_out", "bidir_pp"})
 _RC_PASSIVE_IN = frozenset({"rx", "in", "cts", "dsr", "mosi_in", "miso_in", "sclk_in", "cs_in", "pwm_in", "adc_in"})
 _RC_SPI_BASE = frozenset({"mosi", "miso", "sclk", "cs"})
 _RC_I2C_ROLES = frozenset({"sda", "scl", "bidir_od"})
@@ -57,10 +57,12 @@ def _rc_classify_elec(proto: str, role: str, direction: str, pull: str) -> tuple
 
 
 def _rc_ov_exceeds(drv_mv: int, tol_mv: int) -> bool:
-    """Negative rails compare magnitudes; other rails keep the signed comparison."""
-    if drv_mv < 0 and tol_mv < 0:
-        return abs(drv_mv) > abs(tol_mv)
-    return drv_mv > tol_mv
+    """Check signed tolerance independently, including reversed injection."""
+    if tol_mv > 0:
+        return not 0 <= drv_mv <= tol_mv
+    if tol_mv < 0:
+        return not tol_mv <= drv_mv < 0
+    return drv_mv > 0
 
 
 def _rc_pin_peak_mv(pin: BoardPinV2) -> int | None:
@@ -105,6 +107,11 @@ def _rc_pair_compat_bool(pin_a: BoardPinV2, pin_b: BoardPinV2, full_audit_fn) ->
     _, pp1, drv1, sf1, sd1, df1 = _rc_classify_elec(p1, r1, e1._dir_l, e1._pull_l)  # type: ignore[attr-defined]
     _, pp2, drv2, sf2, sd2, df2 = _rc_classify_elec(p2, r2, e2._dir_l, e2._pull_l)  # type: ignore[attr-defined]
 
+    # A single absolute peak is insufficient for signed or bipolar drivers.
+    if (drv1 and ((e1.voltage_min_mv or 0) < 0 or (v1 or 0) < 0 or (e1.voltage_max_mv or 0) < 0)
+            or drv2 and ((e2.voltage_min_mv or 0) < 0 or (v2 or 0) < 0 or (e2.voltage_max_mv or 0) < 0)):
+        return not full_audit_fn((pin_a, pin_b), (), None)
+
     dm1 = _rc_pin_peak_mv(pin_a) if drv1 else None
     dm2 = _rc_pin_peak_mv(pin_b) if drv2 else None
     drv_worst = dm1 if dm2 is None else (dm2 if dm1 is None else (dm1 if abs(dm1) >= abs(dm2) else dm2))
@@ -143,7 +150,7 @@ def _rc_pair_compat_bool(pin_a: BoardPinV2, pin_b: BoardPinV2, full_audit_fn) ->
             return False
     if v1 is not None and v2 is not None:
         if drv1 != drv2:
-            if (v1 < v2) if drv1 else (v2 < v1):
+            if (abs(v1) < abs(v2)) if drv1 else (abs(v2) < abs(v1)):
                 return False
         elif drv1 and drv2 and v1 != v2:
             return False

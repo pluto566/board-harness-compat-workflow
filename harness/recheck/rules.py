@@ -129,10 +129,16 @@ def _rc_audit_merged_net_full(
     ]
     tols = [p.electrical.max_tolerant_mv for p in active if p.electrical.max_tolerant_mv is not None and p.electrical._proto_u != "GND"]  # type: ignore[attr-defined]
     drv_worst = max(drv_max_clean, key=abs, default=None)
-    overvoltage_hit = bool(drv_worst is not None and tols and any(_rc_ov_exceeds(drv_worst, t) for t in tols))
-    if overvoltage_hit and drv_worst is not None:
-        tight_tol = min((t for t in tols if _rc_ov_exceeds(drv_worst, t)), key=abs)
-        _add("S0", "OVERVOLTAGE_INJECTION", f"复核检出超耐压注入: {drv_worst} mV > {tight_tol} mV")
+    limits = set(tols)
+    violation = min(
+        ((t, v) for v in set(drv_max_clean) for t in limits if _rc_ov_exceeds(v, t)),
+        key=lambda pair: (abs(pair[0]), -abs(pair[1]), pair),
+        default=None,
+    )
+    overvoltage_hit = violation is not None
+    if violation is not None:
+        limit, drive = violation
+        _add("S0", "OVERVOLTAGE_INJECTION", f"复核检出超耐压注入: {drive} mV 不符合耐压 {limit} mV")
 
     if protos == {"PWR"}:
         mins_c = [v for p in active if (v := (p.electrical.voltage_min_mv if p.electrical.voltage_min_mv is not None else p.electrical.voltage_nom_mv)) is not None]
@@ -167,7 +173,7 @@ def _rc_audit_merged_net_full(
             and abs(p.electrical.voltage_nom_mv) < abs(drv_worst) for p in active if not _rc_is_driver(p)
         ):
             _add("S1", "LOGIC_TOLERANCE_UNKNOWN", "复核检出逻辑电平超过标称值且耐压未知")
-        under_voltage_hit = bool(dn and rn and min(dn) < max(rn))
+        under_voltage_hit = bool(dn and rn and min(map(abs, dn)) < max(map(abs, rn)))
         if under_voltage_hit:
             _add("S1", "LOGIC_LEVEL_MISMATCH", "复核检出逻辑驱动电平不足")
         if (not overvoltage_hit and not under_voltage_hit and noms and min(noms) < max(noms)

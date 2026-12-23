@@ -33,6 +33,7 @@ _UART_PAIR_TUPLES = frozenset(
 _PUSH_PULL_ROLES = frozenset(
     {
         "tx",
+        "push_pull_out",
         "out",
         "rts",
         "dtr",
