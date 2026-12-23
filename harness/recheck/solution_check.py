@@ -205,7 +205,7 @@ def _rc_refute_false_optimality(
     """Bounded independent B&B search for a strictly better legal counterexample."""
     if primary.total_cost == 0 and primary.moved_terminals == 0 and primary.action_tier == 0:
         return
-    if _is_y_branch_topology(stock, required_targets) or order.allow_add_wire:
+    if _is_y_branch_topology(stock, required_targets):
         return
     if any(len({t.end_id for t in c.terminals}) != len(c.terminals) for c in stock.conductors):
         return
@@ -316,8 +316,13 @@ def _rc_refute_false_optimality(
                     continue
                 ma = 0 if a == a0 else 1
                 opts.append((a, None, order.cost_model.park_wire_cost + ma * ca, ma, 0, ma + 1))
-        if order.allow_park_wire and move_a and (not move_b or b0 is None) and not lock_a_w and cand_b:
-            opts.append((None, cand_b[0], order.cost_model.park_wire_cost, 0, 0, 1))
+        if order.allow_park_wire and move_a and not lock_a_w:
+            for b in cand_b:
+                # Fixed stock may occupy a spare cavity absent from the board pin table.
+                if b is not None and not lock_b_w and any(tc.pin_by_cavity(b) is None for tc in target_conns):
+                    continue
+                mb = int(b != b0)
+                opts.append((None, b, order.cost_model.park_wire_cost + mb * cb, 0, mb, mb + 1))
         if not opts:
             return
         if prefer_cost:
@@ -350,7 +355,16 @@ def _rc_refute_false_optimality(
     chosen: dict[str, tuple[str | None, str | None]] = {}
     nodes = 0
 
-    def _strictly_better_lb(cost_lb: int, step_lb: int) -> bool:
+    def _strictly_better_lb(cost_lb: int, step_lb: int, ma: int, mb: int, steps: int) -> bool:
+        # Even with additions enabled, a legal stock-only witness refutes the claim.
+        if order.cost_model.objective == "prefer_reuse":
+            if steps > ma + mb:
+                tier = 4
+            elif ma or mb:
+                tier = 3 if ma and mb else 2
+            else:
+                tier = _rc_expected_action_tier(order, stock.harness_id, ())
+            return (tier, cost_lb, ma + mb) < (primary.action_tier, primary.total_cost, primary.moved_terminals)
         if prefer_cost:
             return cost_lb < primary.total_cost
         return (step_lb, cost_lb) < (primary_steps, primary.total_cost)
@@ -367,7 +381,7 @@ def _rc_refute_false_optimality(
             return
         if max_b is not None and cur_mb > max_b:
             return
-        if not _strictly_better_lb(cur_cost + min_cost_suf[pos], cur_steps + min_step_suf[pos]):
+        if not _strictly_better_lb(cur_cost + min_cost_suf[pos], cur_steps + min_step_suf[pos], cur_ma, cur_mb, cur_steps):
             return
         if pos == n:
             cand_topo = _rc_apply_pair_assignment(stock, host_end, target_end, chosen)
@@ -388,7 +402,7 @@ def _rc_refute_false_optimality(
                 )
             except RecheckErrorV2:
                 return
-            if _strictly_better_lb(ver_cost, cur_steps):
+            if _strictly_better_lb(ver_cost, cur_steps, cur_ma, cur_mb, cur_steps):
                 raise OptimalityRefutedError(
                     f"虚假最优性声明被拦截: 独立复核找到更优可行方案 "
                     f"(cost={ver_cost}, moved={ver_moves} 优于宣称 cost={primary.total_cost}, moved={primary.moved_terminals})"

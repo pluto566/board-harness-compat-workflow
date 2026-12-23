@@ -293,7 +293,9 @@ def _solve_l1_single_end(
 
         asm_findings = _assembly_findings_for_targets(workspace, order, new_topo, required_targets)
         if asm_findings:
-            if any(f.code in BULK_REDLINE_FINDING_CODES for f in asm_findings):
+            # A rejected prefix of relaxed assignments cannot prove infeasibility.
+            truncated = len(matchings) == tie_probe_k or (order.top_k == 1 and num_l > 8)
+            if truncated or any(f.code in BULK_REDLINE_FINDING_CODES for f in asm_findings):
                 needs_escalation = True
             continue
 

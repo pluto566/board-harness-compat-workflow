@@ -21,6 +21,8 @@ from ..contracts import (
 from .common import (
     DEFAULT_MAX_Y_BRANCH_COMBOS,
     _apply_single_end_assignment,
+    _compatible_across_targets,
+    _connector_cavities,
     _assembly_findings_for_targets,
 )
 from .flow import min_cost_bipartite_matching
@@ -34,6 +36,10 @@ from .relaxation import (
     _is_l1_feasible_for_order,
     _soft_order_with_atoms,
 )
+
+
+class InconclusiveHallWitness(Exception):
+    """A fixed-host matching cannot certify a movable-host order."""
 
 
 def quickxplain(
@@ -119,6 +125,14 @@ def diagnose_unsat(
             relaxations=tuple(relaxations),
         )
 
+    if len(mech_ok_harnesses) > 1:
+        # Prefer a stock that only needs policy relaxation to one requiring hardware changes.
+        alternatives = [
+            diagnose_unsat(workspace, order, (h,), required_targets, max_y_branch_combos=max_y_branch_combos)
+            for h in mech_ok_harnesses
+        ]
+        priority = {"SOFT_POLICY": 0, "ELECTRICAL_REDLINE": 1, "HARD_PHYSICAL": 2}
+        return min(alternatives, key=lambda c: (priority[c.stage], c.diagnosed_harness_id))
     stock = mech_ok_harnesses[0]
     refs_per_board: dict[str, set[str]] = defaultdict(set)
     for ts in order.targets:
@@ -204,6 +218,31 @@ def diagnose_unsat(
             )
 
             conflict_specs = [ts_by_slot[b] for b in min_conflict if b in ts_by_slot]
+            if order.host_end_id in order.movable_ends:
+                conns = [workspace.get_board(t.board_id).get_connector(t.connector_ref) for t in conflict_specs]
+                available = set.intersection(*(set(_connector_cavities(tc, catalog)) for tc in conns))
+                # Each left vertex must include edges reachable by moving its host terminal.
+                expanded = {
+                    cav for cav in available for wire in conds for pin in host_conn.pins
+                    if _compatible_across_targets(pin, conns, cav, wire, catalog.get(host_conn.part_number), catalog)
+                }
+                if len(expanded) < len(conds) and not any(c.is_floating for c in conds):
+                    left_ids = tuple(c.conductor_id for c in conds)
+                    right_cavs = tuple(sorted(expanded))
+                    witness_reason = (
+                        f"计入主机端移动后，{len(left_ids)} 根导线仅有 {len(right_cavs)} 个可用孔位 {list(right_cavs)}"
+                    )
+                    witness = HallWitness(left_ids, right_cavs, min_conflict, witness_reason)
+                elif expanded.difference(right_cavs):
+                    if len(target_ends) == 1 and _is_l1_feasible_for_order(
+                        workspace, _soft_order_with_atoms(order, end_id, set()), stock,
+                        host_conn, target_conns, targets_on_end, end_id,
+                    )[0]:
+                        # Fixed-host Hall failed but the relaxed dual-end order is feasible.
+                        # Skip the fixed-host assembly check and compute a policy MUS.
+                        hard_topo = None
+                        break
+                    raise InconclusiveHallWitness("主机端可移动，单端 Hall 见证无法证明全局不可行")
             raw_mcs: list[tuple[int, str, str, tuple[str, ...], str | None, int | None]] = [
                 (
                     order.cost_model.new_harness_cost,
@@ -250,7 +289,7 @@ def diagnose_unsat(
         hard_topo = _apply_single_end_assignment(hard_topo, end_id, hard_cav_map)
 
     # Check if hard-physical matching violated assembly-level electrical redlines (e.g. current capacity / missing GND).
-    asm_findings = _assembly_findings_for_targets(
+    asm_findings = () if hard_topo is None else _assembly_findings_for_targets(
         workspace, order, hard_topo, required_targets, max_y_branch_combos=max_y_branch_combos
     )
     if asm_findings:

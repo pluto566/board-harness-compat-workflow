@@ -6,6 +6,8 @@ from dataclasses import replace
 from typing import Any
 
 from ..contracts import (
+    ACTION_TIER_ADD_OR_PARK_WIRE,
+    ACTION_TIER_REPIN_BOTH,
     ACTION_TIER_SELECT_STOCK,
     BoardConnectorV2,
     CompatibilityFinding,
@@ -26,7 +28,7 @@ from .common import (
     move_cost_for_conductor,
     register_backend,
 )
-from .diagnostics import diagnose_unsat
+from .diagnostics import InconclusiveHallWitness, diagnose_unsat
 from .electrical import (
     check_mechanical_mating,
     evaluate_wiring_hazards,
@@ -115,19 +117,14 @@ class StdlibExactBackend:
             t_end: str,
             *,
             is_primary_req: bool,
+            search_order: WorkOrderV2 = order,
         ) -> None:
             nonlocal used_level, any_budget_exhausted, l3_add_wire_unsupported
             used_level = "L3"
-            if order.allow_add_wire:
+            if search_order.allow_add_wire:
                 l3_add_wire_unsupported = True
             outcome = _solve_l3_constrained_bnb(
-                workspace,
-                order,
-                stock_item,
-                host_conn,
-                t_conns,
-                required_targets,
-                t_end,
+                workspace, search_order, stock_item, host_conn, t_conns, required_targets, t_end,
                 is_primary_requested=is_primary_req,
                 node_budget=l3_node_budget,
             )
@@ -190,6 +187,7 @@ class StdlibExactBackend:
                 continue
 
             target_end = target_ends[0]
+            start = len(all_solutions)
             both_movable = (order.host_end_id in order.movable_ends) and (target_end in order.movable_ends)
             if both_movable or order.allow_add_wire:
                 if used_level == "L1":
@@ -214,6 +212,32 @@ class StdlibExactBackend:
                     total_alt_opt = max(total_alt_opt, alt_opt)
                 elif escalate:
                     _run_l3_bnb(stock, target_conns, target_end, is_primary_req=is_primary)
+
+            # Flow minimizes additive cost. Under prefer_reuse a cheaper action
+            # can lose to an entire lower tier, so explicitly test restricted domains.
+            if order.cost_model.objective == "prefer_reuse" and len(all_solutions) > start:
+                tier = all_solutions[start].action_tier
+                domains = []
+                if both_movable and tier >= ACTION_TIER_REPIN_BOTH:
+                    domains.extend((frozenset({order.host_end_id}), frozenset({target_end})))
+                if tier == ACTION_TIER_ADD_OR_PARK_WIRE:
+                    domains.append(order.movable_ends)
+                for ends in domains:
+                    if ends == order.movable_ends and any(
+                        s.action_tier < tier for s in all_solutions[start:]
+                    ):
+                        break
+                    restricted = replace(order, movable_ends=ends, allow_add_wire=False, allow_park_wire=False)
+                    better, escalate = _solve_l2_dual_or_flow(
+                        workspace, restricted, stock, host_conn, target_conns, required_targets, target_end,
+                        is_primary_requested=is_primary,
+                    )
+                    if better:
+                        if used_level == "L1":
+                            used_level = "L2"
+                        all_solutions.extend(better)
+                    elif escalate:
+                        _run_l3_bnb(stock, target_conns, target_end, is_primary_req=is_primary, search_order=restricted)
 
         solved_ids = {sol.harness_id for sol in all_solutions}
         for stock in electrically_checked:
@@ -370,6 +394,8 @@ class StdlibExactBackend:
                 mechanical_findings=tuple(mechanical_failures),
                 max_y_branch_combos=max_y_branch_combos,
             )
+        except InconclusiveHallWitness as exc:
+            return _l3_downgrade_result("INCONCLUSIVE_HALL_WITNESS", str(exc))
         except YBranchComboLimitExceeded as exc:
             return _l3_downgrade_result("Y_BRANCH_COMBO_LIMIT_EXCEEDED", str(exc))
         matrix = _build_order_matrix(workspace, order, primary_stock, None, None, _pair_cache=pair_cache)

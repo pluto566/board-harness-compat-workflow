@@ -43,6 +43,11 @@ def _solve_l3_y_branch(
     max_y_branch_combos: int = DEFAULT_MAX_Y_BRANCH_COMBOS,
 ) -> list[SolveSolutionV2]:
     """Solve multi-end / Y-branch harness by per-end exact L1 matching + joint verification."""
+    # Per-target L1 fixes the host. Leave host evacuation to joint Y search.
+    empty_host = order.empty_locks_for_end(order.host_end_id)
+    if any(t.end_id == order.host_end_id and not t.parked and t.cavity_id in empty_host
+           for c in stock.conductors for t in c.terminals):
+        return []
     catalog = workspace.connector_catalog_map()
     by_end: dict[str, list[TargetSpec]] = defaultdict(list)
     for t in required_targets:
@@ -207,9 +212,12 @@ def _solve_l3_constrained_bnb(
                     continue
                 moved = 0 if a == a0 else 1
                 opts.append((a, None, order.cost_model.park_wire_cost + moved * ca, moved, 0, moved + 1))
-        if order.allow_park_wire and move_a and (not move_b or b0 is None) and not lock_a_w:
-            if cand_b:
-                opts.append((None, cand_b[0], order.cost_model.park_wire_cost, 0, 0, 1))
+        if order.allow_park_wire and move_a and not lock_a_w:
+            for b in cand_b:
+                if b is not None and (max_crimps_b.get(b, 1) <= 0 or (not lock_b_w and any(tc.pin_by_cavity(b) is None for tc in target_conns))):
+                    continue
+                moved = int(b != b0)
+                opts.append((None, b, order.cost_model.park_wire_cost + moved * cb, 0, moved, moved + 1))
         if not opts:
             return L3SearchOutcome(solutions=[], budget_exhausted=False, nodes_visited=0, node_budget=node_budget)
         if prefer_cost:
