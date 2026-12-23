@@ -1,6 +1,6 @@
 # Implicit Invariants Audit (Track 4)
 
-Branch `exp/20261217-invariants` (base `origin/main` 15806bc). Scope: implicit invariants of the deterministic core under `harness/`, checked by scripts in `tools/invariants/`. Nothing in `harness/` was modified.
+Original audit on `exp/20261217-invariants` (base `origin/main` 15806bc). Scope: implicit invariants of the deterministic core under `harness/`, checked by scripts in `tools/invariants/`. The original audit left production code unchanged. The integration branch now checks the fixes below.
 
 ## Methodology
 
@@ -15,7 +15,7 @@ Classification:
 - **Proved**: SMT proof with no counterexample for the stated formula.
 - **Bounded**: exhaustive over a finite domain only (not a proof for all sizes).
 - **Conditional**: holds under a stated assumption (e.g. antitone consistency, unkeyed views refused).
-- **Refuted**: a verified counterexample exists (added in the Refuted section).
+- **Refuted**: a verified counterexample exists (see Historical findings).
 
 ## Proven invariants (SMT, `proof_z3_*.py`)
 
@@ -64,10 +64,30 @@ These rely on running production code, so they hold for the tested code and inpu
 | INV-29, INV-30 | role_inherit, continuity, CAS, strict JSON, ReadOnceStore at runtime | `verify_inv29_and_inv30_runtime` |
 | INV-06 | SMT lemma requires antitone consistency | `prove_inv06_quickxplain_split_lemma` |
 
-## Refuted Invariants / Verified Counterexamples (`tools/invariants/counterexamples*.py`)
+## Fixed regressions on `exp/swarm-20261217`
 
-All 11 counterexamples are deterministic, pure-stdlib reproducers verified against unmodified `harness/`. Run all via:
-`E:\Python312\python.exe -B tools/invariants/counterexamples.py`
+The 11 historical counterexamples now run as positive checks in `df3a566`.
+Their original inputs and the baseline analysis below remain available for review.
+A passing regression covers the specified examples, without proving the general case.
+
+| Checks | Fix commits | Required outcome |
+|---|---|---|
+| INV-14 / LIVE-4 | `7f57ac7` | Both permission sets permit host parking. |
+| INV-15, LIVE-3 | `d2ce664` | Matrix and proof use eligible stock. MUS witnesses respect host empty locks. |
+| INV-16, INV-17 | `7f57ac7` | Order and top-k preserve feasibility. Reuse takes precedence over cheaper wire additions. |
+| INV-18 | `7f57ac7`, `d2ce664` | Reject the fixed-host Hall claim when host moves restore feasibility. Inconclusive searches request confirmation. |
+| INV-19, INV-20 | `7f57ac7`, `d2ce664` | Search movable Y hosts and stabilize both target and inventory permutations. |
+| INV-21 | `8598e0a` | Count the W1/W3 cycle despite a parallel departure from the same cavity. |
+| INV-24 / LIVE-1a, LIVE-1b, LIVE-2 | `1c4e6df` | Detect reversed injection and compare negative logic amplitudes independently of pin order. |
+| INV-25, LIVE-5 | `3242ebe` | Round decimal volts to nearest mV (ties to even) and exclude anonymous KiCad nets from inheritance. |
+| INV-28 | `7f57ac7`, `d2ce664` | Reject empty confirmation issues and the false cost-500 optimum even when additions are allowed. |
+
+The span fallback sorts nonnumeric labels if geometry is unavailable. It does not establish physical distances.
+The optimality search can refute claims with stock-only alternatives within its node budget. It does not certify every possible wire addition.
+
+## Historical findings at `15806bc`
+
+The following line numbers and recommendations refer to the original audit.
 
 ### Solver & Recheck Counterexamples (`counterexamples_solver.py`)
 
@@ -94,18 +114,18 @@ All 11 counterexamples are deterministic, pure-stdlib reproducers verified again
 
 ### Invariant Check Counts (`tools/invariants/run_all.py`)
 
-- **Unique invariant IDs**: **25 unique `INV-*` IDs** — **14 proved / bounded / conditional** (`INV-01`..`INV-10`, `INV-22`, `INV-27`, `INV-29`, `INV-30`) + **11 refuted counterexamples** (`INV-14`..`INV-21`, `INV-24`, `INV-25`, `INV-28`).
+- **Unique invariant IDs**: **25 unique `INV-*` IDs** — **14 proved / bounded / conditional** (`INV-01`..`INV-10`, `INV-22`, `INV-27`, `INV-29`, `INV-30`) + **11 fixed regressions** (`INV-14`..`INV-21`, `INV-24`, `INV-25`, `INV-28`).
 - **Total runner check records** (11 invariants have both SMT and runtime/exhaustive checks):
-  - **Stdlib-only mode (`--stdlib-only`)**: **24 check records** — 7 `PROVED`, 2 `BOUNDED_VERIFIED`, 4 `PROVED_UNDER_ASSUMPTIONS`, **11 `COUNTEREXAMPLE`** (24/24 PASS).
-  - **Fast-Z3 mode (`--fast-z3`)**: **36 check records** — 15 `PROVED`, 2 `BOUNDED_VERIFIED`, 8 `PROVED_UNDER_ASSUMPTIONS`, **11 `COUNTEREXAMPLE`** (36/36 PASS; skips slow >60s `prove_inv03_tight_subgraph_lemma`, which is exhaustively verified in `proof_exact_algos.py`).
+  - **Stdlib-only mode (`--stdlib-only`)**: **24 check records** — 7 `PROVED`, 2 `BOUNDED_VERIFIED`, 4 `PROVED_UNDER_ASSUMPTIONS`, **11 `REGRESSION`** (24/24 PASS).
+  - **Fast-Z3 mode (`--fast-z3`)**: **36 check records** — 15 `PROVED`, 2 `BOUNDED_VERIFIED`, 8 `PROVED_UNDER_ASSUMPTIONS`, **11 `REGRESSION`** (36/36 PASS; skips slow >60s `prove_inv03_tight_subgraph_lemma`, which is exhaustively verified in `proof_exact_algos.py`).
 
 ### Reproduction Commands
 
 ```powershell
-# 1. Pure-stdlib invariant runner (proofs + runtime parity + all 11 counterexamples)
+# 1. Pure-stdlib invariant runner (proofs + runtime parity + all 11 regressions)
 E:\Python312\python.exe -B tools/invariants/run_all.py --stdlib-only
 
-# 2. All 11 counterexamples standalone
+# 2. All 11 regressions standalone
 E:\Python312\python.exe -B tools/invariants/counterexamples.py
 
 # 3. Full Z3 + stdlib runner (fast-z3 profile)

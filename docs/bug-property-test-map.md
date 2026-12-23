@@ -2,7 +2,8 @@
 
 This document maps **100% of historical bug-fix commits** across the full 91-commit git history up to `15806bc` (`origin/main`) to deterministic, pure-Python-3.12-stdlib **property-based tests** with automatic shrinking, and records **6 real live bugs** (5 distinct root causes) uncovered in `15806bc` by generalizing those historical fixes.
 
-> **Branch Policy**: `harness/` production code is intentionally **unmodified** on `exp/20261217-bug-proptests` (`git diff 15806bc -- harness/` is empty). Every live bug discovered is isolated in `tests/test_bug_props_findings.py` (with `@unittest.expectedFailure` so `unittest` proves each bug genuinely reproduces) and reproduced standalone via `tools/repro_proptest_findings.py`.
+> **Integration status** — All six findings are now ordinary regression tests in `df3a566`. Both the unittest suite and the standalone script expect all six properties to hold. The examples below describe the historical baseline. See [fix commits](implicit-invariants-audit.md#fixed-regressions-on-expswarm-20261217).
+
 
 ---
 
@@ -18,7 +19,7 @@ This document maps **100% of historical bug-fix commits** across the full 91-com
 | **Total bug-related commits accounted for** | **34** | **0 silently skipped** |
 | New pure-stdlib property test engine & generators | 2 | `tests/_proptest.py`, `tests/_proptest_gen.py` (`dependencies = []`, <=450 lines each) |
 | New passing property tests | 38 | Across 6 domain modules (`tests/test_bug_props_*.py`) |
-| Live-bug finding property tests (`@unittest.expectedFailure`) | 6 | `tests/test_bug_props_findings.py` + `tools/repro_proptest_findings.py` |
+| Regression properties | 6 | `tests/test_bug_props_findings.py` + `tools/repro_proptest_findings.py` |
 | **Total new property tests** | **44** | ~12.5s default runtime; scales via `HARNESS_PROPTEST_EXAMPLES` |
 
 ### Running & Scaling Property Tests
@@ -35,7 +36,7 @@ $env:HARNESS_PROPTEST_EXAMPLES = "120"
 $env:HARNESS_PROPTEST_SEED = "20261217"
 E:\Python312\python.exe -m unittest -v tests/test_bug_props_electrical.py
 
-# Standalone reproducer for all 6 live bugs against 15806bc (or baseline worktree)
+# Standalone regression check for all six findings
 E:\Python312\python.exe tools/repro_proptest_findings.py
 ```
 
