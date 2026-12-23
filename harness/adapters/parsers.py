@@ -6,6 +6,7 @@ import csv
 import io
 import re
 from collections.abc import Mapping
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,7 @@ _RAIL_VOLTAGE_RE = re.compile(
 _GND_NET_RE = re.compile(r"^(?:[APDC]?GND|VSS|COM|REF_GND)(?:[_-][A-Z0-9]+)?$", re.IGNORECASE)
 _SHIELD_NET_RE = re.compile(r"^(?:SHIELD|SHLD|CHASSIS|FG|PE|EARTH)(?:[_-][A-Z0-9]+)?$", re.IGNORECASE)
 _NC_NET_RE = re.compile(r"^(?:NC|N\.C\.|NO_CONNECT|UNCONNECTED.*)$", re.IGNORECASE)
-_ANON_NET_RE = re.compile(r"^(?:\$\d*N\d+|NET[A-Za-z0-9]+_[A-Za-z0-9]+)$")
+_ANON_NET_RE = re.compile(r"^(?:\$\d*N\d+|NET[A-Za-z0-9]+_[A-Za-z0-9]+|Net-\(.+\))$")
 _PCB_MECH_FP_RE = re.compile(r"(?:孔|HOLE|MOUNT|FIDUCIAL|FID|MARK|SHIELD_PAD)", re.IGNORECASE)
 
 
@@ -289,14 +290,9 @@ def _parse_rail_voltage_mv(net_name: str) -> int | None:
     match = _RAIL_VOLTAGE_RE.match(net_name.strip())
     if not match:
         return None
-    if match.group(1) is not None and match.group(2) is not None:
-        whole = int(match.group(1))
-        frac = match.group(2)
-        scale = 1000 // (10 ** len(frac))
-        return whole * 1000 + int(frac) * scale
-    if match.group(3) is not None:
-        return int(round(float(match.group(3)) * 1000.0))
-    return None
+    # Both 3V3333 and 3.3333V round to the nearest millivolt (ties to even).
+    volts = match.group(3) or f"{match.group(1)}.{match.group(2)}"
+    return round(Decimal(volts + "e3"))
 
 
 def _attr_from_override(override: Mapping[str, Any], default_net: str) -> ElectricalAttr:
