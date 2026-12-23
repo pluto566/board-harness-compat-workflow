@@ -358,7 +358,7 @@ def _rc_cycle_complexity(stock: HarnessTopologyV2, candidate_topo: HarnessTopolo
     """Independently count terminal permutation cycles per end from stock -> candidate_topo."""
     old_map = stock._cond_index  # type: ignore[attr-defined]
     new_map = candidate_topo._cond_index  # type: ignore[attr-defined]
-    per_end_disp: dict[str, dict[str, str]] = defaultdict(dict)
+    per_end_disp = defaultdict(list)
     for cid in sorted(new_map):
         if cid not in old_map:
             continue
@@ -370,22 +370,30 @@ def _rc_cycle_complexity(stock: HarnessTopologyV2, candidate_topo: HarnessTopolo
         for end_id in sorted(set(old_by_end) & set(new_by_end)):
             ot, nt = old_by_end[end_id], new_by_end[end_id]
             if not nt.parked and not ot.parked and ot.cavity_id != nt.cavity_id:
-                per_end_disp[end_id][ot.cavity_id] = nt.cavity_id
+                per_end_disp[end_id].append((cid, ot.cavity_id, nt.cavity_id))
     cycles = 0
-    for _, disp in sorted(per_end_disp.items()):
-        visited: set[str] = set()
-        for start in sorted(disp):
-            if start in visited:
+    for edges in per_end_disp.values():
+        # Reconstruct shortest return paths independently using predecessor links.
+        available = {wire for wire, _, _ in edges}
+        neighbors = defaultdict(list)
+        for wire, src, dst in edges:
+            neighbors[src].append((wire, dst))
+        for wire, start, end in edges:
+            if wire not in available:
                 continue
-            trail: list[str] = []
-            trail_idx: dict[str, int] = {}
-            cur: str | None = start
-            while cur is not None and cur in disp and cur not in visited:
-                if cur in trail_idx:
-                    cycles += 1
+            available.remove(wire)
+            parents = {end: None}
+            frontier = [end]
+            for node in frontier:
+                if start in parents:
                     break
-                trail_idx[cur] = len(trail)
-                trail.append(cur)
-                cur = disp[cur]
-            visited.update(trail)
+                for key, target in neighbors[node]:
+                    if key in available and target not in parents:
+                        parents[target] = (node, key)
+                        frontier.append(target)
+            if start in parents:
+                cycles += 1
+                while start != end:
+                    start, key = parents[start]
+                    available.remove(key)
     return cycles

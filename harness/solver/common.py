@@ -229,7 +229,7 @@ def build_moves_and_cycles(
     new_map = new_topology._cond_index  # type: ignore[attr-defined]
 
     raw_moves: list[tuple[str, str, str, str | None, str | None, int]] = []
-    # Track displacement graphs per end: from_cav -> (cond_id, to_cav)
+    # Track displacement graphs per end: conductor -> (source, destination)
     per_end_disp: dict[str, dict[str, tuple[str, str | None]]] = defaultdict(dict)
 
     for cid in sorted(new_map):
@@ -257,38 +257,39 @@ def build_moves_and_cycles(
                 elif ot.cavity_id != nt.cavity_id:
                     cost = move_cost_for_conductor(order.cost_model, old_c, end_id)
                     raw_moves.append((cid, end_id, "move", ot.cavity_id, nt.cavity_id, cost))
-                    per_end_disp[end_id][ot.cavity_id] = (cid, nt.cavity_id)
+                    if not ot.parked and not nt.parked:
+                        per_end_disp[end_id][cid] = (ot.cavity_id, nt.cavity_id)
 
     # Decompose displacement graphs per end into chains (execute first) and permutation cycles.
     cycle_notes: dict[tuple[str, str], str] = {}
     cycle_complexity = 0
     step_priority: dict[tuple[str, str], int] = {}
 
+    # Consume edge-disjoint cycles by conductor ID, shortest return path first.
+    # Multiple conductors at the same cavity must retain distinct edges.
     for end_id, disp in sorted(per_end_disp.items()):
-        visited: set[str] = set()
-        for start in sorted(disp):
-            if start in visited:
+        outgoing = defaultdict(list)
+        for cid, (src, dst) in disp.items():
+            outgoing[src].append((cid, dst))
+        consumed = set()
+        for cid, (src, dst) in disp.items():
+            if cid in consumed:
                 continue
-            trail: list[str] = []
-            trail_idx: dict[str, int] = {}
-            cur: str | None = start
-            while cur is not None and cur in disp and cur not in visited:
-                if cur in trail_idx:
-                    cyc = trail[trail_idx[cur]:]
+            queue = [(dst, [cid])]
+            seen = {dst}
+            for cavity, path in queue:
+                if cavity == src:
+                    consumed.update(path)
                     cycle_complexity += 1
-                    note = f"{len(cyc)}-cycle 互换（先退至暂存位再依次回插防错）"
-                    for c_cav in cyc:
-                        cid_here, _ = disp[c_cav]
-                        cycle_notes[(cid_here, end_id)] = note
-                        step_priority[(cid_here, end_id)] = 1
+                    note = f"{len(path)}-cycle 互换（先退至暂存位再依次回插防错）"
+                    for wire in path:
+                        cycle_notes[wire, end_id] = note
+                        step_priority[wire, end_id] = 1
                     break
-                trail_idx[cur] = len(trail)
-                trail.append(cur)
-                _, cur = disp[cur]
-            visited.update(trail)
-            for c_cav in trail:
-                cid_here, _ = disp[c_cav]
-                step_priority.setdefault((cid_here, end_id), 0)
+                for wire, nxt in outgoing[cavity]:
+                    if wire not in consumed and nxt not in seen:
+                        seen.add(nxt)
+                        queue.append((nxt, path + [wire]))
 
     raw_moves.sort(key=lambda item: (step_priority.get((item[0], item[1]), 0), item[1], item[0]))
     moves: list[MoveOperation] = []
