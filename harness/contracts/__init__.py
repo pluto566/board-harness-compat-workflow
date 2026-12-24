@@ -53,7 +53,7 @@ from .solver import (
     UnsatCertificate,
 )
 from .topology import ConductorV2, HarnessEndV2, HarnessTopologyV2, TerminalRef
-from .workspace import ContinuityMeasurement, WorkspaceEvidenceV2
+from .workspace import ContinuityMeasurement, WorkspaceEvidenceV2, signal_lock_hits
 
 __all__ = [
     "ACTION_TIER_ADAPTER_BOARD",
@@ -112,5 +112,6 @@ __all__ = [
     "ViewTransform",
     "WorkOrderV2",
     "WorkspaceEvidenceV2",
+    "signal_lock_hits",
     "to_plain_data",
 ]

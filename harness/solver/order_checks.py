@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ..contracts import BoardConnectorV2, ConductorV2, HarnessTopologyV2, TargetSpec, WorkOrderV2, WorkspaceEvidenceV2
-from ..contracts.signal_locks import signal_lock_hits
+from ..contracts import BoardConnectorV2, ConductorV2, HarnessTopologyV2, TargetSpec, WorkOrderV2, WorkspaceEvidenceV2, signal_lock_hits
 from ..io_utils import IssueV2
 from .common import _compute_end_locks
 from .net_eval import evaluate_net_compatibility

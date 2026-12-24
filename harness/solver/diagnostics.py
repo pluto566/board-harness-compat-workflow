@@ -25,7 +25,7 @@ from .common import (
     _connector_cavities,
     _assembly_findings_for_targets,
 )
-from .flow import min_cost_bipartite_matching
+from .matching import min_cost_bipartite_matching
 from .l1_bipartite import _build_l1_bipartite
 from .l3_bnb import _solve_l3_y_branch
 from .mechanical import check_mechanical_mating

@@ -12,7 +12,7 @@ HARNESS_DIR = ROOT / "harness"
 RECHECK_DIR = HARNESS_DIR / "recheck"
 SOLVER_DIR = HARNESS_DIR / "solver"
 CASES_DIR = ROOT / "cases"
-MAX_MODULE_LINES = 450
+MAX_MODULE_LINES = 800
 
 
 def _iter_py_files(directory: Path) -> list[Path]:

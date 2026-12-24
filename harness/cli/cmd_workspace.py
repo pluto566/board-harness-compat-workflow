@@ -7,6 +7,7 @@ from pathlib import Path
 
 from cases.benchmarks import list_scenarios, load_scenario
 
+from ..adapters.jlceda_export import LcedaExportError, export_jlceda_project
 from ..evidence import (
     import_continuity_receipt,
     init_workspace_scaffold,
@@ -17,7 +18,7 @@ from ..evidence import (
 )
 from ..evidence.continuity import receipt_record_fields
 from ..io_utils import atomic_write_json, require
-from .common import EXIT_NEEDS_CONFIRMATION, EXIT_OK, EXIT_UNSAT, _emit_json, _load_order_for_review, _load_workspace_source
+from .common import EXIT_ERROR, EXIT_NEEDS_CONFIRMATION, EXIT_OK, EXIT_UNSAT, _emit_error, _emit_json, _load_order_for_review, _load_workspace_source
 
 
 def _parse_inherit_roles(specs: list[str] | None) -> dict[str, Path]:
@@ -173,3 +174,34 @@ def _cmd_workspace(args: argparse.Namespace) -> int:
         return EXIT_OK if latest.all_passed else (EXIT_UNSAT if new_status == "failed" else EXIT_NEEDS_CONFIRMATION)
 
     raise ValueError(f"未知 workspace 子命令: {action!r}")
+
+
+def _cmd_export_jlceda(args: argparse.Namespace) -> int:
+    as_json = bool(getattr(args, "json", False))
+    safe_out = validate_safe_output_dir(args.out)
+    try:
+        result = export_jlceda_project(
+            args.project_path,
+            safe_out,
+            board=args.board,
+            lceda_exe=args.lceda_exe,
+            file_type=args.file_type,
+            keep_temp=bool(args.keep_temp),
+        )
+    except LcedaExportError as exc:
+        return _emit_error(str(exc), as_json=as_json, code="LCEDA_EXPORT_ERROR")
+
+    if as_json:
+        _emit_json(result)
+    else:
+        print(f"[EXPORT OK] {result['source_path']} -> {result['out_dir']}")
+        print(f"  export.json : {result['export_json']} ({result['sha256']['export.json'][:16]}...)")
+        net_name = Path(result["netlist"]).name
+        print(f"  netlist     : {result['netlist']} ({result['sha256'][net_name][:16]}...)")
+        print(f"  SHA256SUMS  : {result['sha256sums']}")
+        if result.get("pcbs"):
+            pcbs_str = ", ".join(str(x) for x in result["pcbs"])
+            print(f"  pcbs        : {pcbs_str} (pages={result['schematic_pages']}, sch_comps={result['sch_components']})")
+        if result.get("temp_dir"):
+            print(f"  temp_dir    : {result['temp_dir']}")
+    return EXIT_OK

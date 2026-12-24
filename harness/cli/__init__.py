@@ -15,21 +15,52 @@ from __future__ import annotations
 import argparse
 import importlib
 import io
+import json
 import sys
 from collections.abc import Callable, Sequence
 from typing import Any
 
 from ..mcp_config import SUPPORTED_CLIENTS
-from .exit_codes import (
-    EXIT_BENCHMARK_FAIL,
-    EXIT_ERROR,
-    EXIT_NEEDS_CONFIRMATION,
-    EXIT_OK,
-    EXIT_UNSAT,
-    VERDICT_EXIT_CODES,
-    _emit_error,
-    _emit_json,
-)
+
+EXIT_OK = 0
+EXIT_BENCHMARK_FAIL = 1
+EXIT_ERROR = 2
+EXIT_UNSAT = 3
+EXIT_NEEDS_CONFIRMATION = 4
+
+VERDICT_EXIT_CODES: dict[str, int] = {
+    "PASS": EXIT_OK,
+    "REPIN": EXIT_OK,
+    "UNSAT": EXIT_UNSAT,
+    "NEEDS_CONFIRMATION": EXIT_NEEDS_CONFIRMATION,
+}
+
+
+def _emit_json(payload: Any) -> None:
+    print(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False))
+
+
+def _emit_error(message: str, *, as_json: bool = False, code: str = "CLI_ERROR") -> int:
+    if as_json:
+        _emit_json({"ok": False, "error_code": code, "error": message})
+    else:
+        print(f"[ERROR:{code}] {message}", file=sys.stderr)
+    return EXIT_ERROR
+
+
+def _cmd_mcp(args: argparse.Namespace) -> int:
+    """Start the pure-stdlib MCP stdio server or execute --doctor / --print-config."""
+    from ..mcp_config import run_mcp_cli_action
+    from ..mcp_server import serve_stdio
+
+    rc = run_mcp_cli_action(
+        doctor=bool(getattr(args, "doctor", False)),
+        print_config=getattr(args, "print_config", None),
+        as_json=bool(getattr(args, "json", False)),
+    )
+    if rc is not None:
+        return rc
+    return serve_stdio()
 
 
 def _lazy(mod_name: str, fn_name: str) -> Callable[[argparse.Namespace], int]:
@@ -316,16 +347,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_bm.set_defaults(handler=_lazy("cmd_review", "_cmd_benchmark"))
 
     # 9. mcp / mcp-doctor
-    h_mcp = _lazy("cmd_mcp", "_cmd_mcp")
     p_mcp = sub.add_parser("mcp", help="启动纯标准库 MCP stdio 服务器（JSON-RPC 2.0）")
     p_mcp.add_argument("--doctor", action="store_true", help="运行 MCP 协议、工具清单与安全边界自检诊断")
     p_mcp.add_argument("--print-config", choices=(*SUPPORTED_CLIENTS, "all"), default=None, help="输出指定客户端的 MCP 配置片段（含国内外常用 Agent）")
     p_mcp.add_argument("--json", action="store_true", help="输出结构化 JSON")
-    p_mcp.set_defaults(handler=h_mcp)
+    p_mcp.set_defaults(handler=_cmd_mcp)
 
     p_md = sub.add_parser("mcp-doctor", help="MCP 协议、工具清单与安全边界自检（等价 mcp --doctor）")
     p_md.add_argument("--json", action="store_true", help="输出结构化 JSON")
-    p_md.set_defaults(handler=h_mcp, doctor=True, print_config=None)
+    p_md.set_defaults(handler=_cmd_mcp, doctor=True, print_config=None)
 
     # 10. export-jlceda
     p_exp = sub.add_parser("export-jlceda", help="一键无头导出嘉立创 EDA Pro 工程（.epro2 / .eprj3）为 V2 证据包")
@@ -336,7 +366,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--file-type", choices=("auto", "JLCEDA Pro", "EasyEDA Pro"), default="auto", help=".epro2 导入类型（默认 auto：先尝试 JLCEDA Pro，未产出 .eprj3 自动回退 EasyEDA Pro）")
     p_exp.add_argument("--keep-temp", action="store_true", help="保留临时工作目录便于排查")
     p_exp.add_argument("--json", action="store_true", help="输出结构化 JSON")
-    p_exp.set_defaults(handler=_lazy("cmd_export", "_cmd_export_jlceda"))
+    p_exp.set_defaults(handler=_lazy("cmd_workspace", "_cmd_export_jlceda"))
 
     # 11. diff-boards
     p_diff = sub.add_parser("diff-boards", help="对比同一主板下新旧版本子板针脚差异并审查线束改针与反插风险")

@@ -17,7 +17,7 @@ from ..contracts import (
 )
 from .electrical import evaluate_board_pair_hazard
 from .engine import solve_v2
-from .flow import exact_set_cover
+from .set_cover import exact_set_cover
 from .joint_hazards import _joint_group_findings
 
 FleetSlot = tuple[str, str, str, str, str, str]

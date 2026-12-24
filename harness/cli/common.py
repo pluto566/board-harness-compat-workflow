@@ -16,7 +16,7 @@ from ..contracts import (
     WorkspaceEvidenceV2,
 )
 from ..io_utils import ConfirmationRequiredV2, strict_json_object
-from .exit_codes import (
+from . import (
     EXIT_BENCHMARK_FAIL,
     EXIT_ERROR,
     EXIT_NEEDS_CONFIRMATION,

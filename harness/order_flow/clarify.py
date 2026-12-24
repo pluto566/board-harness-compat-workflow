@@ -8,7 +8,8 @@ from typing import Any
 from ..contracts import WorkOrderV2, WorkspaceEvidenceV2
 from ..io_utils import IssueV2
 from .audit import AuditReport, draft_to_state
-from .schema import build_work_order_v2, extract_vocabulary
+from .order_builder import build_work_order_v2
+from .vocabulary import extract_vocabulary
 
 _PRIORITY_BY_CODE: dict[str, int] = {
     "PROMPT_INJECTION_DETECTED": 10,

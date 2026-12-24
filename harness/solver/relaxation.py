@@ -15,7 +15,7 @@ from ..contracts import (
     WorkspaceEvidenceV2,
 )
 from .common import _compute_end_locks, move_cost_for_conductor
-from .flow import min_cost_bipartite_matching
+from .matching import min_cost_bipartite_matching
 from .l1_bipartite import _build_l1_bipartite, _solve_l1_single_end
 from .l2_flow import _solve_l2_dual_or_flow
 from .l3_bnb import _solve_l3_constrained_bnb

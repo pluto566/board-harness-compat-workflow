@@ -28,8 +28,8 @@ from ..contracts import (
     TerminalRef,
     WorkOrderV2,
     WorkspaceEvidenceV2,
+    signal_lock_hits,
 )
-from ..contracts.signal_locks import signal_lock_hits
 from .assembly_check import (
     DEFAULT_MAX_Y_BRANCH_COMBOS,
     YBranchComboLimitExceeded,
@@ -38,6 +38,24 @@ from .assembly_check import (
     _cavity_max_crimps_single,
 )
 from .net_eval import _pins_compatible_bool
+
+# Shared by L1 (single-end Murty probe) and L2 (block flow) so their escalation
+# decisions never drift apart when one tier sees a bulk redline.
+BULK_REDLINE_FINDING_CODES = frozenset(
+    {
+        "DIFF_PAIR_TWISTED_MISMATCH",
+        "CURRENT_CAPACITY_EXCEEDED",
+        "RETURN_CAPACITY_EXCEEDED",
+        "WIRE_RATING_UNKNOWN",
+        "POWER_SOURCE_CURRENT_INSUFFICIENT",
+        "POWER_SOURCE_CONTENTION",
+        "PUSH_PULL_CONTENTION",
+        "OVERVOLTAGE_INJECTION",
+        "UNWIRED_SIGNAL_PIN",
+        "UNWIRED_POWER_RAIL",
+        "MISSING_COMMON_GROUND",
+    }
+)
 
 
 class SolverBackend(Protocol):
@@ -406,6 +424,7 @@ def _make_solution(
 
 
 __all__ = [
+    "BULK_REDLINE_FINDING_CODES",
     "DEFAULT_MAX_Y_BRANCH_COMBOS",
     "SolverBackend",
     "YBranchComboLimitExceeded",

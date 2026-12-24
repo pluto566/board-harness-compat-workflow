@@ -13,7 +13,7 @@ from .common import (
     _cavity_max_crimps_multi, _cavity_max_crimps_single, _check_move_limits, _compatible_across_targets,
     _compute_end_locks, _connector_cavities, _make_solution, build_moves_and_cycles, move_cost_for_conductor,
 )
-from .flow import min_cost_bipartite_matching
+from .matching import min_cost_bipartite_matching
 from .l1_bipartite import _build_l1_bipartite, _spare_fits
 from .l2_flow import _apply_dual_end_assignment
 from .l3_pruning import precompute_l3_pruning_tables

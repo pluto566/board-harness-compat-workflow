@@ -14,8 +14,27 @@ from ..contracts import (
 from dataclasses import replace
 
 from .electrical import evaluate_assembly_rules
-from .joint_policy import Y_JOINT_COMBO_LIMIT, Y_JOINT_GLOBAL_CODES
 from .protocols import hazard_class_from_severity, max_severity
+
+# Bounded product across Y-branch ends to avoid combinatorial explosion.
+Y_JOINT_COMBO_LIMIT = 256
+
+# Assembly-wide codes meaningful across branches; branch-local codes stay per-target.
+Y_JOINT_GLOBAL_CODES = frozenset(
+    {
+        "CURRENT_CAPACITY_EXCEEDED",
+        "RETURN_CAPACITY_EXCEEDED",
+        "WIRE_RATING_UNKNOWN",
+        "LOGIC_TOLERANCE_UNKNOWN",
+        "POWER_SOURCE_CURRENT_INSUFFICIENT",
+        "POWER_SOURCE_CONTENTION",
+        "MISSING_COMMON_GROUND",
+        "DIFF_PAIR_TWISTED_MISMATCH",
+        "UNWIRED_POWER_RAIL",
+        "LOGIC_LEVEL_MISMATCH",
+        "OVERVOLTAGE_INJECTION",
+    }
+)
 
 
 def _joint_group_findings(

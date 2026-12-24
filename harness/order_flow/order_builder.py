@@ -10,8 +10,8 @@ from ..contracts import (
     TargetSpec,
     WorkOrderV2,
     WorkspaceEvidenceV2,
+    signal_lock_hits,
 )
-from ..contracts.signal_locks import signal_lock_hits
 from ..io_utils import IssueV2, is_exact_int
 from .end_resolver import (
     infer_cavities_for_end,

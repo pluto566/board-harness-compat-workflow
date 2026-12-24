@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import tempfile
 import unittest
 
@@ -59,8 +61,13 @@ class ReportingScenarioTests(unittest.TestCase):
         res_y = SolveResultV2("REPIN", ws_y.snapshot_id, ord_y.order_id, solutions=(sol_y,))
         html_y = render_wiring_viewer_html(ws_y, ord_y, res_y)
         _assert_valid_offline_html(self, html_y)
-        self.assertIn("Y:W_PWR", html_y)
-        self.assertIn("Y:W_GND", html_y)
+        m_data = re.search(r'<script type="application/json" id="viewer-data">(.*?)</script>', html_y, re.S)
+        self.assertIsNotNone(m_data)
+        payload_y = json.loads(m_data.group(1))
+        conds_y = {c["conductor_id"]: c for c in payload_y["solutions"][0]["after_topology"]["conductors"]}
+        self.assertEqual(len([t for t in conds_y["W_PWR"]["terminals"] if not t["parked"]]), 3)
+        self.assertEqual(len([t for t in conds_y["W_GND"]["terminals"] if not t["parked"]]), 3)
+        self.assertIn("Y:${esc(cid)}", html_y)
         tpl_y = build_continuity_receipt_template(ws_y, ord_y, res_y)
         # 2 splice conductors x C(3,2)=3 unordered pairs + 4 P2P conductors = 10 receipt pairs; 8 spanning checklist rows
         self.assertEqual(len(tpl_y["pairs"]), 10)

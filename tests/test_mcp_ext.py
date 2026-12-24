@@ -15,7 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from harness.cli.cmd_mcp import _cmd_mcp
+from harness.cli import _cmd_mcp
 from harness.mcp_config import SUPPORTED_CLIENTS, build_all_client_configs, build_client_config, run_mcp_doctor
 from harness.mcp_server import serve_stdio
 

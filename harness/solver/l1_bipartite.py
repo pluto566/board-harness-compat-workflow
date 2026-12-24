@@ -18,6 +18,7 @@ from ..contracts import (
 )
 from .cavity_span import cavity_within_span, effective_cavity_span_limit
 from .common import (
+    BULK_REDLINE_FINDING_CODES,
     _apply_single_end_assignment,
     _assembly_findings_for_targets,
     _cavity_max_crimps_multi,
@@ -30,8 +31,7 @@ from .common import (
     build_moves_and_cycles,
     move_cost_for_conductor,
 )
-from .escalation import BULK_REDLINE_FINDING_CODES
-from .flow import min_cost_bipartite_matching, murty_top_k_matching
+from .matching import min_cost_bipartite_matching, murty_top_k_matching
 from .mechanical import check_cavity_mechanical
 
 

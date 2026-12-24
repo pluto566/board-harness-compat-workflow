@@ -7,8 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from ..contracts import RecheckProofV2, SolveResultV2, WorkOrderV2, WorkspaceEvidenceV2
-from ..contracts.signal_locks import signal_lock_hits
+from ..contracts import RecheckProofV2, SolveResultV2, WorkOrderV2, WorkspaceEvidenceV2, signal_lock_hits
 from ..io_utils import IssueV2, json_bytes, manifest_id, sha256_bytes, strict_json_object
 from .clarify import ClarificationChecklist, ClarificationQuestion
 from .order_builder import build_work_order_v2

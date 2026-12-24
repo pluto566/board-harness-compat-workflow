@@ -17,6 +17,7 @@ from ..contracts import (
     WorkspaceEvidenceV2,
 )
 from .common import (
+    BULK_REDLINE_FINDING_CODES,
     _assembly_findings_for_targets,
     _cavity_max_crimps_multi,
     _cavity_max_crimps_single,
@@ -28,8 +29,7 @@ from .common import (
     move_cost_for_conductor,
 )
 from .electrical import _is_nc, _norm_protocol, _norm_role, check_cavity_mechanical
-from .escalation import BULK_REDLINE_FINDING_CODES
-from .flow import min_cost_max_flow
+from .mcmf import min_cost_max_flow
 from .l2_helpers import (
     _apply_dual_end_assignment,
     _block_signal_lower_bound,
