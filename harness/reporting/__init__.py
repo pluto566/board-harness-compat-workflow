@@ -31,7 +31,6 @@ _LAZY_MOD: dict[str, str] = {
     "build_viewer_payload": ".viewer_payload",
     "classify_signal_style": ".viewer_payload",
     "compute_continuity_status": ".viewer_payload",
-    "render_wiring_svg": ".wiring_svg",
 }
 
 __all__ = sorted(_LAZY_MOD)

@@ -93,9 +93,19 @@ class UiPolishTests(unittest.TestCase):
                 self.assertIn("#svg-host .wire-hit", viewer_html)
                 self.assertIn('"Escape"', viewer_html)
 
-                # Initial SVG contains hit targets
+                # Inline JS dynamically builds SVG hit targets on startup (no server-side SVG injection)
+                self.assertNotIn("<!--__INITIAL_SVG__-->", viewer_html)
+                host_match = re.search(r'<div id="svg-host">(.*?)</div>', viewer_html, re.DOTALL)
+                self.assertIsNotNone(host_match)
+                self.assertIn("<noscript>", host_match.group(1))
+                self.assertNotIn("<svg", host_match.group(1))
                 self.assertIn('class="cavity-hit', viewer_html)
-                self.assertIn('class="wire-hit', viewer_html)
+                self.assertIn('const cls = "wire-hit "', viewer_html)
+                self.assertIn('const pCls = "wire-hit wire-pill"', viewer_html)
+                self.assertRegex(
+                    viewer_html,
+                    r"if\s*\(\s*initSol\s*&&\s*\(initSol\.after_topology\s*\|\|\s*initSol\.before_topology\)\s*\)\s*\{\s*buildSvg\(\);\s*\}\s*else\s*\{\s*renderOverviewDrawer\(\);\s*\}",
+                )
 
 
 if __name__ == "__main__":

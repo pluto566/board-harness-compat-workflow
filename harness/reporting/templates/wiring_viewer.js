@@ -155,10 +155,15 @@
 
   function buildSvg() {
     const sol = DATA.solutions[state.solIdx] || DATA.solutions[0];
-    const beforeTopo = sol.before_topology;
-    const afterTopo = sol.after_topology || beforeTopo;
+    const beforeTopo = sol ? sol.before_topology : null;
+    const afterTopo = sol ? (sol.after_topology || beforeTopo) : null;
     const baseTopo = afterTopo || beforeTopo;
-    if (!baseTopo) return;
+    if (!baseTopo) {
+      const host = document.getElementById("svg-host");
+      if (host) host.innerHTML = '<p class="drawer-hint">无线束拓扑数据</p>';
+      renderOverviewDrawer();
+      return;
+    }
 
     const hostEndId = DATA.order.host_end_id;
     let leftEnds = baseTopo.ends.filter(e => e.end_id === hostEndId);
@@ -818,16 +823,14 @@
   });
   document.getElementById("btn-print").addEventListener("click", () => window.print());
 
-  bindInteractions();
-  renderOverviewDrawer();
   document.getElementById("btn-overview").addEventListener("click", () => {
     clearSelection();
     renderOverviewDrawer();
   });
-  const initSol = DATA.solutions[0];
+  const initSol = DATA.solutions[state.solIdx] || DATA.solutions[0];
   if (initSol && (initSol.after_topology || initSol.before_topology)) {
-    const base = initSol.after_topology || initSol.before_topology;
-    const rEnds = base.ends.filter(e => e.end_id !== DATA.order.host_end_id);
-    renderBanner(initSol, rEnds, rEnds.length === 1);
+    buildSvg();
+  } else {
+    renderOverviewDrawer();
   }
 })();

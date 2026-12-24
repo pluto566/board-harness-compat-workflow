@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -121,19 +122,16 @@ class V2EndToEndCLITests(unittest.TestCase):
                 if exp_dual is not None:
                     self.assertEqual(summary["recheck"]["dual_verified"], exp_dual)
 
-                # Verify all 8 deliverables + candidate.json exist and checksums match
-                for fname in (
-                    "audit_summary.json",
-                    "compat_matrix.md",
-                    "compat_matrix.csv",
-                    "rework_sop.md",
-                    "rework_sop.html",
-                    "wiring_viewer.html",
-                    "stock_recommendation.md",
-                    "continuity_receipt_template.json",
-                    "candidate.json",
-                ):
-                    self.assertTrue((Path(tmp) / fname).is_file(), f"{scen_name} missing {fname}")
+                # Verify core deliverables exist and extras stay omitted by default
+                actual_files = {p.name for p in Path(tmp).iterdir()}
+                expected_files = {"audit_summary.json", "rework_sop.html", "wiring_viewer.html", "candidate.json"}
+                if summary["matrix_summary"]["total_cells"] > 1:
+                    expected_files.update({"compat_matrix.md", "compat_matrix.csv"})
+                if summary["fleet_cover"] is not None:
+                    expected_files.add("stock_recommendation.md")
+                self.assertEqual(actual_files, expected_files, f"{scen_name}: unexpected bundle files {actual_files}")
+                self.assertNotIn("rework_sop.md", actual_files)
+                self.assertNotIn("continuity_receipt_template.json", actual_files)
 
                 if scen_name == "fleet_set_cover_matrix":
                     self.assertIsNotNone(summary["fleet_cover"])
@@ -327,13 +325,20 @@ class V2EndToEndCLITests(unittest.TestCase):
         self.assertEqual(len(dsc["scenarios"]), 5)
         self.assertTrue(all(s["evidence_tier"] == "synthetic_benchmark" for s in dsc["scenarios"]))
 
-        # 3. workspace import-continuity round-trip from exported continuity_receipt_template.json
+        # 3. workspace import-continuity round-trip from template embedded in rework_sop.html
         with tempfile.TemporaryDirectory() as tmp:
             rep_dir = Path(tmp) / "rep"
             rc_r, _, err_r = _run_cli(["report", "--case", "cases/case01_reuse.json", "--out-dir", str(rep_dir), "--json"])
             self.assertEqual(rc_r, EXIT_OK, err_r)
-            tpl_path = rep_dir / "continuity_receipt_template.json"
-            tpl = strict_json_object(tpl_path.read_bytes(), "tpl")
+            self.assertFalse((rep_dir / "continuity_receipt_template.json").exists())
+            sop_html = (rep_dir / "rework_sop.html").read_text(encoding="utf-8")
+            tpl_match = re.search(
+                r'<script[^>]*id="continuity-receipt-template"[^>]*>(.*?)</script>',
+                sop_html,
+                re.DOTALL,
+            )
+            self.assertIsNotNone(tpl_match)
+            tpl = strict_json_object(tpl_match.group(1), "tpl")
             tpl["measured_at"] = "2026-12-05T20:42:00Z"
             tpl["operator"] = "qa-engineer"
             tpl["instrument"] = "Fluke-87V"

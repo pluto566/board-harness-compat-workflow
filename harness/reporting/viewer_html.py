@@ -19,7 +19,6 @@ from ..contracts import (
 )
 from .sop_continuity import continuity_badge_class
 from .viewer_payload import SIGNAL_PALETTE, build_viewer_payload
-from .wiring_svg import render_wiring_svg
 
 @lru_cache(maxsize=8)
 def _load_template(filename: str) -> str:
@@ -40,7 +39,6 @@ def render_wiring_viewer_html(
 ) -> str:
     """Generate single-file self-contained interactive HTML/SVG wiring comparison viewer."""
     payload = build_viewer_payload(workspace, order, solve_result, recheck_proof, matrix_cells)
-    initial_svg = render_wiring_svg(payload)
     esc = html.escape
 
     verdict = payload["verdict"]
@@ -111,7 +109,6 @@ def render_wiring_viewer_html(
         "__BOARD_OPTS__": board_opts,
         "__SOL_SELECTOR__": sol_selector,
         "__LEGEND_ITEMS__": legend_items,
-        "<!--__INITIAL_SVG__-->": initial_svg,
         "__JSON_BLOB__": _safe_embedded_json(payload),
         "/*__VIEWER_JS__*/": _load_template("wiring_viewer.js").strip(),
     }

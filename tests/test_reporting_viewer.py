@@ -1,16 +1,14 @@
-"""Wiring viewer and SVG geometry tests."""
+"""Wiring viewer payload contract, offline self-containment, and view mapping tests."""
 
 from __future__ import annotations
 
+import re
 import tempfile
 import unittest
-import xml.etree.ElementTree as ET
-
 from pathlib import Path
 
 from cases.benchmarks import load_scenario
 from harness.catalog import ConnectorCatalog
-from harness.io_utils import json_bytes, sha256_bytes
 from harness.contracts import (
     ACTION_TIER_REPIN_SINGLE_END,
     CandidateWiringV2,
@@ -21,22 +19,22 @@ from harness.contracts import (
     SolveResultV2,
     SolveSolutionV2,
 )
-
+from harness.io_utils import json_bytes, sha256_bytes, strict_json_object
 from harness.reporting import (
     build_viewer_payload,
     export_review_bundle,
     render_rework_sop_html,
-    render_wiring_svg,
+    render_wiring_viewer_html,
     resolve_connector_views,
 )
 
-from tests._reporting_fixtures import _apply_moves_to_topology, _make_eda_repin_artifacts
 from tests._html_checks import _assert_valid_offline_html
+from tests._reporting_fixtures import _apply_moves_to_topology, _make_eda_repin_artifacts
 
 
 class ReportingViewerTests(unittest.TestCase):
 
-    def test_svg_view_switching_and_zero_overlap_on_16pin_and_40pin(self) -> None:
+    def test_viewer_payload_contract_and_offline_bootstrap_on_16pin_and_40pin(self) -> None:
         for scen_name, expected_circuits, moves_spec in (
             (
                 "industrial_16pin_mixed",
@@ -80,7 +78,6 @@ class ReportingViewerTests(unittest.TestCase):
                     moves=tuple(moves_spec),
                     compatible_boards=order.required_board_ids,
                 )
-                # Inject an S0 burn hazard on historical board in 16-pin scenario
                 before_hazards = ()
                 if scen_name == "industrial_16pin_mixed":
                     before_hazards = (
@@ -113,125 +110,132 @@ class ReportingViewerTests(unittest.TestCase):
                     solutions=(sol,),
                     before_hazards=before_hazards,
                 )
-                proof = RecheckProofV2(True, ws.snapshot_id, "REPIN", merged_net_count=expected_circuits - 1,
-                                       candidate_sha256=sha256_bytes(json_bytes(sol.candidate.to_dict())), dual_verified=True)
+                proof = RecheckProofV2(
+                    True,
+                    ws.snapshot_id,
+                    "REPIN",
+                    merged_net_count=expected_circuits - 1,
+                    candidate_sha256=sha256_bytes(json_bytes(sol.candidate.to_dict())),
+                    dual_verified=True,
+                )
                 payload = build_viewer_payload(ws, order, res, proof)
 
-                # Test mating_face vs wire_side SVG rendering & zero label Y overlap!
-                svg_mating = render_wiring_svg(payload, mode="diff", face="mating_face")
-                svg_wire = render_wiring_svg(payload, mode="diff", face="wire_side")
-                root_m = ET.fromstring(svg_mating)
-                root_w = ET.fromstring(svg_wire)
+                # Core viewer_payload contract keys
+                for key in (
+                    "order",
+                    "workspace",
+                    "housing_specs",
+                    "boards",
+                    "solutions",
+                    "hazards",
+                    "locks_by_end",
+                    "target_boards",
+                    "default_mode",
+                    "default_face",
+                    "default_target_board",
+                    "recheck",
+                ):
+                    self.assertIn(key, payload)
 
-                ns = {"svg": "http://www.w3.org/2000/svg"}
-                cav_groups_m = [g for g in root_m.findall(".//svg:g", ns) if g.attrib.get("data-kind") == "pin"]
-                cav_groups_w = [g for g in root_w.findall(".//svg:g", ns) if g.attrib.get("data-kind") == "pin"]
-                # Both A and B ends have expected_circuits cavities
-                self.assertEqual(len(cav_groups_m), expected_circuits * 2)
-                self.assertEqual(len(cav_groups_w), expected_circuits * 2)
+                # Solutions include before & after topologies with all ends
+                sol_entry = payload["solutions"][0]
+                self.assertEqual(sol_entry["harness_id"], hid)
+                self.assertEqual(sol_entry["moved_terminals"], len(moves_spec))
+                self.assertIsNotNone(sol_entry["before_topology"])
+                self.assertIsNotNone(sol_entry["after_topology"])
+                ends = sol_entry["after_topology"]["ends"]
+                self.assertEqual({e["end_id"] for e in ends}, {"A", "B"})
 
-                # Prove zero vertical text overlap on each end!
-                for end_id in ("A", "B"):
-                    ys: list[float] = []
-                    for g in cav_groups_m:
-                        if g.attrib.get("data-end") == end_id:
-                            txt = g.find("svg:text", ns)
-                            self.assertIsNotNone(txt)
-                            ys.append(float(txt.attrib["y"]))
-                    ys.sort()
-                    min_gap = min(ys[i + 1] - ys[i] for i in range(len(ys) - 1))
-                    self.assertGreaterEqual(min_gap, 24.0, f"{scen_name} end {end_id} labels overlap (gap={min_gap})")
+                # Housing specs expose mirrored mating_face vs wire_side cavity ordering
+                for end in ends:
+                    spec = payload["housing_specs"][end["housing_part"]]
+                    self.assertEqual(spec["circuits"], expected_circuits)
+                    mating = spec["views"]["mating_face"]
+                    wire = spec["views"]["wire_side"]
+                    self.assertEqual(len(mating["order"]), expected_circuits)
+                    self.assertEqual(len(wire["order"]), expected_circuits)
+                    self.assertTrue(wire["mirrored"])
+                    self.assertNotEqual(mating["order"], wire["order"])
+                    self.assertEqual(set(mating["order"]), set(wire["order"]))
 
-                # Prove mating_face vs wire_side mirrors cavity '1' position!
-                def _pin1_pos(root: ET.Element, end_id: str) -> tuple[float, float]:
-                    for g in root.findall(".//svg:g", ns):
-                        if g.attrib.get("data-kind") == "pin" and g.attrib.get("data-end") == end_id and g.attrib.get("data-cavity") == "1":
-                            txt = g.find("svg:text", ns)
-                            return float(txt.attrib["x"]), float(txt.attrib["y"])
-                    raise AssertionError("pin 1 not found")
+                # Board pins carry complete signal styling and evidence metadata
+                host_pins = payload["boards"][order.host_board_id]["connectors"][order.host_connector_ref]["pins"]
+                self.assertEqual(len(host_pins), expected_circuits)
+                for cav, pin in host_pins.items():
+                    for field in ("net_name", "style_key", "color", "bg_color", "text_color", "device_pins", "sources"):
+                        self.assertIn(field, pin, f"{scen_name} pin {cav} missing {field}")
 
-                self.assertNotEqual(_pin1_pos(root_m, "B"), _pin1_pos(root_w, "B"))
-                self.assertIn("[镜像]", svg_wire)
-                # Diff view contains both ghost before wires and solid changed after wires
-                self.assertIn("wire-before", svg_mating)
-                self.assertIn("wire-changed", svg_mating)
-                self.assertIn("empty-lock-icon", svg_mating)
-                self.assertIn("lock-icon", svg_mating)
+                # Empty locks propagate to viewer payload
+                self.assertTrue(payload["locks_by_end"]["B"]["empty"])
 
-                # Verify S0 burn pulse renders when inspecting the S0-hazard board in Before mode
+                # S0 burn hazard preserved in hazards map
                 if scen_name == "industrial_16pin_mixed":
-                    svg_s0 = render_wiring_svg(payload, mode="before", face="mating_face", target_board_id="io_module_legacy_s0")
-                    self.assertIn("s0-pulse", svg_s0)
-                    self.assertIn("S0! W01", svg_s0)
+                    haz_key = f"{hid}|io_module_legacy_s0|before"
+                    self.assertIn(haz_key, payload["hazards"])
+                    findings = payload["hazards"][haz_key]["findings"]
+                    self.assertEqual(len(findings), 1)
+                    self.assertEqual(findings[0]["severity"], "S0")
+                    self.assertEqual(findings[0]["code"], "OVERVOLTAGE_24V_TO_3V3")
+                    self.assertEqual(tuple(findings[0]["conductor_ids"]), ("W01", "W04"))
+                    self.assertEqual(tuple(findings[0]["cavity_ids"]), ("1", "4"))
 
-                # Full bundle generation succeeds cleanly
+                # Offline single-file HTML/JS self-containment & startup buildSvg() bootstrap
                 with tempfile.TemporaryDirectory() as tmp:
                     summary = export_review_bundle(tmp, ws, order, res, proof)
                     self.assertEqual(summary["evidence_tier"], "synthetic_benchmark")
-                    _assert_valid_offline_html(self, (Path(tmp) / "wiring_viewer.html").read_text(encoding="utf-8"))
-                    _assert_valid_offline_html(self, (Path(tmp) / "rework_sop.html").read_text(encoding="utf-8"))
+                    viewer_html = (Path(tmp) / "wiring_viewer.html").read_text(encoding="utf-8")
+                    sop_html = (Path(tmp) / "rework_sop.html").read_text(encoding="utf-8")
+                    v_val = _assert_valid_offline_html(self, viewer_html)
+                    _assert_valid_offline_html(self, sop_html)
 
-    def test_ui_polish_pill_separation_key_clearance_s0_w02_and_sop_direction(self) -> None:
-        ns = {"svg": "http://www.w3.org/2000/svg"}
+                    embedded = strict_json_object("".join(v_val.viewer_json_chunks), f"{scen_name}#viewer-data")
+                    self.assertEqual(embedded["order"]["order_id"], order.order_id)
+                    self.assertEqual(embedded["solutions"][0]["harness_id"], hid)
+                    self.assertEqual(embedded["workspace"]["evidence_tier"], "synthetic_benchmark")
 
-        def _assert_zero_pill_overlap(svg_text: str, label: str, min_pills: int) -> dict[str, tuple[float, float, float, float]]:
-            root = ET.fromstring(svg_text)
-            pills: list[tuple[str, float, float, float, float]] = []
-            for g in root.findall(".//svg:g", ns):
-                if g.attrib.get("data-role") == "wire-pill":
-                    pills.append(
-                        (
-                            g.attrib["data-cid"],
-                            float(g.attrib["data-cx"]),
-                            float(g.attrib["data-cy"]),
-                            float(g.attrib["data-w"]),
-                            float(g.attrib["data-h"]),
-                        )
+                    # No server-side pre-injected SVG or placeholder token inside #svg-host
+                    self.assertNotIn("<!--__INITIAL_SVG__-->", viewer_html)
+                    host_match = re.search(r'<div id="svg-host">(.*?)</div>', viewer_html, re.DOTALL)
+                    self.assertIsNotNone(host_match)
+                    self.assertIn("<noscript>", host_match.group(1))
+                    self.assertNotIn("<svg", host_match.group(1))
+
+                    # Client-side JS calls buildSvg() on startup with renderOverviewDrawer() fallback
+                    self.assertRegex(
+                        viewer_html,
+                        r"if\s*\(\s*initSol\s*&&\s*\(initSol\.after_topology\s*\|\|\s*initSol\.before_topology\)\s*\)\s*\{\s*buildSvg\(\);\s*\}\s*else\s*\{\s*renderOverviewDrawer\(\);\s*\}",
                     )
-            self.assertGreaterEqual(len(pills), min_pills, f"{label}: expected >= {min_pills} pills, got {len(pills)}")
-            for i in range(len(pills)):
-                c1, x1, y1, w1, h1 = pills[i]
-                for j in range(i + 1, len(pills)):
-                    c2, x2, y2, w2, h2 = pills[j]
-                    overlap_x = abs(x1 - x2) < (w1 + w2) / 2.0 + 4.0
-                    overlap_y = abs(y1 - y2) < (h1 + h2) / 2.0 + 2.0
-                    self.assertFalse(
-                        overlap_x and overlap_y,
-                        f"{label}: pills {c1}({x1},{y1},{w1}x{h1}) and {c2}({x2},{y2},{w2}x{h2}) overlap!",
-                    )
-            return {cid: (cx, cy, w, h) for cid, cx, cy, w, h in pills}
 
-        def _assert_header_key_clearance(svg_text: str, label: str) -> None:
-            root = ET.fromstring(svg_text)
-            subtitles = {el.attrib["data-end"]: float(el.attrib["y"]) for el in root.findall(".//svg:text", ns) if el.attrib.get("data-role") == "conn-subtitle"}
-            bosses = {el.attrib["data-end"]: float(el.attrib["y"]) for el in root.findall(".//svg:rect", ns) if el.attrib.get("data-role") == "key-boss"}
-            bodies = {el.attrib["data-end"]: float(el.attrib["y"]) for el in root.findall(".//svg:rect", ns) if el.attrib.get("data-role") == "housing-body"}
-            self.assertTrue(subtitles and bosses and bodies, f"{label}: missing connector header/boss/body roles")
-            for eid, sub_y in subtitles.items():
-                top_edge = min(bosses[eid], bodies[eid])
-                # Subtitle font-size=10 -> descender extends ~3px below baseline; require >= 10px gap to top red bar / housing
-                self.assertGreaterEqual(
-                    top_edge - (sub_y + 3.0),
-                    10.0,
-                    f"{label} end={eid}: subtitle y={sub_y} collides with top edge y={top_edge}",
-                )
-
-        # 1. M1 case02 2-cycle (W2/W3) pill zero-overlap + header/KEY clearance + SOP direction text
+    def test_s0_net_fallback_and_sop_reading_direction_with_client_svg_hooks(self) -> None:
+        # 1. M1 case02 2-cycle (W2/W3) payload + viewer JS hooks + SOP reading direction
         ws_m1, ord_m1, res_m1, proof_m1, cells_m1 = _make_eda_repin_artifacts()
         payload_m1 = build_viewer_payload(ws_m1, ord_m1, res_m1, proof_m1, cells_m1)
-        for face in ("mating_face", "wire_side"):
-            svg_m1 = render_wiring_svg(payload_m1, mode="diff", face=face)
-            pills_m1 = _assert_zero_pill_overlap(svg_m1, f"m1-{face}", 2)
-            self.assertIn("H01-W2", pills_m1)
-            self.assertIn("H01-W3", pills_m1)
-            _assert_header_key_clearance(svg_m1, f"m1-{face}")
+        self.assertEqual(len(payload_m1["solutions"][0]["moves"]), 2)
+        self.assertEqual(
+            {m["conductor_id"] for m in payload_m1["solutions"][0]["moves"]},
+            {"H01-W2", "H01-W3"},
+        )
+        viewer_m1_html = render_wiring_viewer_html(ws_m1, ord_m1, res_m1, proof_m1, cells_m1)
+        _assert_valid_offline_html(self, viewer_m1_html)
+        for token in (
+            'data-role="wire-pill"',
+            'data-role="key-boss"',
+            'data-role="conn-subtitle"',
+            'data-role="housing-body"',
+            'class="empty-lock-icon"',
+            'class="lock-icon"',
+            "s0-pulse",
+            "[镜像]",
+            "buildSvg()",
+        ):
+            self.assertIn(token, viewer_m1_html)
+
         sop_m1_html = render_rework_sop_html(ws_m1, ord_m1, res_m1, proof_m1)
         self.assertIn("← 读针方向 (右→左，1 脚在右侧)", sop_m1_html)
         self.assertIn("→ 线侧镜像读针方向 (左→右，1 脚在左侧)", sop_m1_html)
         self.assertNotIn("← 线侧镜像读针方向 (右→左，1 脚在右侧)", sop_m1_html)
 
-        # 2. industrial_16pin_mixed: W02 S0 PWR_GND_SHORT highlight (even if finding only carries net_names/cavity)
-        #    + W09/W10/W12/W13/W14/W15 2-cycles zero overlap with S0! W01/W02/W04 + SOP mirrored reading text
+        # 2. industrial_16pin_mixed: W02 PWR_GND_SHORT carried only via net_names must survive in payload
         ws16, ord16 = load_scenario("industrial_16pin_mixed")
         base16 = ws16.get_harness("H16_STD")
         moves16 = (
@@ -248,7 +252,6 @@ class ReportingViewerTests(unittest.TestCase):
             CandidateWiringV2(ws16.snapshot_id, "H16_STD", after16, moves16, ord16.order_id),
             moves16, compatible_boards=("io_module_v2",),
         )
-        # Include W02 PWR_GND_SHORT with ONLY net_names (no conductor_ids) to verify fallback net/cavity S0 matching too!
         haz_leg_after = HazardAssessment(
             "io_module_legacy_s0",
             "J101",
@@ -265,14 +268,18 @@ class ReportingViewerTests(unittest.TestCase):
         )
         res16 = SolveResultV2("REPIN", ws16.snapshot_id, ord16.order_id, solutions=(sol16,), after_hazards=(haz_leg_after,))
         payload16 = build_viewer_payload(ws16, ord16, res16)
-        for face in ("mating_face", "wire_side"):
-            svg16_s0 = render_wiring_svg(payload16, mode="diff", face=face, target_board_id="io_module_legacy_s0")
-            # All 3 S0 wires (W01, W02, W04) + 6 changed 2-cycle wires = 9 non-overlapping pills!
-            pills16 = _assert_zero_pill_overlap(svg16_s0, f"16pin-s0-{face}", 9)
-            for s0_cid in ("W01", "W02", "W04"):
-                self.assertIn(s0_cid, pills16)
-                self.assertIn(f"S0! {s0_cid}", svg16_s0)
-            _assert_header_key_clearance(svg16_s0, f"16pin-s0-{face}")
+        haz_key = "H16_STD|io_module_legacy_s0|after"
+        self.assertIn(haz_key, payload16["hazards"])
+        findings = payload16["hazards"][haz_key]["findings"]
+        self.assertEqual([f["code"] for f in findings], ["OVERVOLTAGE_INJECTION", "PWR_GND_SHORT", "VOLTAGE_DOMAIN_MISMATCH"])
+        self.assertEqual(findings[1]["net_names"], ["V24_B", "GND"])
+
+        # Client-side JS retains s0NetGroups fallback matching & pill collision avoidance
+        viewer16_html = render_wiring_viewer_html(ws16, ord16, res16)
+        _assert_valid_offline_html(self, viewer16_html)
+        self.assertIn("s0NetGroups", viewer16_html)
+        self.assertIn("placedPills", viewer16_html)
+        self.assertRegex(viewer16_html, r"if\s*\(\s*!baseTopo\s*\)")
 
         sop16_html = render_rework_sop_html(ws16, ord16, res16)
         self.assertIn("← 线侧镜像读针方向 (右→左，1 脚在右侧)", sop16_html)

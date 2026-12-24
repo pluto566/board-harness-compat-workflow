@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -200,11 +201,12 @@ class MCPExtendedToolsTests(unittest.TestCase):
                             "resistance_mohm": 120,
                         }
                     )
+            sop_html = (bundle_dir / "rework_sop.html").read_text(encoding="utf-8")
+            tpl_match = re.search(r'<script[^>]*id="continuity-receipt-template"[^>]*>(.*?)</script>', sop_html, re.DOTALL)
+            self.assertIsNotNone(tpl_match)
             receipt_path = tmp_dir / "receipt.json"
             receipt_path.write_text(
-                json.dumps(
-                    {
-                        **json.loads((bundle_dir / "continuity_receipt_template.json").read_bytes()),
+                json.dumps({**json.loads(tpl_match.group(1)),
                         "harness_id": cand_data["harness_id"],
                         "measurement_id": "BENCH-REPIN-001",
                         "measured_at": "2026-12-06T12:00:00Z",

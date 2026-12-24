@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
-
+import re
 import tempfile
 import unittest
 
@@ -198,26 +198,32 @@ class ReportingSuiteAndBundleTests(unittest.TestCase):
         ws, order, res, proof, cells = _make_eda_repin_artifacts()
         self.assertEqual(ws.evidence_tier, "eda_verified")
 
-        with tempfile.TemporaryDirectory() as tmp1, tempfile.TemporaryDirectory() as tmp2:
+        with (
+            tempfile.TemporaryDirectory() as tmp1,
+            tempfile.TemporaryDirectory() as tmp2,
+            tempfile.TemporaryDirectory() as tmp_extra,
+            tempfile.TemporaryDirectory() as tmp_single,
+        ):
             s1 = export_review_bundle(tmp1, ws, order, res, proof, cells)
             s2 = export_review_bundle(tmp2, ws, order, res, proof, cells)
 
-            expected_files = (
+            # Default bundle with len(cells) == 2 emits core files + matrix CSV/MD,
+            # while omitting extras (rework_sop.md, continuity_receipt_template.json, stock_recommendation.md).
+            expected_default_files = (
                 "audit_summary.json",
+                "candidate.json",
                 "compat_matrix.md",
                 "compat_matrix.csv",
-                "rework_sop.md",
                 "rework_sop.html",
                 "wiring_viewer.html",
-                "stock_recommendation.md",
-                "continuity_receipt_template.json",
             )
+            self.assertEqual(set(p.name for p in Path(tmp1).iterdir()), set(expected_default_files))
             self.assertEqual(s1["bundle_id"], s2["bundle_id"])
             self.assertEqual(s1["audit_summary_sha256"], s2["audit_summary_sha256"])
             self.assertEqual(s1["matrix_summary"]["regression_count"], 1)
             self.assertEqual(s1["continuity_status"], "unmeasured")
 
-            for fname in expected_files:
+            for fname in expected_default_files:
                 p1 = Path(tmp1) / fname
                 p2 = Path(tmp2) / fname
                 self.assertTrue(p1.is_file(), f"Missing {fname}")
@@ -227,6 +233,33 @@ class ReportingSuiteAndBundleTests(unittest.TestCase):
                 if fname != "audit_summary.json":
                     self.assertEqual(s1["files"][fname]["sha256"], sha256_bytes(b1))
                     self.assertEqual(s1["files"][fname]["size"], len(b1))
+
+            # Single-cell default bundle also omits compat_matrix.{md,csv}
+            export_review_bundle(tmp_single, ws, order, res, proof, cells[:1])
+            self.assertEqual(
+                {p.name for p in Path(tmp_single).iterdir()},
+                {"audit_summary.json", "candidate.json", "rework_sop.html", "wiring_viewer.html"},
+            )
+
+            # include_extras=True writes the full deliverable suite including standalone markdown and receipt template
+            s_extra = export_review_bundle(tmp_extra, ws, order, res, proof, cells, include_extras=True)
+            expected_extra_files = (
+                "audit_summary.json",
+                "candidate.json",
+                "compat_matrix.md",
+                "compat_matrix.csv",
+                "rework_sop.md",
+                "rework_sop.html",
+                "wiring_viewer.html",
+                "stock_recommendation.md",
+                "continuity_receipt_template.json",
+            )
+            self.assertEqual({p.name for p in Path(tmp_extra).iterdir()}, set(expected_extra_files))
+            for fname in expected_extra_files:
+                if fname != "audit_summary.json":
+                    data = (Path(tmp_extra) / fname).read_bytes()
+                    self.assertEqual(s_extra["files"][fname]["sha256"], sha256_bytes(data))
+                    self.assertEqual(s_extra["files"][fname]["size"], len(data))
 
             # Validate HTML structure and zero external links
             viewer_html = (Path(tmp1) / "wiring_viewer.html").read_text(encoding="utf-8")
@@ -254,8 +287,16 @@ class ReportingSuiteAndBundleTests(unittest.TestCase):
             self.assertEqual(len(reg_rows), 1)
             self.assertEqual(reg_rows[0]["target_board_id"], "subB0")
 
-            # Verify continuity receipt template is directly compatible with ContinuityMeasurement & import_continuity_receipt
-            tpl = strict_json_object((Path(tmp1) / "continuity_receipt_template.json").read_bytes(), "tpl")
+            # Verify embedded receipt template inside rework_sop.html matches standalone extra file & schema
+            tpl_match = re.search(
+                r'<script[^>]*id="continuity-receipt-template"[^>]*>(.*?)</script>',
+                sop_html,
+                re.DOTALL,
+            )
+            self.assertIsNotNone(tpl_match, "Missing embedded continuity-receipt-template script in rework_sop.html")
+            tpl = strict_json_object(tpl_match.group(1), "embedded-tpl")
+            tpl_extra = strict_json_object((Path(tmp_extra) / "continuity_receipt_template.json").read_bytes(), "tpl-extra")
+            self.assertEqual(tpl, tpl_extra)
             self.assertEqual(tpl["schema"], "continuity-receipt/1")
             self.assertEqual(len(tpl["pairs"]), 4)
             filled_pairs = tuple(

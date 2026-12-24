@@ -1,6 +1,7 @@
 """Integrity checks for the files handed off from review to bench import."""
 import hashlib
 import json
+import re
 import tempfile
 import unittest
 from dataclasses import replace
@@ -101,7 +102,10 @@ class DeliveryIntegrityTests(unittest.TestCase):
 
     def test_replay_recomputes_receipt_on_reviewed_candidate(self):
         self.assertEqual(self.run_cli("report", "--case", self.case, "--out-dir", self.bundle)[0], 0)
-        template = json.loads((self.bundle / "continuity_receipt_template.json").read_bytes())
+        sop_html = (self.bundle / "rework_sop.html").read_text(encoding="utf8")
+        m = re.search(r'<script[^>]*id="continuity-receipt-template"[^>]*>(.*?)</script>', sop_html, re.DOTALL)
+        self.assertIsNotNone(m)
+        template = json.loads(m.group(1))
         template.update(operator="SIM", instrument="SIM", measured_at="2026-12-12T01:02:03Z",
                         measurement_id="SIM-1", all_passed=False, short_faults=["SIM short"])
         for pair in template["pairs"]:

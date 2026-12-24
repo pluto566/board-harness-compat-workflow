@@ -66,19 +66,20 @@ def export_review_bundle(
     fleet_cover: FleetCoverResultV2 | None = None,
     *,
     diff_report: dict[str, Any] | None = None,
+    include_extras: bool = False,
 ) -> dict[str, Any]:
-    """Atomically write the full V2 engineering review bundle and return audit summary metadata.
+    """Atomically write the V2 engineering review bundle and return audit summary metadata.
 
-    Writes:
-      - candidate.json for independently verified solutions
-      - `compat_matrix.md`
-      - `compat_matrix.csv`
-      - `rework_sop.md`
-      - `rework_sop.html`
-      - `wiring_viewer.html`
-      - `stock_recommendation.md`
-      - `continuity_receipt_template.json`
+    Always writes:
+      - `rework_sop.html` (embeds `<script id="continuity-receipt-template">` for offline export)
+      - `wiring_viewer.html` (self-contained offline HTML/JS SVG viewer)
       - `audit_summary.json` (written last with SHA-256 manifest of all deliverables)
+    Conditionally writes:
+      - `candidate.json` when an independently verified primary solution exists
+      - `diff_report.json` and `diff_report.md` when `diff_report` is supplied
+      - `compat_matrix.md` and `compat_matrix.csv` when `len(cells) > 1 or include_extras`
+      - `stock_recommendation.md` when `fleet_cover is not None or include_extras`
+      - `rework_sop.md` and standalone `continuity_receipt_template.json` when `include_extras=True`
     """
     target_dir = validate_safe_output_dir(out_dir)
     if solve_result.snapshot_id != workspace.snapshot_id or solve_result.order_id != order.order_id:
@@ -90,25 +91,26 @@ def export_review_bundle(
     cells = collect_matrix_cells(workspace, order, solve_result, recheck_proof, matrix_cells)
     primary = solve_result.primary_solution
     # Render all deterministic artifacts in memory before atomic disk commits
-    compat_md = render_compat_matrix_md(workspace, order, solve_result, recheck_proof, cells)
-    compat_csv = render_compat_matrix_csv(workspace, order, solve_result, recheck_proof, cells)
-    sop_md = render_rework_sop_md(workspace, order, solve_result, recheck_proof)
     sop_html = render_rework_sop_html(workspace, order, solve_result, recheck_proof)
     viewer_html = render_wiring_viewer_html(workspace, order, solve_result, recheck_proof, cells)
-    stock_md = render_stock_recommendation_md(workspace, order, solve_result, recheck_proof, cells, fleet_cover)
-    receipt_template = build_continuity_receipt_template(workspace, order, solve_result)
 
-    artifact_payloads: tuple[tuple[str, bytes], ...] = (
-        ("compat_matrix.md", compat_md.encode("utf-8")),
-        ("compat_matrix.csv", compat_csv.encode("utf-8")),
-        ("rework_sop.md", sop_md.encode("utf-8")),
-        ("rework_sop.html", sop_html.encode("utf-8")),
-        ("wiring_viewer.html", viewer_html.encode("utf-8")),
-        ("stock_recommendation.md", stock_md.encode("utf-8")),
-        ("continuity_receipt_template.json", json_bytes(receipt_template, indent=2, sort_keys=False)),
-    )
-
-    payloads = dict(artifact_payloads)
+    payloads: dict[str, bytes] = {
+        "rework_sop.html": sop_html.encode("utf-8"),
+        "wiring_viewer.html": viewer_html.encode("utf-8"),
+    }
+    if len(cells) > 1 or include_extras:
+        compat_md = render_compat_matrix_md(workspace, order, solve_result, recheck_proof, cells)
+        compat_csv = render_compat_matrix_csv(workspace, order, solve_result, recheck_proof, cells)
+        payloads["compat_matrix.md"] = compat_md.encode("utf-8")
+        payloads["compat_matrix.csv"] = compat_csv.encode("utf-8")
+    if fleet_cover is not None or include_extras:
+        stock_md = render_stock_recommendation_md(workspace, order, solve_result, recheck_proof, cells, fleet_cover)
+        payloads["stock_recommendation.md"] = stock_md.encode("utf-8")
+    if include_extras:
+        sop_md = render_rework_sop_md(workspace, order, solve_result, recheck_proof)
+        receipt_template = build_continuity_receipt_template(workspace, order, solve_result)
+        payloads["rework_sop.md"] = sop_md.encode("utf-8")
+        payloads["continuity_receipt_template.json"] = json_bytes(receipt_template, indent=2, sort_keys=False)
     if primary is not None and recheck_proof is not None:
         raw = json_bytes(primary.candidate.to_dict())
         if sha256_bytes(raw) != recheck_proof.candidate_sha256:
