@@ -77,14 +77,14 @@ python -B -m harness review --case cases/case03_unsat.json --json
 | 案例 | 场景 | 结果 |
 | --- | --- | --- |
 | [CyberTrack A1–A4](evidence/boards/cybertrack_a1_a4/CASE.md) | A1–A3 为 5 V，A4 改 4S 电池输入 | 16 格，8×S0、1×S1、3×S3（连接器系列或键位不匹配）、4×PASS |
-| [S3 V015→V016](evidence/boards/s3_v015_v016_pass/CASE.md) | 只改布局/丝印/测试点 | `PASS`，0 改针 |
-| [S3 RC/GNSS 多端口](evidence/boards/s3_rc_gnss_ports/CASE.md) | J5 4P RC UART、J6 8P GNSS | 两个 `PASS` |
+| [S3 V015→V016](evidence/boards/s3_px4_fc_v016_r2/v015_v016_pass/CASE.md) | 只改布局/丝印/测试点 | `PASS`，0 改针 |
+| [S3 RC/GNSS 多端口](evidence/boards/s3_px4_fc_v016_r2/rc_gnss_ports/CASE.md) | J5 4P RC UART、J6 8P GNSS | 两个 `PASS` |
 | [OptoChess UART A/B](evidence/boards/optochess_uart_ab/CASE.md) | 原理图级受控接反测试夹具，PCB 为占位 | `REPIN`，动 2 针 |
 
 | 验证项 | 结果 | 复核入口 |
 | --- | --- | --- |
 | 开源板卡 | 10 套工程、23 块板卡，22 块通过解析与追踪，1 块因原理图与 PCB 网名不一致被拦截 | [真实板卡验证报告](docs/real-board-validation.md) |
-| V2 回归 | **504 项单测**（全新克隆 503 通过、1 项依赖本地归档跳过，0 失败），架构守卫 **5/5** | `python -B -m unittest discover -s tests -q` |
+| V2 回归 | **548 项单测**（实测全通过，含不变量证明与属性测试），架构守卫 **5/5** | `python -B -m unittest discover -s tests -q` |
 | 全链路基准 | 3 个 EDA 案例与 5 个合成场景，**8/8** 独立认证 | `python -B -m harness benchmark` |
 | 针表对照 | **2,304 种组合**的判定、线序与动针数均一致 | [穷举测试](tests/test_solver_eda.py) |
 | 模型发布门禁 | 11 档中 **8 档**通过全部门禁，错误通过和错误改针均为 0 | [评测明细](docs/model-eval-summary.md) |
@@ -105,7 +105,7 @@ python -B -m harness review --case cases/case03_unsat.json --json
 | `harness/` | V2 证据处理、工单、求解与复核、离线报告和 MCP |
 | `fixtures/`、`exports/`、`pintable/` | 样例工程、嘉立创原始导出和独立针表 |
 | `cases/`、`evidence/` | 冻结工单、合成基准和可复查的开源板卡 |
-| `tests/`、`eval/` | 自动回归与冻结工单评测集 |
+| `tests/` | 自动回归与不变量证明测试（原 `eval/` 旧评测集已随架构瘦身清理） |
 
 - [V2 架构与完整命令](docs/v2-architecture.md) · [怎样从导出文件追到线束端子](docs/v2-architecture.md#44-证据链怎么读)
 - [Agent 使用说明](SKILL.md) · [历史里程碑与回放](docs/milestones-and-replay.md)
