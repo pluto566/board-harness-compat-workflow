@@ -14,7 +14,7 @@ from ..io_utils import (
     utc_now_iso,
     write_new_bytes,
 )
-from ..providers import CassetteCache, ExtractionProvider, ReservationLedger, SecretScrubber
+from ..providers import SecretScrubber
 from .audit import AuditReport, audit_draft_v2
 from .clarify import ClarificationChecklist, build_clarification_checklist
 from .dialog_store import (
@@ -40,7 +40,6 @@ from .dialog_store import (
     compute_confirmation_digest,
     render_confirmation_table,
 )
-from .extractor_llm import extract_with_provider
 from .extractor_rule import extract_rules_v2
 from .order_builder import build_work_order_v2
 from .state import apply_operations_to_state, draft_to_state, remember_blockers
@@ -94,11 +93,7 @@ class DialogSessionV2:
         text: str | None,
         patches: tuple[PatchOp, ...] | list[PatchOp],
         extractor: str,
-        provider: ExtractionProvider | None,
         draft_override: dict[str, Any] | None,
-        ledger: ReservationLedger | None,
-        cache: CassetteCache | None,
-        live: bool,
     ) -> tuple[dict[str, Any], WorkOrderV2 | None, ClarificationChecklist, AuditReport | None, dict[str, Any] | None, str]:
         has_text = isinstance(text, str) and bool(text.strip())
         has_patches = bool(patches)
@@ -120,25 +115,12 @@ class DialogSessionV2:
                 provider_receipt = {"source": "saved-draft", "attempted": False}
             elif extractor == "rule":
                 raw_draft = extract_rules_v2([clean_text], workspace)
-            elif extractor == "model":
-                if provider is None:
-                    raise DialogV2Error("extractor='model' 需要传入 provider 实例或 draft_override")
-                raw_draft, resp = extract_with_provider(
-                    [clean_text],
-                    workspace,
-                    provider,
-                    prior_state=base_state if any(v for k, v in base_state.items() if k != "uncertainties") else None,
-                    ledger=ledger,
-                    cache=cache,
-                    live=live,
-                )
-                provider_receipt = resp.receipt
             elif extractor == "structured":
-                raise DialogV2Error("extractor='structured' 不接受自然语言文本，请使用 rule/model 或仅传 patches")
+                raise DialogV2Error("extractor='structured' 不接受自然语言文本，请使用 rule 或仅传 patches")
             else:
                 raise DialogV2Error(f"不支持的 extractor: {extractor!r}")
 
-            audit_report = audit_draft_v2(raw_draft, [clean_text], workspace, rule_comparison=(extractor == "model"))
+            audit_report = audit_draft_v2(raw_draft, [clean_text], workspace)
             state, op_issues = draft_to_state(audit_report.draft, base_state=state)
         else:
             op_issues = []
@@ -176,16 +158,12 @@ class DialogSessionV2:
         text: str | None,
         patches: tuple[PatchOp, ...] | list[PatchOp],
         extractor: str,
-        provider: ExtractionProvider | None,
         draft_override: dict[str, Any] | None,
-        ledger: ReservationLedger | None,
-        cache: CassetteCache | None,
-        live: bool,
     ) -> tuple[Path, dict[str, Any]]:
         state, order, checklist, audit_rep, receipt, input_mode = self._process_turn_inputs(
             order_id=order_id, workspace=workspace, base_state=base_state, prior_turns=prior_turns,
-            text=text, patches=patches, extractor=extractor, provider=provider,
-            draft_override=draft_override, ledger=ledger, cache=cache, live=live,
+            text=text, patches=patches, extractor=extractor,
+            draft_override=draft_override,
         )
         turns = list(prior_turns)
         if isinstance(text, str) and text.strip():
@@ -220,11 +198,7 @@ class DialogSessionV2:
         text: str | None = None,
         patches: tuple[PatchOp, ...] | list[PatchOp] = (),
         extractor: str = "rule",
-        provider: ExtractionProvider | None = None,
         draft_override: dict[str, Any] | None = None,
-        ledger: ReservationLedger | None = None,
-        cache: CassetteCache | None = None,
-        live: bool = False,
     ) -> tuple[Path, dict[str, Any]]:
         order_root = self._validate_order_id(order_id)
         if isinstance(text, str) and self.scrubber.contains_secret(text):
@@ -236,8 +210,7 @@ class DialogSessionV2:
                 order_root=order_root, order_id=order_id, revision_id="r001",
                 parent_revision=None, parent_digest=None, workspace=workspace,
                 base_state=_empty_state(), prior_turns=(), text=text, patches=patches,
-                extractor=extractor, provider=provider, draft_override=draft_override,
-                ledger=ledger, cache=cache, live=live,
+                extractor=extractor, draft_override=draft_override,
             )
 
     def resume(
@@ -249,12 +222,8 @@ class DialogSessionV2:
         text: str | None = None,
         patches: tuple[PatchOp, ...] | list[PatchOp] = (),
         extractor: str | None = None,
-        provider: ExtractionProvider | None = None,
         draft_override: dict[str, Any] | None = None,
         branch_name: str | None = None,
-        ledger: ReservationLedger | None = None,
-        cache: CassetteCache | None = None,
-        live: bool = False,
     ) -> tuple[Path, dict[str, Any]]:
         """Incrementally apply new turn or structured patches onto from_revision without re-extracting old turns."""
         order_root = self._validate_order_id(order_id)
@@ -279,8 +248,8 @@ class DialogSessionV2:
                 order_root=order_root, order_id=order_id, revision_id=rev_id,
                 parent_revision=from_revision, parent_digest=previous["digest"], workspace=workspace,
                 base_state=previous["constraints_state"], prior_turns=previous["turns"],
-                text=text, patches=patches, extractor=eff_extractor, provider=provider,
-                draft_override=draft_override, ledger=ledger, cache=cache, live=live,
+                text=text, patches=patches, extractor=eff_extractor,
+                draft_override=draft_override,
             )
 
     def confirm(

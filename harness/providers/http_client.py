@@ -11,12 +11,10 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from ._wire import (
-    build_cached_response,
     build_chat_wire_body,
     extract_choice_content,
     parse_chat_response,
 )
-from .ledger import CassetteCache, ReservationLedger
 from .types import (
     BudgetPolicy,
     PricingRate,
@@ -156,7 +154,6 @@ class _HttpChatProvider:
         transport: TransportFn | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         scrubber: SecretScrubber | None = None,
-        record_cache_on_live: bool = False,
     ) -> None:
         self.config = config
         self.pricing = pricing
@@ -170,7 +167,6 @@ class _HttpChatProvider:
         )
         self._transport: TransportFn = transport or _stdlib_post
         self._sleep_fn = sleep_fn
-        self._record_cache_on_live = record_cache_on_live
         self._preferred_mode: str | None = None
 
     def _effective_modes(self, request: ProviderRequest) -> tuple[str, ...]:
@@ -187,14 +183,6 @@ class _HttpChatProvider:
 
     def _build_wire_body(self, request: ProviderRequest, mode: str) -> tuple[bytes, dict[str, Any]]:
         return build_chat_wire_body(self.config, request, mode, self._extra_body_params(mode))
-
-    def _policy_identity(self) -> dict[str, Any]:
-        return {
-            "provider": self.config.provider,
-            "model": self.config.model,
-            "endpoint_url": self.endpoint_url,
-            "budget": self.config.budget.to_dict(self.pricing),
-        }
 
     def estimate_reservation(self, request: ProviderRequest) -> dict[str, Any]:
         modes = self._effective_modes(request)
@@ -281,52 +269,79 @@ class _HttpChatProvider:
                 raise ProviderErrorV2("TIMEOUT", "Provider request timed out", record=record, retryable=True, scrubber=self.scrubber) from None
             raise ProviderErrorV2("TRANSPORT_ERROR", f"Provider transport failed ({type(exc).__name__})", record=record, retryable=True, scrubber=self.scrubber) from None
 
-    def extract(
+    def _run_mode_with_retries(
         self,
-        request: ProviderRequest,
         *,
-        ledger: ReservationLedger | None = None,
-        cache: CassetteCache | None = None,
-        live: bool = False,
-    ) -> ProviderResponse:
+        mode: str,
+        reserved_usd: Decimal,
+        quota: list[Any],
+        all_attempts: list[dict[str, Any]],
+        attempt_fn: Callable[[int], tuple[Any, dict[str, Any]]],
+    ) -> Any:
+        policy = self.config.budget
+        delay = policy.retry_backoff_seconds
+        for retry_idx in range(1 + policy.max_retries):
+            if quota[0] + 1 > policy.max_calls:
+                raise ProviderErrorV2(
+                    "CALL_LIMIT",
+                    f"Call limit reached ({quota[0]}/{policy.max_calls} attempts reserved)",
+                    record={"attempted_calls": quota[0], "max_calls": policy.max_calls, "attempt_records": list(all_attempts)},
+                    scrubber=self.scrubber,
+                )
+            projected = quota[1] + reserved_usd
+            if projected > policy.max_usd:
+                raise ProviderErrorV2(
+                    "COST_LIMIT",
+                    f"Projected reservation {projected} USD exceeds configured max_usd {policy.max_usd}",
+                    record={
+                        "prior_reserved_usd": str(quota[1]), "this_reserved_usd": str(reserved_usd),
+                        "projected_reserved_usd": str(projected), "max_usd": str(policy.max_usd),
+                        "attempt_records": list(all_attempts),
+                    },
+                    scrubber=self.scrubber,
+                )
+            quota[0] += 1
+            quota[1] = projected
+            started = utc_now_iso()
+            try:
+                outcome = attempt_fn(quota[0])
+                all_attempts.append({
+                    "call_number": quota[0], "retry_index": retry_idx, "mode": mode,
+                    "reserved_usd": str(reserved_usd), "started_at": started,
+                    "finished_at": utc_now_iso(), "status": "ok",
+                })
+                return outcome
+            except ProviderErrorV2 as exc:
+                all_attempts.append({
+                    "call_number": quota[0], "retry_index": retry_idx, "mode": mode,
+                    "reserved_usd": str(reserved_usd), "started_at": started,
+                    "finished_at": utc_now_iso(), "status": "error",
+                    "error_code": exc.code, "http_status": exc.http_status, "retryable": exc.retryable,
+                })
+                exc.record["attempt_records"] = list(all_attempts)
+                if not exc.retryable or retry_idx >= policy.max_retries:
+                    raise
+                if delay > 0:
+                    self._sleep_fn(delay)
+                    delay *= policy.retry_backoff_multiplier
+        raise RuntimeError("Unreachable retry state")  # pragma: no cover
+
+    def extract(self, request: ProviderRequest) -> ProviderResponse:
         _validate_url(
             self.endpoint_url,
             allow_http=self.config.allow_insecure_http or self._loopback_only,
             loopback_only=self._loopback_only,
             scrubber=self.scrubber,
         )
-        user_content = request.canonical_user_content()
         self.scrubber.assert_no_secrets(request.system_prompt, context="system_prompt")
-        self.scrubber.assert_no_secrets(user_content, context="user_payload")
-
-        modes = self._effective_modes(request)
-        primary_body, _ = self._build_wire_body(request, modes[0])
-        primary_req_sha = sha256_hex(primary_body)
-        cache_key = CassetteCache.build_key(
-            provider=self.config.provider,
-            model=self.config.model,
-            schema_version=request.schema_version,
-            request_sha256=primary_req_sha,
-        )
-
-        if cache is not None:
-            cached = cache.get(
-                cache_key,
-                expected_request_sha256=primary_req_sha,
-                live=live,
-                bypass=request.bypass_cache,
-            )
-            if cached is not None:
-                return build_cached_response(self.config, cached["payload"], cache_key)
-
+        self.scrubber.assert_no_secrets(request.canonical_user_content(), context="user_payload")
         if self._require_api_key and not self.config.api_key:
             raise ProviderErrorV2("CONFIG_REQUIRED", f"{self.config.provider} requires an api_key for network calls", scrubber=self.scrubber)
 
-        active_ledger = ledger if ledger is not None else ReservationLedger(scrubber=self.scrubber)
-        policy_id = self._policy_identity()
+        modes = self._effective_modes(request)
         negotiation_trace: list[dict[str, Any]] = []
         all_attempts: list[dict[str, Any]] = []
-        total_reserved = Decimal("0")
+        quota: list[Any] = [0, Decimal("0")]  # [calls_used, total_reserved_usd]
 
         for idx, mode in enumerate(modes):
             body, params = self._build_wire_body(request, mode)
@@ -340,107 +355,52 @@ class _HttpChatProvider:
             req_sha = sha256_hex(body)
             reserved_usd = self.config.budget.reserve_usd_for_request(len(body), self.pricing)
 
-            def _attempt(call_number: int, reservation: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+            def _attempt(call_number: int) -> tuple[Any, dict[str, Any]]:
                 rec: dict[str, Any] = {
-                    "provider": self.config.provider,
-                    "model_requested": self.config.model,
-                    "structured_mode": mode,
-                    "call_number": call_number,
-                    "attempted": True,
-                    "usage": None,
-                    "usage_status": "missing",
-                    "request_bytes": len(body),
-                    "reserved_usd": str(reserved_usd),
-                    "request_sha256": req_sha,
-                    "request_parameters": params,
-                    "limits": self.config.budget.to_dict(self.pricing),
-                    **request.content_fingerprint(),
-                    "started_at": utc_now_iso(),
+                    "provider": self.config.provider, "model_requested": self.config.model,
+                    "structured_mode": mode, "call_number": call_number, "attempted": True,
+                    "usage": None, "usage_status": "missing", "request_bytes": len(body),
+                    "reserved_usd": str(reserved_usd), "request_sha256": req_sha,
+                    "request_parameters": params, "limits": self.config.budget.to_dict(self.pricing),
+                    **request.content_fingerprint(), "started_at": utc_now_iso(),
                 }
                 raw = self._send_once(body, rec)
                 rec["finished_at"] = utc_now_iso()
-                parsed_tuple = self._parse_response(raw, mode, request, rec)
-                return parsed_tuple, rec
+                return self._parse_response(raw, mode, request, rec), rec
 
             has_fallback = idx + 1 < len(modes)
+            mode_start = len(all_attempts)
             try:
-                (parsed_tuple, rec), mode_attempts = active_ledger.execute_with_retries(
-                    policy=self.config.budget,
-                    policy_identity=policy_id,
-                    reserved_usd=reserved_usd,
-                    request_sha256=req_sha,
-                    mode=mode,
-                    attempt_fn=_attempt,
-                    sleep_fn=self._sleep_fn,
+                parsed_tuple, rec = self._run_mode_with_retries(
+                    mode=mode, reserved_usd=reserved_usd, quota=quota,
+                    all_attempts=all_attempts, attempt_fn=_attempt,
                 )
-                all_attempts.extend(mode_attempts)
-                total_reserved += reserved_usd * len(mode_attempts)
-                negotiation_trace.append({"mode": mode, "status": "ok", "attempts": len(mode_attempts)})
+                negotiation_trace.append({"mode": mode, "status": "ok", "attempts": len(all_attempts) - mode_start})
                 self._preferred_mode = mode
                 parsed, content, model_returned, usage, usage_status, estimated_usd = parsed_tuple
                 rec.update(
-                    negotiation_trace=negotiation_trace,
-                    attempt_records=all_attempts,
-                    total_reserved_usd=str(total_reserved),
+                    negotiation_trace=negotiation_trace, attempt_records=all_attempts,
+                    total_reserved_usd=str(quota[1]),
                     estimated_usd=None if estimated_usd is None else str(estimated_usd),
-                    from_cache=False,
-                    cache_key=cache_key,
+                    from_cache=False, cache_key=None,
                 )
-                clean_receipt = self.scrubber.scrub_data(rec)
-                if cache is not None and ((not live and not request.bypass_cache) or self._record_cache_on_live):
-                    cache.put(
-                        cache_key,
-                        provider=self.config.provider,
-                        model=self.config.model,
-                        schema_version=request.schema_version,
-                        request_sha256=primary_req_sha,
-                        payload={
-                            "model_returned": model_returned,
-                            "structured_mode_used": mode,
-                            "parsed_json": parsed,
-                            "raw_content": content,
-                            "usage": usage,
-                            "usage_status": usage_status,
-                            "estimated_usd": None if estimated_usd is None else str(estimated_usd),
-                            "receipt": clean_receipt,
-                        },
-                        scrubber=self.scrubber,
-                    )
                 return ProviderResponse(
-                    provider=self.config.provider,
-                    model_requested=self.config.model,
-                    model_returned=model_returned,
-                    structured_mode_used=mode,
-                    parsed_json=parsed,
-                    raw_content=content,
-                    usage=usage,
-                    usage_status=usage_status,
-                    estimated_usd=estimated_usd,
-                    reserved_usd=total_reserved,
-                    from_cache=False,
-                    cache_key=cache_key,
-                    attempts=len(all_attempts),
-                    receipt=clean_receipt,
+                    provider=self.config.provider, model_requested=self.config.model,
+                    model_returned=model_returned, structured_mode_used=mode,
+                    parsed_json=parsed, raw_content=content, usage=usage,
+                    usage_status=usage_status, estimated_usd=estimated_usd,
+                    reserved_usd=quota[1], from_cache=False, cache_key=None,
+                    attempts=len(all_attempts), receipt=self.scrubber.scrub_data(rec),
                 )
             except ProviderErrorV2 as exc:
-                mode_attempts = exc.record.get("attempt_records", [])
-                all_attempts.extend(mode_attempts)
-                total_reserved += reserved_usd * len(mode_attempts)
                 can_degrade = has_fallback and (
                     (mode in ("json_schema", "tool_calling") and exc.code == "HTTP_BAD_REQUEST" and exc.http_status in (400, 404, 422))
                     or (mode == "tool_calling" and exc.code in ("TOOL_CALL_MISSING", "TOOL_CALL_MISMATCH"))
                 )
                 if can_degrade:
-                    negotiation_trace.append({
-                        "mode": mode,
-                        "status": "fallback",
-                        "error_code": exc.code,
-                        "http_status": exc.http_status,
-                    })
+                    negotiation_trace.append({"mode": mode, "status": "fallback", "error_code": exc.code, "http_status": exc.http_status})
                     continue
                 negotiation_trace.append({"mode": mode, "status": "failed", "error_code": exc.code})
-                exc.record["negotiation_trace"] = negotiation_trace
-                exc.record["attempt_records"] = all_attempts
-                exc.record["total_reserved_usd"] = str(total_reserved)
+                exc.record.update(negotiation_trace=negotiation_trace, attempt_records=all_attempts, total_reserved_usd=str(quota[1]))
                 raise
         raise RuntimeError("No structured output modes configured")  # pragma: no cover

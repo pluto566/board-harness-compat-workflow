@@ -10,7 +10,6 @@ from typing import Any
 from ..contracts import WorkspaceEvidenceV2
 from ..io_utils import IssueV2
 from .end_resolver import build_target_specs_from_extracted, resolve_draft_end_context
-from .extractor_llm import build_extraction_system_prompt, extract_with_provider
 from .extractor_rule import _FILLER_PAT, extract_rules_v2
 from .grounding import mismatched_claims
 from .lexical_guard import (
@@ -423,8 +422,6 @@ __all__ = [
     "AuditReport",
     "apply_operations_to_state",
     "audit_draft_v2",
-    "build_extraction_system_prompt",
     "draft_to_state",
     "extract_rules_v2",
-    "extract_with_provider",
 ]

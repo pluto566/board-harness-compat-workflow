@@ -9,7 +9,6 @@ from .types import (
     ProviderConfig,
     ProviderErrorV2,
     ProviderRequest,
-    ProviderResponse,
     SecretScrubber,
     canonical_json_bytes,
     strict_json_loads,
@@ -146,23 +145,3 @@ def parse_chat_response(
         raise ProviderErrorV2("INVALID_DRAFT", f"Model draft JSON is invalid: {exc}", record=record, scrubber=scrubber) from None
     record["response_raw"] = content
     return parsed, content, model_returned, usage, usage_status, estimated_usd
-
-
-def build_cached_response(config: ProviderConfig, payload: dict[str, Any], cache_key: str) -> ProviderResponse:
-    est = payload.get("estimated_usd")
-    return ProviderResponse(
-        provider=config.provider,
-        model_requested=config.model,
-        model_returned=payload.get("model_returned"),
-        structured_mode_used=payload["structured_mode_used"],
-        parsed_json=payload["parsed_json"],
-        raw_content=payload["raw_content"],
-        usage=payload.get("usage"),
-        usage_status=payload.get("usage_status", "missing"),
-        estimated_usd=None if est is None else Decimal(est),
-        reserved_usd=Decimal("0"),
-        from_cache=True,
-        cache_key=cache_key,
-        attempts=0,
-        receipt={**payload.get("receipt", {}), "from_cache": True, "cache_key": cache_key},
-    )

@@ -51,7 +51,6 @@ class DeepSeekProvider(_HttpChatProvider):
         transport: TransportFn | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         scrubber: SecretScrubber | None = None,
-        record_cache_on_live: bool = False,
     ) -> None:
         table = dict(DEEPSEEK_PRICING_TABLE)
         if pricing_table:
@@ -81,7 +80,6 @@ class DeepSeekProvider(_HttpChatProvider):
             transport=transport,
             sleep_fn=sleep_fn,
             scrubber=scrubber,
-            record_cache_on_live=record_cache_on_live,
         )
 
     def _extra_body_params(self, mode: str) -> dict[str, Any]:

@@ -31,7 +31,6 @@ class OpenAICompatProvider(_HttpChatProvider):
         transport: TransportFn | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         scrubber: SecretScrubber | None = None,
-        record_cache_on_live: bool = False,
     ) -> None:
         pricing = config.pricing
         if pricing is None and pricing_table is not None:
@@ -53,7 +52,6 @@ class OpenAICompatProvider(_HttpChatProvider):
             transport=transport,
             sleep_fn=sleep_fn,
             scrubber=scrubber,
-            record_cache_on_live=record_cache_on_live,
         )
 
 
@@ -70,7 +68,6 @@ class LocalLLMProvider(OpenAICompatProvider):
         transport: TransportFn | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         scrubber: SecretScrubber | None = None,
-        record_cache_on_live: bool = False,
     ) -> None:
         endpoint = config.base_url or LOCAL_DEFAULT_URL
         pricing = config.pricing or PricingRate.zero(source="local")
@@ -91,5 +88,4 @@ class LocalLLMProvider(OpenAICompatProvider):
             transport=transport,
             sleep_fn=sleep_fn,
             scrubber=scrubber,
-            record_cache_on_live=record_cache_on_live,
         )

@@ -8,16 +8,15 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 
 from cases.benchmarks.verified_eda import load_eda_case, load_eda_workspace
 from harness.cli.common import solve_and_recheck
 from harness.contracts import CostModel
 from harness.mcp_tools import dispatch_tool
 from harness.order_flow import (
-    DialogSessionV2, EvalCaseV2, EvalSuiteV2, PatchOp, WhatIfScenario, audit_draft_v2,
-    build_work_order_v2, draft_to_state, evaluate_suite_v2, explain_with_llm,
-    extract_rules_v2, render_confirmation_table, render_engineering_summary,
+    DialogSessionV2, PatchOp, WhatIfScenario, audit_draft_v2,
+    build_work_order_v2, extract_rules_v2, render_confirmation_table,
+    render_engineering_summary,
 )
 from tests.test_u2_diff_epro2 import _run_cli_inproc
 
@@ -221,42 +220,6 @@ class OrderIntegrity(unittest.TestCase):
         reply, err = dispatch_tool("fleet_cover", dict(order_text="用 H01 接 B1。禁止改针。", pairs=["mainA:subB0"]))
         self.assertTrue(err)
         self.assertIn("必选", reply["error"])
-
-    def test_omitted_solver_never_scores_pass(self):
-        text = "用 H01 接 B1。禁止改针。"
-        state = draft_to_state(extract_rules_v2([text], self.ws))[0]
-        case = EvalCaseV2("no-solver", "group", (text,), {}, expected_state=state)
-        suite = EvalSuiteV2("score", self.ws, (case,))
-        report = evaluate_suite_v2(suite)
-        self.assertIsNone(report.cases[0].expected_verdict)
-        self.assertIsNone(report.cases[0].rule.verdict)
-        self.assertIsNone(report.cases[0].rule.result_exact)
-        self.assertEqual(report.summary["rule"]["exact_results"]["denominator"], 0)
-        solved = evaluate_suite_v2(suite, solve_fn=solve_and_recheck)
-        self.assertEqual(solved.cases[0].rule.verdict, "UNSAT")
-        self.assertTrue(solved.cases[0].rule.result_exact)
-
-    def test_normalized_comparison_covers_process_limits(self):
-        text = "用 H01 接 B1。只动 B 端。B 端最多移动 3 个端子。"
-        state = draft_to_state(extract_rules_v2([text], self.ws))[0]
-        state["max_moved_by_end"][0]["limit"] = 4
-        case = EvalCaseV2("limit", "group", (text,), {}, expected_state=state)
-        report = evaluate_suite_v2(EvalSuiteV2("score", self.ws, (case,)), solve_fn=solve_and_recheck)
-        self.assertFalse(report.cases[0].rule.normalized_constraints_exact)
-        self.assertFalse(report.cases[0].rule.result_exact)
-
-    def test_explanation_prose_cannot_contradict_structured_references(self):
-        ws, order, _ = load_eda_case("cases/case02_repin.json")
-        result, proof = solve_and_recheck(ws, order)
-        payload = dict(summary="原线束直接复用，无需改针。", key_points=[],
-                       referenced_verdict="REPIN", referenced_moved_terminals=2,
-                       referenced_cavities=[], referenced_conductors=[])
-        provider = SimpleNamespace(extract=lambda *args, **kwargs: SimpleNamespace(parsed_json=payload))
-        note = explain_with_llm(ws, order, result, provider, recheck_proof=proof)
-        self.assertFalse(note.verified)
-        self.assertEqual(note.mode, "deterministic_fallback")
-        self.assertNotIn("原线束直接复用", note.text)
-        self.assertIn("H01-W2", note.text)
 
     def test_unsat_summary_distinguishes_proof_scope(self):
         ws, order, _ = load_eda_case("cases/case03_unsat.json")

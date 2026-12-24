@@ -23,7 +23,6 @@ from harness.providers import (
     ProviderConfig,
     ProviderErrorV2,
     ProviderRequest,
-    ReservationLedger,
     SecretScrubber,
     create_provider,
     list_providers,
@@ -122,16 +121,14 @@ class ProviderAdapterTests(ProviderFixture, unittest.TestCase):
         provider = create_provider(cfg, transport=transport)
         self.assertIsInstance(provider, DeepSeekProvider)
         self.assertIsInstance(provider, ExtractionProvider)
-        ledger = ReservationLedger(self.root / "ledger")
 
-        resp = provider.extract(make_request(with_schema=False), ledger=ledger)
+        resp = provider.extract(make_request(with_schema=False))
         self.assertEqual(resp.parsed_json, SAMPLE_DRAFT)
         self.assertEqual(resp.structured_mode_used, "json_object")
         self.assertEqual(resp.attempts, 1)
         self.assertFalse(resp.from_cache)
         self.assertIsNotNone(resp.estimated_usd)
         self.assertLessEqual(resp.estimated_usd, resp.reserved_usd)
-        self.assertTrue((self.root / "ledger/000000001.json").is_file())
 
         url, payload, headers = seen[0]
         self.assertEqual(url, DEEPSEEK_DEFAULT_URL)
@@ -188,9 +185,8 @@ class ProviderAdapterTests(ProviderFixture, unittest.TestCase):
         )
         provider = create_provider(cfg, pricing_table=pricing_path, transport=transport)
         self.assertIsInstance(provider, OpenAICompatProvider)
-        ledger = ReservationLedger(self.root / "negotiation-ledger")
 
-        resp = provider.extract(make_request(with_schema=True), ledger=ledger)
+        resp = provider.extract(make_request(with_schema=True))
         self.assertEqual(resp.structured_mode_used, "json_object")
         self.assertEqual(resp.attempts, 3)
         self.assertEqual(resp.parsed_json, SAMPLE_DRAFT)
@@ -202,17 +198,16 @@ class ProviderAdapterTests(ProviderFixture, unittest.TestCase):
         self.assertEqual(seen_payloads[1]["tool_choice"]["function"]["name"], "order_draft_v2")
         self.assertEqual(seen_payloads[2]["response_format"], {"type": "json_object"})
         self.assertIn("JSON Schema:", seen_payloads[2]["messages"][0]["content"])
-        # Every negotiation attempt was atomically reserved before transport.
-        self.assertEqual(ledger.summary()["attempt_count"], 3)
+        self.assertEqual(len(resp.receipt["attempt_records"]), 3)
         trace = resp.receipt["negotiation_trace"]
         self.assertEqual([t["mode"] for t in trace], ["json_schema", "tool_calling", "json_object"])
         self.assertEqual([t["status"] for t in trace], ["fallback", "fallback", "ok"])
 
         # Subsequent call reuses discovered working mode in 1 attempt (no redundant 400 probes).
-        resp2 = provider.extract(make_request(with_schema=True), ledger=ledger)
+        resp2 = provider.extract(make_request(with_schema=True))
         self.assertEqual(resp2.structured_mode_used, "json_object")
         self.assertEqual(resp2.attempts, 1)
-        self.assertEqual(ledger.summary()["attempt_count"], 4)
+        self.assertEqual(len(resp2.receipt["attempt_records"]), 1)
 
     def test_openai_compat_tool_calling_tier_succeeds_after_json_schema_400(self) -> None:
         calls = 0
@@ -361,18 +356,6 @@ class ProviderAdapterTests(ProviderFixture, unittest.TestCase):
         with self.assertRaises(ProviderErrorV2) as unknown:
             create_provider("unregistered-vendor", model="m1")
         self.assertEqual(unknown.exception.code, "UNKNOWN_PROVIDER")
-
-        # Ledger policy lock rejects mid-run budget tampering and sequence gaps.
-        ledger = ReservationLedger(self.root / "lock-ledger")
-        p1 = BudgetPolicy(max_calls=3, max_usd=Decimal("0.10"))
-        ledger.reserve(policy=p1, policy_identity={"m": "a"}, reserved_usd=Decimal("0.01"), request_sha256="a" * 64, mode="json_object")
-        with self.assertRaises(ProviderErrorV2) as changed:
-            ledger.reserve(policy=p1, policy_identity={"m": "b"}, reserved_usd=Decimal("0.01"), request_sha256="b" * 64, mode="json_object")
-        self.assertEqual(changed.exception.code, "CONFIG_CHANGED")
-        (self.root / "lock-ledger/000000003.json").write_text("{}", encoding="utf-8")
-        with self.assertRaises(ProviderErrorV2) as gap:
-            ledger.summary()
-        self.assertEqual(gap.exception.code, "LEDGER_CORRUPT")
 
 
 if __name__ == "__main__":

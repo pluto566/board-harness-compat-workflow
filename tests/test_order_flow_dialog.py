@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import json
 import unittest
-from decimal import Decimal
-
 from unittest.mock import patch
 
 from harness.order_flow import (
@@ -18,7 +15,6 @@ from harness.order_flow import (
     extract_rules_v2,
     render_confirmation_table,
 )
-from harness.providers import BudgetPolicy, OpenAICompatProvider, PricingRate, ProviderConfig
 
 from tests._order_flow_fixtures import OrderFlowFixture, _mock_m1_solver
 
@@ -27,37 +23,12 @@ class OrderFlowDialogTests(OrderFlowFixture, unittest.TestCase):
 
     def test_stateful_dialog_patch_ops_no_reextract_branching_whatif_and_replay(self) -> None:
         session = DialogSessionV2(self.root / "orders")
-        # Turn 1 via mock model provider: incomplete (missing inventory + unframed visual lock + locked B2).
+        # Turn 1 via saved draft_override: incomplete (missing inventory + unframed visual lock + locked B2).
         t1_text = "只接子板 B1。只准动 B 端。最多移动 1 个端子。锁住 B 端最左孔。"
         t1_draft = extract_rules_v2([t1_text], self.eda_ws)
-        provider_calls = 0
-
-        def counting_transport(url, body, headers, timeout, max_bytes):
-            nonlocal provider_calls
-            provider_calls += 1
-            return json.dumps({
-                "id": "resp-t1",
-                "object": "chat.completion",
-                "created": 1796428800,
-                "model": "mock-llm",
-                "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": json.dumps(t1_draft, ensure_ascii=False)}}],
-                "usage": {"prompt_tokens": 180, "completion_tokens": 90, "total_tokens": 270},
-            }, ensure_ascii=False).encode("utf-8")
-
-        provider = OpenAICompatProvider(
-            ProviderConfig(
-                provider="openai-compat",
-                model="mock-llm",
-                base_url="https://mock.compat.local/v1/chat/completions",
-                api_key="mock-key",
-                pricing=PricingRate(Decimal("0.20"), Decimal("0.80")),
-                budget=BudgetPolicy(max_calls=5, max_usd=Decimal("0.50")),
-            ),
-            transport=counting_transport,
-        )
-        p1, r1 = session.start("ORD-V2", self.eda_ws, text=t1_text, extractor="model", provider=provider)
+        p1, r1 = session.start("ORD-V2", self.eda_ws, text=t1_text, draft_override=t1_draft)
         self.assertEqual(r1["revision_id"], "r001")
-        self.assertEqual(provider_calls, 1)
+        self.assertEqual(r1["provider_receipt"], {"source": "saved-draft", "attempted": False})
         self.assertEqual(set(r1["checklist"]["question_codes"]), {"UNKNOWN_INVENTORY", "VIEW_UNRESOLVED"})
 
         # Turn 2: switch to structured PatchOps (set stock, resolve visual lock, relax max_moved) -> NO re-extraction of Turn 1!
@@ -72,7 +43,7 @@ class OrderFlowDialogTests(OrderFlowFixture, unittest.TestCase):
             ],
             extractor="structured",
         )
-        self.assertEqual(provider_calls, 1, "Structured resume must NOT re-invoke LLM on prior turns")
+        self.assertIsNone(r2["provider_receipt"], "Structured resume must NOT re-extract prior turns")
         self.assertEqual(r2["revision_id"], "r002")
         self.assertIsNotNone(r2["confirmation_digest"])
         table_md = render_confirmation_table(r2, self.eda_ws)

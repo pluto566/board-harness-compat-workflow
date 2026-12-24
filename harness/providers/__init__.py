@@ -1,8 +1,7 @@
-"""Pluggable LLM provider adapters, exact budget gating, and replay caching for V2."""
+"""Pluggable LLM provider adapters with bounded in-memory retries and quota gating."""
 
 from .deepseek import DEEPSEEK_DEFAULT_URL, DEEPSEEK_PRICING_TABLE, DeepSeekProvider
 from .http_client import LOOPBACK_HOSTS
-from .ledger import CassetteCache, ReservationLedger
 from .openai_compat import LocalLLMProvider, OpenAICompatProvider
 from .registry import (
     create_provider,
@@ -28,7 +27,6 @@ from .types import (
 
 __all__ = [
     "BudgetPolicy",
-    "CassetteCache",
     "DEEPSEEK_DEFAULT_URL",
     "DEEPSEEK_PRICING_TABLE",
     "DeepSeekProvider",
@@ -41,7 +39,6 @@ __all__ = [
     "ProviderErrorV2",
     "ProviderRequest",
     "ProviderResponse",
-    "ReservationLedger",
     "SecretScrubber",
     "canonical_json_bytes",
     "create_provider",

@@ -6,7 +6,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, Iterable, Literal, Protocol, runtime_checkable
+from typing import Any, Iterable, Literal, Protocol, runtime_checkable
 
 from ..io_utils import (
     ConfirmationRequiredV2,
@@ -16,9 +16,6 @@ from ..io_utils import (
     strict_json_object,
     utc_now_iso,
 )
-
-if TYPE_CHECKING:
-    from .ledger import CassetteCache, ReservationLedger
 
 TOKENS_PER_MILLION = Decimal(1_000_000)
 OUTPUT_TOKEN_CEILING = 393_216
@@ -380,13 +377,6 @@ class ExtractionProvider(Protocol):
         """Compute request size and conservative cost reservation without network or key."""
         ...
 
-    def extract(
-        self,
-        request: ProviderRequest,
-        *,
-        ledger: ReservationLedger | None = None,
-        cache: CassetteCache | None = None,
-        live: bool = False,
-    ) -> ProviderResponse:
-        """Execute a bounded extraction call or serve a verified cassette replay."""
+    def extract(self, request: ProviderRequest) -> ProviderResponse:
+        """Execute a bounded extraction call with in-memory quota enforcement."""
         ...
