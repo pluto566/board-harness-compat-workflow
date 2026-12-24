@@ -15,8 +15,8 @@ from .base import (
     ParsedComponent,
     ParsedPin,
     build_board_artifact,
+    input_bytes,
 )
-from .inputs import input_bytes
 from .kicad_pcb import KiCadPcbFootprint, parse_kicad_pcb
 
 

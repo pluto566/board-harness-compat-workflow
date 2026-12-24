@@ -17,7 +17,7 @@ from ..contracts import (
     ConnectorSpec,
     to_plain_data,
 )
-from ..io_utils import ConfirmationRequiredV2, manifest_id
+from ..io_utils import ConfirmationRequiredV2, ReadOnceStore, manifest_id, require
 from .parsers import (
     PROTEL_MEMBER_RE,
     _GND_NET_RE,
@@ -34,6 +34,14 @@ CONNECTOR_DESIGNATOR_RE = re.compile(
     r"^(?:(?:J|CN|CON|P|X|HDR)\d+[A-Z0-9_]*|(?:J|CN|CON|HDR)_[A-Z0-9_]+)$",
     re.IGNORECASE,
 )
+
+
+def input_bytes(path: Path, store: ReadOnceStore | None, description: str) -> bytes:
+    """Read adapter inputs from the same bytes used for the workspace snapshot."""
+    if store is not None:
+        return store.get_bytes(path.relative_to(store.root).as_posix())
+    require(path.is_file(), "MISSING_EVIDENCE", str(path), f"缺少 {description}")
+    return path.read_bytes()
 _XTAL_HINT_RE = re.compile(r"(?:CRYSTAL|XTAL|OSC|RESONATOR|\d+(?:\.\d+)?\s*[KM]HZ)", re.IGNORECASE)
 _ALT_CONN_DES_RE = re.compile(r"^(?:JP|FPC|FFC)\d+[A-Z0-9_]*$", re.IGNORECASE)
 _ALT_CONN_HINT_RE = re.compile(r"(?:CON|HDR|USB|KF\d|DC5|FPC|FFC|JST|MOLEX|WAFER|IPEX|HEADER)", re.IGNORECASE)
@@ -392,6 +400,7 @@ __all__ = [
     "build_board_artifact",
     "discover_connectors",
     "infer_electrical_attr",
+    "input_bytes",
     "parse_protel2_netlist",
     "parse_role_table",
 ]

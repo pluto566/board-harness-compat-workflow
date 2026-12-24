@@ -22,9 +22,9 @@ from .base import (
     ParsedComponent,
     ParsedPin,
     build_board_artifact,
+    input_bytes,
     parse_protel2_netlist,
 )
-from .inputs import input_bytes
 from .jlceda_v2_helpers import (
     _footprint_name,
     _layer_name,

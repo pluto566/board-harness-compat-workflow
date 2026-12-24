@@ -59,7 +59,13 @@ def validate_safe_output_dir(out_dir: Path | str) -> Path:
         for name in PROTECTED_DIR_NAMES:
             protected = (REPO_ROOT / name).resolve()
             if target == protected or target.is_relative_to(protected):
-                raise ConfirmationRequiredV2("PROTECTED_OUTPUT_DIR", raw_str, f"写保护拦截：禁止将输出写入受保护/冻结目录 {name}/ ({raw_str})")
+                exc = ConfirmationRequiredV2(
+                    "PROTECTED_OUTPUT_DIR",
+                    raw_str,
+                    f"写保护拦截：禁止将输出写入受保护/冻结目录 {name}/ ({raw_str})",
+                )
+                exc.protected_dir = name  # type: ignore[attr-defined]
+                raise exc
     primary = candidates[0]
     if primary.exists() and not primary.is_dir():
         raise ConfirmationRequiredV2("INVALID_OUT_DIR", raw_str, f"out_dir 已存在且不是目录: {raw_str}")

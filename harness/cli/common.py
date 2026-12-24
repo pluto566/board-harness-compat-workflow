@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from ..contracts import (
+    FleetCoverResultV2,
     MatrixCellV2,
     RecheckProofV2,
     SolveResultV2,
@@ -308,3 +309,44 @@ def _compute_order_matrix_cells(
         )
         cells.extend(other_cells)
     return tuple(cells)
+
+
+def generate_review_bundle(
+    out_dir: Path,
+    workspace: WorkspaceEvidenceV2,
+    order: WorkOrderV2,
+    solve_result: SolveResultV2,
+    recheck_proof: RecheckProofV2,
+    *,
+    with_fleet: bool = False,
+    avoid_s0_mismating: bool = False,
+) -> dict[str, Any]:
+    """Compute matrix and optional fleet cover, then atomically export a review bundle."""
+    from ..reporting.bundle import export_review_bundle
+    from .cmd_matrix import scoped_fleet_cover
+
+    matrix_cells = _compute_order_matrix_cells(workspace, order, solve_result)
+    fleet_cover: FleetCoverResultV2 | None = None
+    active_hid = solve_result.primary_solution.harness_id if solve_result.primary_solution else (
+        order.candidate_harnesses[0] if order.candidate_harnesses else None
+    )
+    active_h = workspace.inventory_map().get(active_hid) if active_hid else None
+    is_y_branch = active_h is not None and len(active_h.ends) > 2
+    if with_fleet or (not is_y_branch and (len(order.targets) >= 3 or len(workspace.inventory) >= 3)):
+        if order.targets:
+            fleet_cover, _, _ = scoped_fleet_cover(
+                workspace,
+                order,
+                raw_pairs=None,
+                harnesses=order.candidate_harnesses or None,
+                avoid_s0_mismating=avoid_s0_mismating,
+            )
+    return export_review_bundle(
+        out_dir,
+        workspace,
+        order,
+        solve_result,
+        recheck_proof,
+        matrix_cells=matrix_cells,
+        fleet_cover=fleet_cover,
+    )

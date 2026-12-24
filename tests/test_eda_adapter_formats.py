@@ -14,8 +14,8 @@ from harness import (
 from harness.adapters import (
     JlcedaV2Adapter,
     KiCadNetAdapter,
-    ProtelBomAdapter,
     TableOnlyAdapter,
+    parse_protel2_netlist,
     parse_sexpr,
 )
 from harness.catalog import ConnectorCatalog
@@ -208,7 +208,7 @@ class MultiSourceAdapterTests(unittest.TestCase):
         self.assertEqual(j1.pin_by_cavity("2").device_pins, ("U1.12",))  # type: ignore[union-attr]
         self.assertEqual(j1.pin_by_cavity("3").electrical.protocol, "NC")  # type: ignore[union-attr]
 
-    def test_protel_bom_and_table_only_adapters(self) -> None:
+    def test_protel2_netlist_parser_and_table_only_adapter(self) -> None:
         protel_text = "\n".join([
             "PROTEL NETLIST 2.0",
             "[", "DESIGNATOR", "J_IO1", "FOOTPRINT", "MF_2X2", "PARTTYPE", "CONN", "*", "]",
@@ -218,25 +218,13 @@ class MultiSourceAdapterTests(unittest.TestCase):
             "(", "CAN_L", "J_IO1-3 J_IO1-3 Passive", "U2-6 Bidir", ")",
             "(", "GND", "J_IO1-4 J_IO1-4 Passive", "U2-GND Power", ")",
         ]) + "\n"
-        net_file = self.root / "altium.net"
-        net_file.write_text(protel_text, encoding="utf-8")
-        bom_file = self.root / "bom.csv"
-        bom_file.write_text(
-            "Designator,MPN,Footprint,Value,Populate\n"
-            "J_IO1,43045-0400,Molex_MicroFit3_2x2,MicroFit 2x2,Yes\n"
-            "U2,TJA1051,SOIC8,CAN,Yes\n",
-            encoding="utf-8",
-        )
-        art = ProtelBomAdapter().load_board(
-            net_file,
-            board_id="alt_board",
-            catalog=self.catalog,
-            bom_path=bom_file,
-            trace_fn=trace_pin_for_artifact,
-        )
-        self.assertEqual(art.source_adapter, "protel-bom")
-        self.assertEqual(art.get_connector("J_IO1").part_number, "43045-0400")
-        self.assertEqual(art.get_connector("J_IO1").pin_by_cavity("1").electrical.voltage_nom_mv, 24000)  # type: ignore[union-attr]
+        comp_props, net_by_pin, nets = parse_protel2_netlist(protel_text.encode("utf-8"), "altium.net")
+        self.assertEqual(comp_props["J_IO1"]["FOOTPRINT"], "MF_2X2")
+        self.assertEqual(comp_props["U2"]["PARTTYPE"], "CAN_XCVR")
+        self.assertEqual(net_by_pin[("J_IO1", "1")], "24V")
+        self.assertEqual(net_by_pin[("U2", "7")], "CAN_H")
+        self.assertIn(("J_IO1", "4"), nets["GND"])
+        self.assertIn(("U2", "GND"), nets["GND"])
 
         # Table-only adapter MUST enforce evidence_tier='table_only'
         tbl_csv = self.root / "pinout.csv"

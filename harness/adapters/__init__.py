@@ -11,18 +11,17 @@ from .base import (
     build_board_artifact,
     discover_connectors,
     infer_electrical_attr,
+    input_bytes,
     parse_protel2_netlist,
     parse_role_table,
 )
 from .jlceda_v2 import JlcedaV2Adapter
 from .kicad import KiCadNetAdapter, parse_sexpr
-from .protel_bom import ProtelBomAdapter
 from .table_only import TableOnlyAdapter
 
 ADAPTER_REGISTRY: dict[str, SourceAdapter] = {
     "jlceda-v2": JlcedaV2Adapter(),
     "kicad": KiCadNetAdapter(),
-    "protel-bom": ProtelBomAdapter(),
     "table-only": TableOnlyAdapter(),
 }
 
@@ -43,13 +42,13 @@ __all__ = [
     "ParsedBoardGraph",
     "ParsedComponent",
     "ParsedPin",
-    "ProtelBomAdapter",
     "SourceAdapter",
     "TableOnlyAdapter",
     "build_board_artifact",
     "discover_connectors",
     "get_adapter",
     "infer_electrical_attr",
+    "input_bytes",
     "parse_protel2_netlist",
     "parse_role_table",
     "parse_sexpr",

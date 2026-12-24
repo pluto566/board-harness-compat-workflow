@@ -9,7 +9,7 @@ from typing import Any
 
 from ..catalog.geometry import mm_to_um, rotate_point_um
 from ..io_utils import ConfirmationRequiredV2, ReadOnceStore, require, sha256_bytes
-from .inputs import input_bytes
+from .base import input_bytes
 
 
 @dataclass(frozen=True)

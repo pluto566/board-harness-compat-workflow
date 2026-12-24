@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import csv
 import io
-import json
 import os
 import re
 import shlex
@@ -18,13 +17,13 @@ from ..evidence import init_workspace_scaffold, load_workspace_manifest, parse_b
 from ..evidence.role_checks import _is_row_pending
 from ..evidence.role_confirm import confirm_board_roles
 from ..evidence.role_confirm_io import load_confirmations_file, validate_confirmation_binding
-from ..evidence.role_inherit import ROLE_CSV_COLUMNS, apply_role_inheritance, roles_csv_text
+from ..evidence.role_inherit import apply_role_inheritance, roles_csv_text
+from ..evidence.scaffold import write_roles_editor_html
 from ..io_utils import (
     ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json, directory_lock, manifest_id,
     strict_json_object,
 )
 from ..reporting import export_review_bundle
-from ..reporting.roles_editor_html import render_roles_editor_html
 from ..solver import diff_board_revisions, finalize_board_diff_report
 from .common import EXIT_ERROR, EXIT_NEEDS_CONFIRMATION, VERDICT_EXIT_CODES, _compute_order_matrix_cells, _emit_error, _emit_json, solve_and_recheck
 from .quickstart_sources import prepare_board_source
@@ -178,41 +177,6 @@ def _format_inheritance_lines(report: dict[str, Any] | None) -> list[str]:
     return lines
 
 
-_ROLES_EDITOR_DATA_RE = re.compile(
-    r'<script type="application/json" id="roles-editor-data">(.*?)</script>', re.S,
-)
-
-
-def _refresh_roles_editor_html(ws_manifest: Path) -> None:
-    """Re-render the editor after inheritance while preserving inference/evidence fields."""
-    ws_dir = ws_manifest.parent
-    html_path = ws_dir / "roles_editor.html"
-    payload: dict[str, Any] | None = None
-    if html_path.is_file():
-        match = _ROLES_EDITOR_DATA_RE.search(html_path.read_text(encoding="utf-8"))
-        if match:
-            try:
-                loaded = json.loads(match.group(1))
-                payload = loaded if isinstance(loaded, dict) else None
-            except json.JSONDecodeError:
-                payload = None
-    if payload is not None and isinstance(payload.get("boards"), list):
-        for board in payload["boards"]:
-            if not isinstance(board, dict) or not board.get("board_id"):
-                continue
-            try:
-                csv_rows = _load_roles_rows(_roles_csv_path(ws_manifest, str(board["board_id"])))
-            except ConfirmationRequiredV2:
-                continue
-            by_pin = {(row.get("connector_ref", ""), row.get("cavity", "")): row for row in csv_rows}
-            for row in board.get("rows") or []:
-                csv_row = by_pin.get((row.get("connector_ref", ""), row.get("cavity", "")))
-                if csv_row is not None:
-                    for column in ROLE_CSV_COLUMNS:
-                        row[column] = csv_row.get(column, "")
-    atomic_write_bytes(html_path, render_roles_editor_html(payload if payload is not None else ws_dir).encode("utf-8"))
-
-
 def _audit_workspace_roles(ws_manifest: Path) -> tuple[list[dict[str, Any]], int]:
     ws_doc = strict_json_object(ws_manifest.read_bytes(), str(ws_manifest))
     ws_dir = ws_manifest.parent
@@ -292,7 +256,7 @@ def _prepare_diff_workspace(
             workspace_id=workspace_id,
         )
     if not (ws_dir / "roles_editor.html").is_file():
-        _refresh_roles_editor_html(ws_manifest)
+        write_roles_editor_html(ws_manifest)
     return ws_manifest, None
 
 
@@ -333,16 +297,16 @@ def _run_diff_epro2(args: argparse.Namespace, out_root: Path) -> int:
         confirm_board_roles(confirmations=items, extra_args=metadata, workspace_path=ws_manifest)
 
     inheritance_report = None
+    assist_llm_note = str((init_summary or {}).get("assist_llm_note") or "")
     if args.inherit_old_roles:
         inheritance_report = _apply_old_roles_inheritance(
             ws_manifest, old_board_id=old_id, new_board_id=new_id,
             confirmed_csv=Path(args.inherit_old_roles),
             old_conn=args.old_target_conn, new_conn=args.new_target_conn,
         )
-        _refresh_roles_editor_html(ws_manifest)
+        write_roles_editor_html(ws_manifest, assist_llm_note=assist_llm_note)
 
     board_statuses, total_pending = _audit_workspace_roles(ws_manifest)
-    assist_llm_note = str((init_summary or {}).get("assist_llm_note") or "")
     editor_html = ws_dir / "roles_editor.html"
     if total_pending > 0:
         next_cmd = _build_next_command(args, revision_out / "role_confirmations.json")

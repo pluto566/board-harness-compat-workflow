@@ -11,19 +11,16 @@ from typing import Any
 from cases.benchmarks import list_scenarios, load_scenario
 
 from .catalog import ConnectorCatalog, resolve_visual_position
-from .cli.cmd_matrix import scoped_fleet_cover
 from .cli.common import (
-    M1_BENCHMARK_CASES, _compute_order_matrix_cells,
-    _load_order_for_review, _load_workspace_source, solve_and_recheck,
+    M1_BENCHMARK_CASES, _load_order_for_review, _load_workspace_source,
+    generate_review_bundle, solve_and_recheck,
 )
-from .contracts import FleetCoverResultV2
 from .evidence import workspace_continuity_status
 from .evidence.continuity import replay_continuity_record
+from .evidence.path_guard import validate_safe_output_dir
 from .io_utils import ConfirmationRequiredV2, strict_json_object
 from .order_flow import render_engineering_summary
-from .evidence.path_guard import PROTECTED_DIR_NAMES
 from .reporting.viewer_payload import continuity_summary
-from .reporting import export_review_bundle
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 def _budget_kw(ns: argparse.Namespace) -> dict[str, int]:
@@ -105,24 +102,12 @@ def validate_output_dir(out_dir: str) -> Path:
     """Ensure `out_dir` cannot overwrite repository root, frozen assets, or source dirs."""
     if not isinstance(out_dir, str) or not out_dir.strip():
         raise ToolExecutionError("INVALID_OUT_DIR", "out_dir 必须为非空目录路径")
-    raw = Path(out_dir.strip()).expanduser()
-    resolved_paths = [raw.resolve()] + ([] if raw.is_absolute() else [(REPO_ROOT / raw).resolve()])
-    repo_resolved = REPO_ROOT.resolve()
-    for target in resolved_paths:
-        if target == repo_resolved:
-            raise ToolExecutionError("PROTECTED_OUTPUT_DIR", f"禁止将审阅包直接导出到仓库根目录: {out_dir}")
-        for name in PROTECTED_DIR_NAMES:
-            protected = (REPO_ROOT / name).resolve()
-            if target == protected or target.is_relative_to(protected):
-                raise ToolExecutionError(
-                    "PROTECTED_OUTPUT_DIR",
-                    f"写保护拦截：禁止将 out_dir 指向受保护/冻结目录 {name}/ ({out_dir})",
-                    extra={"protected_dir": name},
-                )
-    primary = resolved_paths[0]
-    if primary.exists() and not primary.is_dir():
-        raise ToolExecutionError("INVALID_OUT_DIR", f"out_dir 已存在且不是目录: {out_dir}")
-    return primary
+    try:
+        return validate_safe_output_dir(out_dir)
+    except ConfirmationRequiredV2 as exc:
+        protected = getattr(exc, "protected_dir", None)
+        extra = {"protected_dir": protected} if protected else None
+        raise ToolExecutionError(exc.issue.code, exc.issue.detail, extra=extra) from exc
 
 
 def _build_review_namespace(args: dict[str, Any]) -> argparse.Namespace:
@@ -313,19 +298,15 @@ def tool_generate_report(args: dict[str, Any]) -> dict[str, Any]:
         raise ToolExecutionError("RECHECK_FAILED", f"独立复核失败，拒绝导出审阅包: {recheck_proof.detail}", extra={"recheck_proof": recheck_proof.to_dict()})
 
     workspace = replay_continuity_record(workspace, solve_result, _opt_str(args, "continuity_record"))
-    matrix_cells = _compute_order_matrix_cells(workspace, order, solve_result)
-    fleet_cover: FleetCoverResultV2 | None = None
-    active_hid = solve_result.primary_solution.harness_id if solve_result.primary_solution else (order.candidate_harnesses[0] if order.candidate_harnesses else None)
-    active_h = workspace.inventory_map().get(active_hid) if active_hid else None
-    is_y_branch = active_h is not None and len(active_h.ends) > 2
-    if ns.with_fleet or (not is_y_branch and (len(order.targets) >= 3 or len(workspace.inventory) >= 3)):
-        if order.targets:
-            fleet_cover, _, _ = scoped_fleet_cover(
-                workspace, order, raw_pairs=None,
-                harnesses=order.candidate_harnesses or None,
-                avoid_s0_mismating=bool(ns.avoid_s0_mismating),
-            )
-    summary = export_review_bundle(target_dir, workspace, order, solve_result, recheck_proof, matrix_cells=matrix_cells, fleet_cover=fleet_cover)
+    summary = generate_review_bundle(
+        target_dir,
+        workspace,
+        order,
+        solve_result,
+        recheck_proof,
+        with_fleet=bool(ns.with_fleet),
+        avoid_s0_mismating=bool(ns.avoid_s0_mismating),
+    )
     summary["exported"] = True
     return summary
 

@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from harness import ConfirmationRequiredV2, json_bytes, sha256_bytes
-from harness.adapters import JlcedaV2Adapter, ProtelBomAdapter, discover_connectors
+from harness.adapters import JlcedaV2Adapter, KiCadNetAdapter, discover_connectors
 from harness.catalog import ConnectorCatalog, resolve_visual_position
 from harness.evidence import load_workspace_manifest, trace_connector_pin, trace_pin_for_artifact
 from harness.order_flow import build_clarification_checklist
@@ -232,33 +232,49 @@ class RealBoardRegressionTests(unittest.TestCase):
         self.assertEqual(ctx.exception.issue.code, "NET_MISMATCH")
 
     def test_tracer_blocks_opto_mosfet_esd_pullup_islands_and_led_misnamed_l(self) -> None:
-        net_text = "\n".join([
-            "PROTEL NETLIST 2.0",
-            "[", "DESIGNATOR", "J1", "FOOTPRINT", "B4B-PH-K-S", "PARTTYPE", "CONN", "*", "]",
-            "[", "DESIGNATOR", "R1", "FOOTPRINT", "R0603", "PARTTYPE", "22R", "*", "]",
-            "[", "DESIGNATOR", "R4", "FOOTPRINT", "R0603", "PARTTYPE", "4.7K/0805", "*", "]",
-            "[", "DESIGNATOR", "R5", "FOOTPRINT", "R0603", "PARTTYPE", "4.7K/0805", "*", "]",
-            "[", "DESIGNATOR", "R_NI", "FOOTPRINT", "R0603", "PARTTYPE", "NI", "*", "]",
-            "[", "DESIGNATOR", "F1", "FOOTPRINT", "F1812", "PARTTYPE", "PTC", "*", "]",
-            "[", "DESIGNATOR", "L1", "FOOTPRINT", "LED0603_S", "PARTTYPE", "NCD0603G1", "*", "]",
-            "[", "DESIGNATOR", "DR1", "FOOTPRINT", "SMB", "PARTTYPE", "SMBJ18CA", "*", "]",
-            "[", "DESIGNATOR", "U7", "FOOTPRINT", "SOP16", "PARTTYPE", "TLP291-4", "*", "]",
-            "[", "DESIGNATOR", "Q1", "FOOTPRINT", "SOT23", "PARTTYPE", "AO3401", "*", "]",
-            "(", "SIG_IN", "J1-1 J1-1 Passive", "R1-1 R1-1 Passive", "DR1-1 DR1-1 Passive", "L1-1 L1-1 Passive", ")",
-            "(", "OPTO_IN", "R1-2 R1-2 Passive", "U7-1 U7-1 Passive", ")",
-            "(", "OPTO_OUT", "U7-16 U7-16 Passive", "Q1-1 Q1-1 Passive", ")",
-            "(", "I2C_SCL", "J1-2 J1-2 Passive", "R4-1 R4-1 Passive", "U7-2 U7-2 Passive", ")",
-            "(", "$1N176", "R4-2 R4-2 Passive", "R5-2 R5-2 Passive", ")",
-            "(", "I2C_SDA", "J1-3 J1-3 Passive", "R5-1 R5-1 Passive", "U7-3 U7-3 Passive", ")",
-            "(", "PWR_24V", "J1-4 J1-4 Passive", "F1-1 F1-1 Passive", "R_NI-1 R_NI-1 Passive", ")",
-            "(", "PWR_24V_FUSED", "F1-2 F1-2 Passive", "Q1-2 Q1-2 Passive", ")",
-            "(", "DEAD_NET", "R_NI-2 R_NI-2 Passive", "U7-9 U7-9 Passive", ")",
-            "(", "LED_RET", "L1-2 L1-2 Passive", "U7-10 U7-10 Passive", ")",
-            "(", "GND", "DR1-2 DR1-2 Passive", ")",
-        ]) + "\n"
-        net_path = self.root / "boundary.net"
-        net_path.write_text(net_text, encoding="utf-8")
-        graph = ProtelBomAdapter().parse_graph(net_path, board_id="bnd")
+        kicad_text = """(export (version "E")
+          (components
+            (comp (ref "J1") (value "CONN") (footprint "B4B-PH-K-S"))
+            (comp (ref "R1") (value "22R") (footprint "R0603"))
+            (comp (ref "R4") (value "4.7K/0805") (footprint "R0603"))
+            (comp (ref "R5") (value "4.7K/0805") (footprint "R0603"))
+            (comp (ref "R_NI") (value "NI") (footprint "R0603"))
+            (comp (ref "F1") (value "PTC") (footprint "F1812"))
+            (comp (ref "L1") (value "NCD0603G1") (footprint "LED0603_S"))
+            (comp (ref "DR1") (value "SMBJ18CA") (footprint "SMB"))
+            (comp (ref "U7") (value "TLP291-4") (footprint "SOP16"))
+            (comp (ref "Q1") (value "AO3401") (footprint "SOT23"))
+          )
+          (nets
+            (net (code "1") (name "SIG_IN")
+              (node (ref "J1") (pin "1")) (node (ref "R1") (pin "1"))
+              (node (ref "DR1") (pin "1")) (node (ref "L1") (pin "1")))
+            (net (code "2") (name "OPTO_IN")
+              (node (ref "R1") (pin "2")) (node (ref "U7") (pin "1")))
+            (net (code "3") (name "OPTO_OUT")
+              (node (ref "U7") (pin "16")) (node (ref "Q1") (pin "1")))
+            (net (code "4") (name "I2C_SCL")
+              (node (ref "J1") (pin "2")) (node (ref "R4") (pin "1")) (node (ref "U7") (pin "2")))
+            (net (code "5") (name "$1N176")
+              (node (ref "R4") (pin "2")) (node (ref "R5") (pin "2")))
+            (net (code "6") (name "I2C_SDA")
+              (node (ref "J1") (pin "3")) (node (ref "R5") (pin "1")) (node (ref "U7") (pin "3")))
+            (net (code "7") (name "PWR_24V")
+              (node (ref "J1") (pin "4")) (node (ref "F1") (pin "1")) (node (ref "R_NI") (pin "1")))
+            (net (code "8") (name "PWR_24V_FUSED")
+              (node (ref "F1") (pin "2")) (node (ref "Q1") (pin "2")))
+            (net (code "9") (name "DEAD_NET")
+              (node (ref "R_NI") (pin "2")) (node (ref "U7") (pin "9")))
+            (net (code "10") (name "LED_RET")
+              (node (ref "L1") (pin "2")) (node (ref "U7") (pin "10")))
+            (net (code "11") (name "GND")
+              (node (ref "DR1") (pin "2")))
+          )
+        )
+        """
+        net_path = self.root / "boundary.kicad_net"
+        net_path.write_text(kicad_text, encoding="utf-8")
+        graph = KiCadNetAdapter().parse_graph(net_path, board_id="bnd")
 
         # J1.1 crosses 22R R1 to U7.1 (opto-coupler), does NOT cross U7, bypasses DR1 & LED L1!
         t1 = trace_connector_pin(graph, "J1", "1")

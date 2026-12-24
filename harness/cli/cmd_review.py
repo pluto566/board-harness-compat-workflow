@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ..contracts import FleetCoverResultV2, WorkOrderV2, WorkspaceEvidenceV2
+from ..contracts import WorkOrderV2, WorkspaceEvidenceV2
 from ..evidence.continuity import replay_continuity_record
 from ..evidence.path_guard import validate_safe_output_dir
 from ..order_flow.explainer import render_engineering_summary
@@ -27,6 +27,7 @@ from .common import (
     _emit_json,
     _load_order_for_review,
     _load_workspace_source,
+    generate_review_bundle,
     solve_and_recheck,
 )
 
@@ -137,33 +138,14 @@ def _cmd_report(args: argparse.Namespace) -> int:
         return _emit_error(f"独立复核失败: {recheck_proof.detail}", as_json=args.json, code="RECHECK_FAILED")
 
     workspace = replay_continuity_record(workspace, solve_result, getattr(args, "continuity_record", None))
-    matrix_cells = _compute_order_matrix_cells(workspace, order, solve_result)
-    fleet_cover: FleetCoverResultV2 | None = None
-    active_hid = solve_result.primary_solution.harness_id if solve_result.primary_solution else (
-        order.candidate_harnesses[0] if order.candidate_harnesses else None
-    )
-    active_h = workspace.inventory_map().get(active_hid) if active_hid else None
-    is_y_branch = active_h is not None and len(active_h.ends) > 2
-    if args.with_fleet or (not is_y_branch and (len(order.targets) >= 3 or len(workspace.inventory) >= 3)):
-        if order.targets:
-            from .cmd_matrix import scoped_fleet_cover
-            fleet_cover, _, _ = scoped_fleet_cover(
-                workspace,
-                order,
-                raw_pairs=None,
-                harnesses=order.candidate_harnesses or None,
-                avoid_s0_mismating=bool(args.avoid_s0_mismating),
-            )
-
-    from ..reporting.bundle import export_review_bundle
-    summary = export_review_bundle(
+    summary = generate_review_bundle(
         out_dir,
         workspace,
         order,
         solve_result,
         recheck_proof,
-        matrix_cells=matrix_cells,
-        fleet_cover=fleet_cover,
+        with_fleet=bool(args.with_fleet),
+        avoid_s0_mismating=bool(args.avoid_s0_mismating),
     )
     if args.json:
         _emit_json(summary)

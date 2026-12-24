@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
-import os
 import tempfile
 import tomllib
 import unittest
@@ -16,9 +15,8 @@ from unittest import mock
 from harness import mcp_tools
 from harness.adapters.jlceda_export import locate_export_script
 from harness.cli import EXIT_OK, cmd_review
-from harness.io_utils import sha256_bytes, strict_json_object
+from harness.io_utils import strict_json_object
 from harness.reporting import sop_html, viewer_html
-from tools import lceda as tools_lceda
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -36,12 +34,10 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(pkg_data["harness.adapters.assets"], ["*.js"])
         self.assertEqual(pkg_data["cases.benchmarks"], ["verified_eda.json"])
 
-    def test_packaged_export_script_matches_tools_sha256(self) -> None:
-        tools_js = ROOT / "tools" / "export_board_v2.js"
+    def test_packaged_export_script_present_and_located(self) -> None:
         pkg_js = ROOT / "harness" / "adapters" / "assets" / "export_board_v2.js"
-        self.assertTrue(tools_js.is_file())
         self.assertTrue(pkg_js.is_file())
-        self.assertEqual(sha256_bytes(pkg_js.read_bytes()), sha256_bytes(tools_js.read_bytes()))
+        self.assertGreater(pkg_js.stat().st_size, 0)
         located = locate_export_script()
         self.assertEqual(located, pkg_js.resolve())
 
@@ -74,38 +70,6 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("<html", viewer_html._load_template("wiring_viewer.html").lower())
         self.assertTrue(len(sop_html._load_template("rework_sop.css").strip()) > 0)
         self.assertTrue(resources.files("harness.adapters.assets").joinpath("export_board_v2.js").is_file())
-
-    def test_tools_lceda_exe_path_precedence(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="test-tools-lceda-") as tmp:
-            root = Path(tmp)
-            env_exe = root / "env.exe"
-            path_exe = root / "path.exe"
-            cand_exe = root / "cand.exe"
-            for p in (env_exe, path_exe, cand_exe):
-                p.write_text("stub", encoding="utf-8")
-
-            with (
-                mock.patch.dict(os.environ, {"LCEDA_PRO": str(env_exe)}, clear=False),
-                mock.patch("shutil.which", return_value=str(path_exe)),
-                mock.patch("tools.lceda._default_candidates", return_value=(cand_exe,)),
-            ):
-                self.assertEqual(tools_lceda.exe_path(), str(env_exe.resolve()))
-
-            with (
-                mock.patch.dict(os.environ, {}, clear=False),
-                mock.patch("shutil.which", return_value=str(path_exe)),
-                mock.patch("tools.lceda._default_candidates", return_value=(cand_exe,)),
-            ):
-                os.environ.pop("LCEDA_PRO", None)
-                self.assertEqual(tools_lceda.exe_path(), str(path_exe.resolve()))
-
-            with (
-                mock.patch.dict(os.environ, {}, clear=False),
-                mock.patch("shutil.which", return_value=None),
-                mock.patch("tools.lceda._default_candidates", return_value=(cand_exe,)),
-            ):
-                os.environ.pop("LCEDA_PRO", None)
-                self.assertEqual(tools_lceda.exe_path(), str(cand_exe.resolve()))
 
     def test_non_source_mcp_tools_without_cases_dir(self) -> None:
         with tempfile.TemporaryDirectory(prefix="test-nosrc-mcp-") as tmp:

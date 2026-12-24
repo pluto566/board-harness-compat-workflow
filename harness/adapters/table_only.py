@@ -28,8 +28,8 @@ from .base import (
     ParsedComponent,
     ParsedPin,
     infer_electrical_attr,
+    input_bytes,
 )
-from .inputs import input_bytes
 
 
 def _read_table_rows(source_path: Path, store: ReadOnceStore | None = None) -> tuple[list[dict[str, Any]], str]:

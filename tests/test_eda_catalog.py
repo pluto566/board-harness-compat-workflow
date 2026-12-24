@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from harness import ConfirmationRequiredV2, json_bytes
-from harness.adapters import ProtelBomAdapter
+from harness.adapters import KiCadNetAdapter
 from harness.catalog import (
     ConnectorCatalog,
     mil_to_um,
@@ -186,39 +186,53 @@ class WorkspaceAndTracerTests(unittest.TestCase):
         #   J1.1 (3V3_EXT) -- FB1 (ferrite) -- 3V3_SYS -- U1.1, C1 (decouple to GND), TP1, R_PU (10k to MCU_TX)
         #   J1.2 (CONN_TX) -- R1 (22R series) -- MCU_TX -- U1.3, R_PU (10k to 3V3_SYS), R_DNP (DNP to U2.9)
         #   J1.2 (CONN_TX) also has TVS D1 to GND
-        net_text = "\n".join([
-            "PROTEL NETLIST 2.0",
-            "[", "DESIGNATOR", "J1", "FOOTPRINT", "JST_XH_B4B-XH-A", "PARTTYPE", "B4B-XH-A", "*", "]",
-            "[", "DESIGNATOR", "U1", "FOOTPRINT", "QFN32", "PARTTYPE", "MCU", "*", "]",
-            "[", "DESIGNATOR", "U2", "FOOTPRINT", "SOIC8", "PARTTYPE", "DBG", "*", "]",
-            "[", "DESIGNATOR", "R1", "FOOTPRINT", "R0402", "PARTTYPE", "22R", "*", "]",
-            "[", "DESIGNATOR", "R_PU", "FOOTPRINT", "R0402", "PARTTYPE", "10k", "*", "]",
-            "[", "DESIGNATOR", "R_DNP", "FOOTPRINT", "R0402", "PARTTYPE", "0R", "*", "]",
-            "[", "DESIGNATOR", "FB1", "FOOTPRINT", "L0603", "PARTTYPE", "600R@100MHz", "*", "]",
-            "[", "DESIGNATOR", "C1", "FOOTPRINT", "C0402", "PARTTYPE", "100nF", "*", "]",
-            "[", "DESIGNATOR", "D1", "FOOTPRINT", "SOD323", "PARTTYPE", "PESD3V3", "*", "]",
-            "[", "DESIGNATOR", "TP1", "FOOTPRINT", "TP1MM", "PARTTYPE", "TP", "*", "]",
-            "(", "3V3_EXT", "J1-1 J1-1 Passive", "FB1-1 FB1-1 Passive", ")",
-            "(", "3V3_SYS", "FB1-2 FB1-2 Passive", "U1-1 U1-VDD Power", "C1-1 C1-1 Passive", "TP1-1 TP1-1 Passive", "R_PU-1 R_PU-1 Passive", ")",
-            "(", "CONN_TX", "J1-2 J1-2 Passive", "R1-1 R1-1 Passive", "D1-1 D1-1 Passive", ")",
-            "(", "MCU_TX", "R1-2 R1-2 Passive", "U1-3 U1-TX Output", "R_PU-2 R_PU-2 Passive", "R_DNP-1 R_DNP-1 Passive", ")",
-            "(", "DBG_NET", "R_DNP-2 R_DNP-2 Passive", "U2-9 U2-RX Input", ")",
-            "(", "GND", "J1-4 J1-4 Passive", "U1-2 U1-GND Power", "C1-2 C1-2 Passive", "D1-2 D1-2 Passive", ")",
-        ]) + "\n"
-        net_path = self.root / "series.net"
-        net_path.write_text(net_text, encoding="utf-8")
-        bom_path = self.root / "series_bom.csv"
-        bom_path.write_text(
-            "Designator,MPN,Value,DNP\n"
-            "J1,B4B-XH-A,XH4,No\n"
-            "R1,RC0402-22R,22R,No\n"
-            "R_PU,RC0402-10K,10k,No\n"
-            "R_DNP,RC0402-0R,0R,Yes\n"
-            "FB1,BLM18,600R,No\n"
-            "D1,PESD3V3L1BA,TVS,No\n",
-            encoding="utf-8",
+        kicad_text = """(export (version "E")
+          (components
+            (comp (ref "J1") (value "XH4") (footprint "JST_XH_B4B-XH-A")
+              (property (name "MPN") (value "B4B-XH-A")))
+            (comp (ref "U1") (value "MCU") (footprint "QFN32"))
+            (comp (ref "U2") (value "DBG") (footprint "SOIC8"))
+            (comp (ref "R1") (value "22R") (footprint "R0402"))
+            (comp (ref "R_PU") (value "10k") (footprint "R0402"))
+            (comp (ref "R_DNP") (value "0R") (footprint "R0402") (dnp))
+            (comp (ref "FB1") (value "600R@100MHz") (footprint "L0603"))
+            (comp (ref "C1") (value "100nF") (footprint "C0402"))
+            (comp (ref "D1") (value "PESD3V3") (footprint "SOD323"))
+            (comp (ref "TP1") (value "TP") (footprint "TP1MM"))
+          )
+          (nets
+            (net (code "1") (name "3V3_EXT")
+              (node (ref "J1") (pin "1") (pintype "passive"))
+              (node (ref "FB1") (pin "1") (pintype "passive")))
+            (net (code "2") (name "3V3_SYS")
+              (node (ref "FB1") (pin "2") (pintype "passive"))
+              (node (ref "U1") (pin "1") (pinfunction "VDD") (pintype "power_in"))
+              (node (ref "C1") (pin "1") (pintype "passive"))
+              (node (ref "TP1") (pin "1") (pintype "passive"))
+              (node (ref "R_PU") (pin "1") (pintype "passive")))
+            (net (code "3") (name "CONN_TX")
+              (node (ref "J1") (pin "2") (pintype "passive"))
+              (node (ref "R1") (pin "1") (pintype "passive"))
+              (node (ref "D1") (pin "1") (pintype "passive")))
+            (net (code "4") (name "MCU_TX")
+              (node (ref "R1") (pin "2") (pintype "passive"))
+              (node (ref "U1") (pin "3") (pinfunction "TX") (pintype "output"))
+              (node (ref "R_PU") (pin "2") (pintype "passive"))
+              (node (ref "R_DNP") (pin "1") (pintype "passive")))
+            (net (code "5") (name "DBG_NET")
+              (node (ref "R_DNP") (pin "2") (pintype "passive"))
+              (node (ref "U2") (pin "9") (pinfunction "RX") (pintype "input")))
+            (net (code "6") (name "GND")
+              (node (ref "J1") (pin "4") (pintype "passive"))
+              (node (ref "U1") (pin "2") (pinfunction "GND") (pintype "power_in"))
+              (node (ref "C1") (pin "2") (pintype "passive"))
+              (node (ref "D1") (pin "2") (pintype "passive")))
+          )
         )
-        graph = ProtelBomAdapter().parse_graph(net_path, board_id="sboard", bom_path=bom_path)
+        """
+        net_path = self.root / "series.kicad_net"
+        net_path.write_text(kicad_text, encoding="utf-8")
+        graph = KiCadNetAdapter().parse_graph(net_path, board_id="sboard")
 
         # Trace J1.2: crosses R1 to reach U1.3; bypasses D1, R_PU and DNP R_DNP (must NOT reach U2.9 or U1.1!)
         t_tx = trace_connector_pin(graph, "J1", "2")
@@ -237,7 +251,7 @@ class WorkspaceAndTracerTests(unittest.TestCase):
         self.assertIn("R_PU", t_pwr.bypassed_components)
 
         # 3-way conflict detection: matching role table passes, conflicting role table raises TOPOLOGY_CONFLICT
-        art = ProtelBomAdapter().load_board(net_path, board_id="sboard", catalog=self.catalog, bom_path=bom_path, trace_fn=trace_pin_for_artifact)
+        art = KiCadNetAdapter().load_board(net_path, board_id="sboard", catalog=self.catalog, trace_fn=trace_pin_for_artifact)
         verify_board_against_pintable(art, {"by_pin": {"J1.2": {"expected_net": "CONN_TX", "expected_device_pin": "U1.3"}}})
         with self.assertRaises(ConfirmationRequiredV2) as conflict:
             verify_board_against_pintable(art, {"by_pin": {"J1.2": {"expected_net": "CONN_TX", "expected_device_pin": "U1.4"}}})
@@ -249,15 +263,20 @@ class WorkspaceAndTracerTests(unittest.TestCase):
         cache_dir = self.root / "cas_cache"
         trust_dir = self.root / "trust_store"
 
-        # Board A (Protel+BOM), Board B (table-only)
-        (ws_dir / "boardA.net").write_text(
-            "PROTEL NETLIST 2.0\n"
-            "[\nDESIGNATOR\nJ1\nFOOTPRINT\nJST_XH_B4B-XH-A\nPARTTYPE\nB4B-XH-A\n*\n]\n"
-            "[\nDESIGNATOR\nU1\nFOOTPRINT\nSOP4\nPARTTYPE\nMCU\n*\n]\n"
-            "(\n3V3\nJ1-1 J1-1 Passive\nU1-1 U1-VDD Power\n)\n"
-            "(\nMAIN_TX\nJ1-2 J1-2 Passive\nU1-3 U1-TX Output\n)\n"
-            "(\nMAIN_RX\nJ1-3 J1-3 Passive\nU1-4 U1-RX Input\n)\n"
-            "(\nGND\nJ1-4 J1-4 Passive\nU1-2 U1-GND Power\n)\n",
+        # Board A (KiCad), Board B (table-only)
+        (ws_dir / "boardA.kicad_net").write_text(
+            '(export (version "E")\n'
+            '  (components\n'
+            '    (comp (ref "J1") (value "B4B-XH-A") (footprint "JST_XH_B4B-XH-A"))\n'
+            '    (comp (ref "U1") (value "MCU") (footprint "SOP4"))\n'
+            '  )\n'
+            '  (nets\n'
+            '    (net (code "1") (name "3V3") (node (ref "J1") (pin "1")) (node (ref "U1") (pin "1")))\n'
+            '    (net (code "2") (name "MAIN_TX") (node (ref "J1") (pin "2")) (node (ref "U1") (pin "3")))\n'
+            '    (net (code "3") (name "MAIN_RX") (node (ref "J1") (pin "3")) (node (ref "U1") (pin "4")))\n'
+            '    (net (code "4") (name "GND") (node (ref "J1") (pin "4")) (node (ref "U1") (pin "2")))\n'
+            '  )\n'
+            ')\n',
             encoding="utf-8",
         )
         (ws_dir / "boardB.csv").write_text(
@@ -290,7 +309,7 @@ class WorkspaceAndTracerTests(unittest.TestCase):
             "workspace_id": "inc-demo",
             "protected_signals": ["PWR", "GND"],
             "boards": [
-                {"board_id": "mainA", "family": "main", "revision": "A", "role": "host", "adapter": "protel-bom", "source": "boardA.net"},
+                {"board_id": "mainA", "family": "main", "revision": "A", "role": "host", "adapter": "kicad", "source": "boardA.kicad_net"},
                 {"board_id": "subB0", "family": "subB", "revision": "B0", "role": "daughter", "adapter": "table-only", "source": "boardB.csv"},
             ],
             "harnesses": ["H01.json"],

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -11,10 +13,10 @@ from ..adapters import DiscoveredConnector, ParsedBoardGraph, discover_connector
 from ..adapters.parsers import _GND_NET_RE, _NC_NET_RE, _SHIELD_NET_RE
 from ..catalog.registry import ConnectorCatalog
 from ..contracts import SCHEMA_HARNESS_INVENTORY_V2, SCHEMA_WORKSPACE_V2
-from ..io_utils import ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json, manifest_id
+from ..io_utils import ConfirmationRequiredV2, atomic_write_bytes, atomic_write_json, manifest_id, strict_json_object
 from .board_inputs import _copy_board_sources, _copy_if_different, read_board_inputs
 from .llm_role_suggester import build_default_llm_suggester, collect_unmatched_pin_contexts, resolve_llm_suggester
-from .role_inherit import RoleInheritanceResult, apply_role_inheritance, roles_csv_text
+from .role_inherit import ROLE_CSV_COLUMNS, RoleInheritanceResult, apply_role_inheritance, roles_csv_text
 from .role_inference import (
     InferredSignalRole, collect_peer_ic_pins, collect_peer_pin_names,
     infer_power_rail, infer_signal_role, invoke_llm_suggester, suggested_voltage_csv,
@@ -362,4 +364,65 @@ def init_workspace_scaffold(
     }
 
 
-__all__ = ["PROTECTED_DIR_NAMES", "init_workspace_scaffold", "parse_board_spec", "validate_safe_output_dir"]
+def write_roles_editor_html(ws_manifest: Path | str, *, assist_llm_note: str = "") -> Path:
+    """Rebuild `roles_editor.html` from workspace sources and current `roles_*.csv`."""
+    ws_path = Path(ws_manifest)
+    ws_file = (ws_path / "workspace.json") if ws_path.is_dir() else ws_path
+    ws_dir = ws_file.parent
+    ws_doc = strict_json_object(ws_file.read_bytes(), str(ws_file))
+    cat = ConnectorCatalog.builtin()
+    for cat_rel in ws_doc.get("catalogs") or ():
+        cat_path = ws_dir / str(cat_rel)
+        if cat_path.is_file():
+            cat = cat.merge_json_file(cat_path)
+    harnesses = ws_doc.get("harnesses") or []
+    harness_id = Path(str(harnesses[0])).stem.replace("harness_", "") if harnesses else "H01"
+    editor_boards: list[dict[str, Any]] = []
+    for bentry in ws_doc.get("boards") or ():
+        if not isinstance(bentry, Mapping) or not bentry.get("board_id"):
+            continue
+        bid = str(bentry["board_id"])
+        inputs = read_board_inputs(ws_dir, dict(bentry))
+        graph = get_adapter(str(bentry["adapter"])).parse_graph(
+            inputs.source, board_id=bid, store=inputs.store, **inputs.options,
+        )
+        _, _, _, editor_rows = _render_roles_csv(graph, discover_connectors(graph, cat))
+        roles_rel = str(bentry.get("role_table") or bentry.get("role_table_draft") or f"roles_{bid}.csv")
+        csv_path = ws_dir / roles_rel
+        if csv_path.is_file():
+            reader = csv.DictReader(io.StringIO(csv_path.read_bytes().decode("utf-8-sig"), newline=""))
+            clean_rows = (
+                {k.strip(): (v.strip() if isinstance(v, str) else "") for k, v in raw.items() if k and k.strip()}
+                for raw in reader
+            )
+            by_pin = {(r.get("connector_ref", ""), r.get("cavity", "")): r for r in clean_rows}
+            for row in editor_rows:
+                csv_row = by_pin.get((row.get("connector_ref", ""), row.get("cavity", "")))
+                if csv_row is not None:
+                    for column in ROLE_CSV_COLUMNS:
+                        if column in csv_row:
+                            row[column] = csv_row[column]
+        editor_boards.append({
+            "board_id": bid,
+            "role": str(bentry.get("role") or "board"),
+            "role_table_draft": str(bentry.get("role_table_draft") or roles_rel),
+            "rows": editor_rows,
+        })
+    from ..reporting.roles_editor_html import render_roles_editor_html
+    editor_path = ws_dir / "roles_editor.html"
+    atomic_write_bytes(editor_path, render_roles_editor_html({
+        "workspace_id": str(ws_doc.get("workspace_id") or ws_dir.name or "workspace"),
+        "harness_id": harness_id,
+        "assist_llm_note": assist_llm_note,
+        "boards": editor_boards,
+    }).encode("utf-8"))
+    return editor_path
+
+
+__all__ = [
+    "PROTECTED_DIR_NAMES",
+    "init_workspace_scaffold",
+    "parse_board_spec",
+    "validate_safe_output_dir",
+    "write_roles_editor_html",
+]
