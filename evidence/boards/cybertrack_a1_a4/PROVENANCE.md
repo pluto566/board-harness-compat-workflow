@@ -15,7 +15,7 @@
 | A3 | `hardware/pcb/CyberTrack-A3` | 增加 J18–J21 编码器/IMU，J8 仍为 5 V | 9 页 / 169 器件 / 129 网络 |
 | A4 | `hardware/pcb/CyberTrack-A4` | 4S 分域供电，J8 改为 `B2P-VH`；新增 J17 摄像头 FPC、J18–J21 编码器/IMU | 12 页 / 218 器件 / 158 网络 |
 
-只复制 A1–A4 四个完整工程目录及它们的无头导出，未取整个 665 MB 仓库中的视频、FreeCAD、Gerber 和第三方资料。各版本目录内的 `.eprj3`、`pcb/`、`sch/`、`panel/` 保持上游原样；`export/` 由本仓库 `export-jlceda` 生成。
+只复制 A1–A4 四个完整工程目录及它们的无头导出，未取整个 665 MB 仓库中的视频、FreeCAD、Gerber 和第三方资料。`A1/export/`–`A4/export/` 由本仓库 `export-jlceda` 生成并保留原路径。为消除跨版本重复 `.esch2` 造成的字节级冗余，51 个原始上游 `.eprj3`/`.epcb2`/`.esch2`/`.ecfg`/`.epan2` 文件（原 33,906,217 B）已确定性无损归档为 `upstream_eprj3_a1_a4.tar.xz`（950,928 B，按路径排序、`mtime=0`、`mode=0o644`、`uid=gid=0`、USTAR + XZ preset 9，SHA256 `3b9384a2390a81c1b614300f459cd7daa2b6c64ab78a21402ad4f1433a54a496`），校验全部 51 个成员字节与原始 SHA256 完全一致后移除散落副本。原 `roles_a2_a3_j8.csv` 与 `roles_a1_j8.csv` 字节完全相同（SHA256 `e84f26d69daba872846e2ec2eb8a4486ce28bfb540db4f3e75cfd4ac3e2404d5`），已去重合并至 `roles_a1_j8.csv`。
 
 ## 无头导出
 

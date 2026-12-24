@@ -225,7 +225,7 @@ class ConfirmBoardRolesAndCrossRefDiffTests(unittest.TestCase):
             ("fixtures/roles_hack.csv", "fixtures"),
             ("exports/mainA/roles_hack.csv", "exports"),
             ("pintable/roles_hack.csv", "pintable"),
-            ("eval/roles_hack.csv", "eval"),
+            ("fixtures/boards/mainA/roles_hack.csv", "fixtures"),
             ("cases/roles_hack.csv", "cases"),
             ("evidence/boards/simplefoc_shield_v4/roles.csv", "evidence"),
             ("evidence/tmp_roles.csv", "evidence"),

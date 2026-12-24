@@ -1,6 +1,6 @@
 {
   "workspace": {
-    "snapshot_id": "33ae0025eebf19aa9d28f5ba29377215409f2b29e692ab085542e78626f2baa2",
+    "snapshot_id": "9f3e0233bcd2a27943f7ac4f70098f5d02ef0b5f1d5d8b152518a7fa51398119",
     "source": "development-snapshot/1",
     "boards": [
       {
@@ -270,7 +270,7 @@
         "project_identity": [
           [
             "snapshot_id",
-            "33ae0025eebf19aa9d28f5ba29377215409f2b29e692ab085542e78626f2baa2"
+            "9f3e0233bcd2a27943f7ac4f70098f5d02ef0b5f1d5d8b152518a7fa51398119"
           ]
         ],
         "schema": "board-artifact/2"
@@ -542,7 +542,7 @@
         "project_identity": [
           [
             "snapshot_id",
-            "33ae0025eebf19aa9d28f5ba29377215409f2b29e692ab085542e78626f2baa2"
+            "9f3e0233bcd2a27943f7ac4f70098f5d02ef0b5f1d5d8b152518a7fa51398119"
           ]
         ],
         "schema": "board-artifact/2"
@@ -814,7 +814,7 @@
         "project_identity": [
           [
             "snapshot_id",
-            "33ae0025eebf19aa9d28f5ba29377215409f2b29e692ab085542e78626f2baa2"
+            "9f3e0233bcd2a27943f7ac4f70098f5d02ef0b5f1d5d8b152518a7fa51398119"
           ]
         ],
         "schema": "board-artifact/2"

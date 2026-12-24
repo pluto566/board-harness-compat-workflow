@@ -18,11 +18,11 @@ from harness.evidence import board_artifact_from_dict, parse_harness_topology
 from harness.io_utils import ReadOnceStore, manifest_id, require, strict_json_object
 
 ROOT = Path(__file__).resolve().parents[2]
-SNAPSHOT_ID = "33ae0025eebf19aa9d28f5ba29377215409f2b29e692ab085542e78626f2baa2"
+SNAPSHOT_ID = "9f3e0233bcd2a27943f7ac4f70098f5d02ef0b5f1d5d8b152518a7fa51398119"
 _SOURCE_MANIFEST = "fixtures/m1_snapshot.json"
 _BUNDLE = "verified_eda.json"
 # The artifacts were captured after verifying the frozen source evidence at 74e3ba0.
-_BUNDLE_ID = "a71720a17f6340a89719270c8f9ed4083c4a48cf173c8bc250ef7afdd11c9a2e"
+_BUNDLE_ID = "94953d19f7dae39055aec39095bd1dee9b7644da8e0652dc870c2991ccd105c2"
 
 M1_BENCHMARK_CASES = (
     ("cases/case01_reuse.json", "PASS"),

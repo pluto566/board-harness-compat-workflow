@@ -50,7 +50,7 @@ python -B -m unittest discover -s tests -q
 
 ## 边界
 
-- A1–A3 的 `KF128-5.0-2P` 未命中内置 catalog，`geometry_verified=False`；J8 的电气角色来自 `roles_a1_j8.csv`（A1）和 `roles_a2_a3_j8.csv`（A2/A3）显式确认。
+- A1–A3 的 `KF128-5.0-2P` 未命中内置 catalog，`geometry_verified=False`；A1–A3 共用同一份显式确认的 `roles_a1_j8.csv`（原 `roles_a2_a3_j8.csv` 与之字节相同，已去重）。
 - A4 的 `B2P-VH` 命中 catalog，几何校验通过。
 - `bat5v + H02 -> A1` 这一格电气判 PASS，但 H02 的 VH 壳体不能直接插 A1 的螺钉端子；由于 `KF128-5.0-2P` 和 table-only 端没有 catalog 规格，机械/键位检查在这条路径上不可用，PASS 只代表电气兼容。
 - 未做实物通断与过压测试；`bat5v`/`bat4s` 是 table-only 模型，案例证据等级为 `mixed`。

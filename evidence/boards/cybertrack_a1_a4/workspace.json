@@ -43,7 +43,7 @@
       "source": "A2/export/export.json",
       "netlist": "A2/export/CyberTrack-A2.net",
       "pcb_name": "PCB1",
-      "role_table": "roles_a2_a3_j8.csv",
+      "role_table": "roles_a1_j8.csv",
       "selected_connectors": ["J8"]
     },
     {
@@ -55,7 +55,7 @@
       "source": "A3/export/export.json",
       "netlist": "A3/export/CyberTrack-A3.net",
       "pcb_name": "PCB1",
-      "role_table": "roles_a2_a3_j8.csv",
+      "role_table": "roles_a1_j8.csv",
       "selected_connectors": ["J8"]
     },
     {

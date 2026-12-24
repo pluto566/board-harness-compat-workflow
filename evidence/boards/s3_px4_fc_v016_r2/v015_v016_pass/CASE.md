@@ -14,7 +14,7 @@
 ## 结果
 
 ```powershell
-python -B -m harness diff-boards --workspace evidence/boards/s3_v015_v016_pass/workspace.json `
+python -B -m harness diff-boards --workspace evidence/boards/s3_px4_fc_v016_r2/workspace_v015_v016.json `
   --host rc --old-target v015 --new-target v016 `
   --host-conn J1 --old-target-conn J5 --new-target-conn J5 --harness H01 --json
 ```
@@ -25,8 +25,8 @@ python -B -m harness diff-boards --workspace evidence/boards/s3_v015_v016_pass/w
 
 ## 依赖
 
-- `catalog_sh.json` 是 `WAFER-SH1.0-4PWB` 的 `user_declared` 条目，含 4 个电气腔 + 2 个 `mechanical_only` 固定焊盘。没有这两个机械焊盘，工具会把 6 个焊盘当成 6 腔，误报 `CIRCUIT_COUNT_MISMATCH`。
-- `roles_s3_j5.csv` 显式确认 5 V 源、GND、RC RX/TX；总线组统一为 `UART`。
+- `../rc_gnss_ports/catalog_sh4.json` 是 `WAFER-SH1.0-4PWB` 的 `user_declared` 条目，含 4 个电气腔 + 2 个 `mechanical_only` 固定焊盘。没有这两个机械焊盘，工具会把 6 个焊盘当成 6 腔，误报 `CIRCUIT_COUNT_MISMATCH`。
+- `../rc_gnss_ports/roles_s3_j5.csv` 显式确认 5 V 源、GND、RC RX/TX；总线组统一为 `UART`。
 
 ## 边界
 

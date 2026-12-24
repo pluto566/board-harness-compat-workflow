@@ -17,9 +17,9 @@ S3-PX4-FC 的 J5 是 4P RC UART，J6 是 8P GNSS（UART + I2C + PPS）。要确�
 ## 结果
 
 ```powershell
-python -B -m harness matrix --workspace evidence/boards/s3_rc_gnss_ports/workspace_j5.json `
+python -B -m harness matrix --workspace evidence/boards/s3_px4_fc_v016_r2/workspace_j5.json `
   --hosts s3 --targets rc --harnesses H01 --json
-python -B -m harness matrix --workspace evidence/boards/s3_rc_gnss_ports/workspace_j6.json `
+python -B -m harness matrix --workspace evidence/boards/s3_px4_fc_v016_r2/workspace_j6.json `
   --hosts s3 --targets gnss --harnesses H01 --json
 ```
 

@@ -24,31 +24,6 @@
   },
   "files": [
     {
-      "path": "docs/2026-12-04-首轮验证.md",
-      "size": 8439,
-      "sha256": "4b4236a626b01a8d0e0303aa0886e8df66b29a76359e91187550c46e08544816"
-    },
-    {
-      "path": "docs/connector-jst-xh4.md",
-      "size": 3602,
-      "sha256": "4a5d2da789c9da1c540beb8c662b284af63eec3121fe6e23e2c180e07cf503e1"
-    },
-    {
-      "path": "docs/img/jst-xh-p2-pcb-layout.png",
-      "size": 46783,
-      "sha256": "9144d679ed4fc501466c03f4c8012e83a6d0ed08d86bb9cfc0b5fd1a4b0493a8"
-    },
-    {
-      "path": "docs/img/jst-xh-p4-housing.png",
-      "size": 83727,
-      "sha256": "e33954d8159d6f2bef1e45b5e564685eaeaa9a3c1cd189a730eed84e2a93914f"
-    },
-    {
-      "path": "docs/img/jst-xh-p5-header.png",
-      "size": 41790,
-      "sha256": "fd2ad7b096d06aeb4fc1d78a81527912098da7003e2b95e19ccdf6ecc7fbd881"
-    },
-    {
       "path": "exports/mainA/SHA256SUMS",
       "size": 156,
       "sha256": "3c9c48f99885bfc491ea7522a7ceec89dbf23a5e35708c703df90617266875be"
@@ -219,5 +194,5 @@
       "sha256": "8e61c335cd7c8b9616c60a4a5d368d2d8f083ef99b45a4041e002314ab17bea6"
     }
   ],
-  "snapshot_id": "33ae0025eebf19aa9d28f5ba29377215409f2b29e692ab085542e78626f2baa2"
+  "snapshot_id": "9f3e0233bcd2a27943f7ac4f70098f5d02ef0b5f1d5d8b152518a7fa51398119"
 }

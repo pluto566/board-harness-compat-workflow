@@ -1,8 +1,13 @@
 {
   "schema": "harness-workspace/2",
   "workspace_id": "s3_j6_gnss",
-  "catalogs": ["catalog_sh8.json"],
-  "protected_signals": ["PWR", "GND"],
+  "catalogs": [
+    "rc_gnss_ports/catalog_sh8.json"
+  ],
+  "protected_signals": [
+    "PWR",
+    "GND"
+  ],
   "boards": [
     {
       "board_id": "s3",
@@ -10,11 +15,13 @@
       "revision": "V016",
       "role": "host",
       "adapter": "jlceda-v2",
-      "source": "boards/s3/export/export.json",
-      "netlist": "boards/s3/export/S3-PX4-FC-V016-R2.net",
+      "source": "export/export.json",
+      "netlist": "export/S3-PX4-FC-V016-R2.net",
       "pcb_name": "FC_LAYOUT_V016_WIP",
-      "role_table": "roles_s3_j6.csv",
-      "selected_connectors": ["J6"]
+      "role_table": "rc_gnss_ports/roles_s3_j6.csv",
+      "selected_connectors": [
+        "J6"
+      ]
     },
     {
       "board_id": "gnss",
@@ -22,8 +29,10 @@
       "revision": "8P",
       "role": "daughter",
       "adapter": "table-only",
-      "source": "gnss_8p.csv"
+      "source": "rc_gnss_ports/gnss_8p.csv"
     }
   ],
-  "harnesses": ["harness_j6.json"]
+  "harnesses": [
+    "rc_gnss_ports/harness_j6.json"
+  ]
 }
